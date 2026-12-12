@@ -145,8 +145,8 @@ A hub's packages
 When the hub opens, Malachite asks ``paperboat package check <hub>`` what is met. When Paperboat can't read the
 list (a version range it doesn't take), a toast says so in its words, *Pump study's packages can't be read ·
 qa-humanize: '^1.0' isn't a range Paperboat reads*, and the hub opens without them until the list is fixed
-(a Paperboat too old to have the ``package`` command is said instead, *work's packages can't be checked · this
-Paperboat has no package command*: update Paperboat, the list itself is fine):
+(from 0.6.0, a Paperboat too old to have the ``package`` command is said instead, *work's packages can't be
+checked · this Paperboat has no package command*: update Paperboat, the list itself is fine):
 
 - **The hub's own packages** (``packages/<name>/``, synced with the hub) install for you, recorded "from hub
   <name>", and stay when the hub closes. A newer version in the hub (a sync brought it) updates them the next

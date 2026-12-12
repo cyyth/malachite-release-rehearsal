@@ -1,11 +1,12 @@
-// A stand-in paperboat CLI for the browser tests: `settings set <json>` merges into settings.json as the CLI does
-// (without its lock), any other command answers `other`.
+// A stand-in paperboat CLI for the browser tests: `settings set <json>` merges into settings.json (in `home`, `tmp/home`
+// unless given) as the CLI does (without its lock), any other command answers `other`. startApp runs it when a test
+// names no CLI of its own, so no test runs the paperboat on the machine's PATH (it writes its cache, and asks the net).
 import fs from "node:fs";
 import path from "node:path";
 
-export function standInCli(tmp: string, other: unknown = []): string {
+export function standInCli(tmp: string, other: unknown = [], home = path.join(tmp, "home")): string {
   const cli = path.join(tmp, "paperboat-standin"),
-    file = path.join(tmp, "home", "settings.json");
+    file = path.join(home, "settings.json");
   fs.writeFileSync(
     cli,
     `#!/usr/bin/env node

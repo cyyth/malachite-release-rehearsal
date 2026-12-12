@@ -1,15 +1,18 @@
 // F1 in the page (paperboat-ui docs/export.md): with the focus in a panel, a page or a dialog it opens that one's page
-// in the docs (help/<id>.html, at "next" for a checkout); Settings › Shortcuts says so. A refusal's toast offers Learn
-// more on its message's page, and a kit toast on the kit message's page in Malachite's docs (DocsScope). Needs the
-// built page (npm run build) and a Chrome, as keys.test.ts.
+// in the docs (help/<id>.html, at the release's own docs on its tag, else at "next"); Settings › Shortcuts says so. A
+// refusal's toast offers Learn more on its message's page, and a kit toast on the kit message's page in Malachite's
+// docs (DocsScope). Needs the built page (npm run build) and a Chrome, as keys.test.ts.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { docsVersion } from "@paperboatlab/ui/export/files";
 import { standInCli } from "./standIn.ts";
 import { skip, startApp, tempDir } from "./browser.ts";
 
-const DOCS = "https://paperboatlab.org/docs/malachite/next/help/";
+// the docs the page opens are the build's (scripts/build.ts): this release's on the commit of its tag, else "next"
+const DOCS = `https://paperboatlab.org/docs/malachite/${docsVersion(fileURLToPath(new URL("..", import.meta.url)))}/help/`;
 
 test("F1: the docs' page of the focused panel or dialog; Learn more on a refusal and on a kit toast", {
   skip,

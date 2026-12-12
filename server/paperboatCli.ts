@@ -32,12 +32,25 @@ export function packageName(v: unknown): string {
   return name;
 }
 
+/** The CLI calls still running, each as the promise of its child's end. */
+const running = new Set<Promise<void>>();
+/** Resolves once no CLI call is running: a call that fails on a timeout (or whose answer nobody waits for) may still be
+ *  writing to Paperboat's home, so a test waits for this before it deletes the folder that home is in. Never rejects. */
+export async function cliIdle(): Promise<void> {
+  while (running.size) await Promise.all(running);
+}
+
 /** The paperboat CLI with --json: its answer, or its words as an error. */
 export function paperboat(args: string[], input?: string, timeout = 120_000): Promise<any> {
   return new Promise((resolve, reject) => {
     const p = spawn(process.env.PAPERBOAT_BIN ?? "paperboat", [...args, "--json"], {
       stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
+    const ended = new Promise<void>((done) => {
+      p.once("close", () => done());
+      p.once("error", () => done()); // a CLI that can't start: no `close` is promised
+    }).finally(() => running.delete(ended));
+    running.add(ended);
     // a CLI that never answers (a lock its holder never lets go) fails the call, never hangs it
     const late = setTimeout(() => {
       p.kill("SIGKILL");

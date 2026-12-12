@@ -10,6 +10,8 @@ import path from "node:path";
 import { type Browser, chromium } from "playwright-core";
 import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
+import { cliIdle } from "../server/paperboatCli.ts";
+import { standInCli } from "./standIn.ts";
 
 // the browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser)
 export const chrome = [
@@ -47,21 +49,23 @@ export interface App {
   browser: Browser;
   /** The page's address, ending in "/". */
   url: string;
-  /** Closes the browser and the server, puts the environment back and deletes `tmp`. */
+  /** Closes the browser and the server, waits for the CLI calls still running, puts the environment back and deletes `tmp`. */
   close(): Promise<void>;
 }
 
 /** Malachite's server on `hub` (null: no hub) and a browser to drive it. Paperboat's home and the settings folder are
- *  `tmp/home` and `tmp/config` unless given, `bin` is the paperboat CLI it runs, and `sock` the daemon's socket
+ *  `tmp/home` and `tmp/config` unless given, `bin` is the paperboat CLI it runs (a stand-in unless given, never the one
+ *  on the machine's PATH: it writes its cache into the home after the test has gone), and `sock` the daemon's socket
  *  (`tmp/none.sock`, where nothing answers, unless given). */
 export async function startApp(
   hub: string | null,
   o: { tmp: string; home?: string; config?: string; bin?: string; sock?: string; ask?: string },
 ): Promise<App> {
+  const home = o.home ?? path.join(o.tmp, "home");
   const set: Record<string, string> = {
-    PAPERBOAT_HOME: o.home ?? path.join(o.tmp, "home"),
+    PAPERBOAT_HOME: home,
     XDG_CONFIG_HOME: o.config ?? path.join(o.tmp, "config"),
-    ...(o.bin && { PAPERBOAT_BIN: o.bin }),
+    PAPERBOAT_BIN: o.bin ?? standInCli(o.tmp, [], home),
   };
   const before = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
   Object.assign(process.env, set);
@@ -76,6 +80,8 @@ export async function startApp(
       await browser.close();
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
+      // a CLI call the page started may outlive its answer (or the test that waited for it), and writes to the home
+      await cliIdle();
       for (const [k, v] of Object.entries(before))
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;

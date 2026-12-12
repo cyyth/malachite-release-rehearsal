@@ -258,7 +258,10 @@ Build, run and test commands are in the [README](README.md). A few more things t
 - A browser test takes its setup from `test/browser.ts`: `skip` without a Chrome or a build, `tempDir` and
   `makeHub` for its files, `startApp` for the server and the browser, which `close()` undoes, and `waitForFile`
   for what the page saves. The fake `paperboatd` and session runtime are in `test/fakes.ts`, a stand-in `paperboat`
-  CLI in `test/standIn.ts`.
+  CLI in `test/standIn.ts`. `startApp` runs that stand-in unless a test gives its own `bin`, so no test runs the
+  `paperboat` on the machine's `PATH` (it writes its cache into the test's home after the test has gone, and asks
+  the network), and its `close()` waits for the CLI calls still running (`cliIdle` in `paperboatCli.ts`) before it
+  deletes the folder.
 - CI (`.github/workflows/ci.yml`) runs the typecheck, `npm run docs:export -- --check`, the build, the tests, and
   packs and starts the release tarball; its `hub-site` job runs the docs action the apps use
   (`.github/actions/hub-site`, `docs/reader.rst`) at the pull request's build on the fixture hubs `test/hubs/docs`
