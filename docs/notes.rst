@@ -187,7 +187,7 @@ reader or an exported site.
 **A rename or a move rewrites the links that named the file** (from 0.5.1), wherever it was started from: Files, a
 drag in the tree or a link's menu. Every ``[[link]]``, ``![[embed]]`` and ``toctree`` line in the hub that found the
 file is written to name it where it is now; the words after ``|`` and the ``#part`` stay, a plain name stays a plain
-name where it still finds the file (otherwise the link takes its path), and code is left alone: a link in a code
+name where it still finds the file (otherwise the link takes its path), and code is left alone (from 0.6.2: the comment and indented-code rule): a link in a code
 fence, in inline code, in an indented code block (four spaces, in a quote too) or in an HTML comment (``<!-- … -->``) is
 not a link, and the index does not count it. A comment is read as Markdown reads it: ``<!--`` at the start of a line
 hides every line to the one with ``-->``; in running text it hides only up to a ``-->`` in the same paragraph, and with
@@ -197,7 +197,7 @@ links across 4 notes*), and the toast after it counts what it did. It is the sam
 0.6.2; a note you changed since has its links rewritten back instead). The undo lasts until the page is reloaded: after
 a reload, :kbd:`Ctrl Z` in Files no longer knows the rename. A sealed note can't be written, so its links keep the old
 name and show as *not written yet*; the toast says how many links in how many sealed notes (*1 link left in 1 sealed
-note*). An undo that puts the file back takes that warning away, since the sealed links find it again.
+note*). An undo that puts the file back takes that warning away (from 0.6.2), since the sealed links find it again.
 
 **Markdown links and pictures follow too** (from 0.6.2). A ``[text](path)``, an ``![](path)`` and a reference line
 ``[label]: path`` name a file by its path from the note's folder, so they are in the index as well: they show in
