@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fenceAt } from "../shared/cells.ts";
 import { split } from "../shared/frontmatter.ts";
-import { destText, diagramLinks, mdDests, parse } from "./note.ts";
+import { destText, diagramLinks, mdDests, parse, unread } from "./note.ts";
 import { mdTarget } from "../shared/reader/paths.ts";
 import type { Hub } from "./hub.ts";
 import type { Item } from "../shared/types.ts";
@@ -185,12 +185,17 @@ export class Index {
     return this.md(p, from);
   }
 
+  /** A note's links, each file once (`[[x]]` and `[t](x.md)` are one, QA N1); those that find nothing by their text. */
   links(rel: string): Resolved[] {
-    const it = this.items.get(rel);
+    const it = this.items.get(rel),
+      seen = new Set<string>();
     return [
       ...(it?.links ?? []).map((link) => ({ link, path: this.resolve(link, rel) })),
       ...(it?.mdLinks ?? []).map((link) => ({ link, path: this.resolveMd(link, rel) })),
-    ];
+    ].filter((r) => {
+      const k = r.path ?? `\n${r.link}`;
+      return !seen.has(k) && !!seen.add(k);
+    });
   }
 
   backlinks(rel: string): string[] {
@@ -316,10 +321,14 @@ export function rewriteLinks(
     start = text.endsWith(body) ? text.length - body.length : 0,
     lines = (start ? body : text).split("\n");
   let count = 0;
-  /** One line: its links outside inline code (`…`), each target a key of `map` replaced. */
+  const shown = unread();
+  /** One line: its links outside inline code (`…`) and HTML comments, each target a key of `map` replaced; none in a
+   *  line of an indented code block. */
   const line = (i: number, toc = false) => {
     const src = lines[i],
-      code: [number, number][] = [],
+      hidden = toc ? [] : shown.line(src);
+    if (hidden === true) return src;
+    const code: [number, number][] = [...hidden],
       edits: [number, number, string][] = [];
     for (const m of src.matchAll(/`[^`]*`/g)) code.push([m.index, m.index + m[0].length]);
     const inCode = (a: number, b: number) => code.some(([x, y]) => a < y && b > x);
@@ -339,12 +348,12 @@ export function rewriteLinks(
       for (const d of mdDests(src)) {
         const next = md.get(d.path);
         if (next === undefined || inCode(d.at, d.end)) continue;
-        const raw = src.slice(d.at, d.end),
-          text = destText(next, { raw: raw.slice(0, raw.length - d.rest.length), angle: d.angle });
-        // `<…>` is replaced whole (the form can change), its `#part` kept inside it
-        if (d.angle)
-          edits.push([d.at - 1, d.end + 1, text.startsWith("<") ? `${text.slice(0, -1)}${d.rest}>` : text + d.rest]);
-        else edits.push([d.at, d.end, text + d.rest]);
+        // `<…>` is replaced whole (the form can change), and a broken `<…>#part` with its part (QA M1)
+        edits.push([
+          d.angle ? d.at - 1 : d.at,
+          d.broken ?? (d.angle ? d.end + 1 : d.end),
+          withRest(next, src.slice(d.at, d.file), d.angle, d.rest),
+        ]);
       }
     if (!edits.length) return src;
     edits.sort((a, b) => a[0] - b[0]);
@@ -365,6 +374,7 @@ export function rewriteLinks(
       out.push(line(i));
       continue;
     }
+    shown.fence();
     out.push(lines[i]);
     const toc = fence.info.toLowerCase() === "toctree"; // the reader's contents: its lines are links
     for (let j = i + 1; j < fence.close; j++) out.push(toc ? line(j, true) : lines[j]);
@@ -372,4 +382,17 @@ export function rewriteLinks(
     i = fence.close;
   }
   return { text: text.slice(0, start) + out.join("\n"), count };
+}
+
+/** The path `p` written as a destination in the form `raw` was written in (`angle`: it was `<…>`), with its `#part` or
+ *  `?query` as written (`rest`). Inside `<…>` the part goes inside the brackets: `<a b.md#part>`, never `<a b.md>#part`,
+ *  where the `>` ends the destination and the link breaks (QA M1). A part that a plain destination can't hold (a
+ *  space, a bracket) takes the `<…>` form. */
+function withRest(p: string, raw: string, angle: boolean, rest: string): string {
+  const text = destText(p, { raw, angle }),
+    inside = (t: string) => `${t.slice(0, -1)}${rest.replace(/\\.|[<>]/g, (c) => (c.length > 1 ? c : `\\${c}`))}>`;
+  if (text.startsWith("<")) return inside(text);
+  if (/^[^\s<>()]*$/.test(rest.replace(/\\./g, ""))) return text + rest;
+  const a = destText(p, { raw: "", angle: true });
+  return a.startsWith("<") ? inside(a) : text + rest;
 }

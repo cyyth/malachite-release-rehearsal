@@ -285,8 +285,16 @@ export function useFileActions(o: FileActionsOf) {
   useEffect(() => {
     void refreshStale();
   }, [pathList, wsId]); // eslint-disable-line react-hooks/exhaustive-deps -- a file came or went, or another hub
-  const sealedLinks = (links: { links: number; sealed: string[] }, path: string) => {
-    if (links.sealed.length) show(toast("malachite.msg.links-sealed", { links: count(links.links, "link"), path }));
+  // only the links in the sealed notes, which stay as they were: "1 link left in 1 sealed note" (QA M4)
+  const sealedLinks = (links: { sealed: string[]; sealedLinks: number }, path: string) => {
+    if (links.sealed.length)
+      show(
+        toast("malachite.msg.links-sealed", {
+          links: count(links.sealedLinks, "link"),
+          notes: count(links.sealed.length, "sealed note"),
+          path,
+        }),
+      );
   };
   /** A rename or a move (Rename…, a drag): one step, with what it carried (a note's diagrams) and the links it
    *  rewrote (those that named the file now name it where it is; undo takes both back). True once moved. */

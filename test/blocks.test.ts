@@ -2786,14 +2786,18 @@ test("Blocks: the Markdown task syntax makes a checkbox: '- [ ] ', '- [x] ' and 
     assert.equal(await doc.locator("input.pm-check").isChecked(), false);
     // Enter in a to-do is a to-do; '[ ] ' and '[x] ' in a plain item (its box taken away) open the box in that item
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Backspace"); // the space
-    await page.keyboard.press("Backspace"); // the box
+    // one Backspace takes the new empty to-do away (QA M7): back at "milk"'s end
+    await page.keyboard.press("Backspace");
+    await saved("Start.\n\nEnd.\n\n- [ ] milk\n");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Home"); // the box and its space
+    await page.keyboard.press("Backspace");
     await page.keyboard.type("[x] bread");
     await saved("Start.\n\nEnd.\n\n- [ ] milk\n- [x] bread\n");
     assert.equal(await doc.locator("input.pm-check").count(), 2, "two boxes");
     assert.equal(await doc.locator("input.pm-check").nth(1).isChecked(), true, "the second one is ticked");
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Shift+Home");
     await page.keyboard.press("Backspace");
     await page.keyboard.type("[ ] eggs");
     await saved("Start.\n\nEnd.\n\n- [ ] milk\n- [x] bread\n- [ ] eggs\n");

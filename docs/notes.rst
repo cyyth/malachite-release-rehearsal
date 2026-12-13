@@ -35,12 +35,16 @@ check box, and a click on it ticks it or unticks it. The file stays plain Markdo
 **Enter in a to-do.** From 0.6.2, :kbd:`Enter` in a to-do makes another to-do, unticked, with the words after the
 caret moved into it (with the caret before the box, a new empty to-do goes above the line). :kbd:`Enter` on a to-do
 that is only its box ends the list, as it does on an empty bullet, and the box goes: the line is plain text. A to-do
-nested in another stays nested. One :kbd:`Ctrl Z` takes the :kbd:`Enter` back.
+nested in another stays nested; on an empty nested one, :kbd:`Enter` lifts it into the list around it, still a to-do.
+One :kbd:`Ctrl Z` takes the :kbd:`Enter` back.
 
 **A to-do that leaves its list is plain text.** From 0.6.2, taking a to-do out of its list (:kbd:`Backspace` with the
 caret before its box, :kbd:`Shift-Tab` on a top-level to-do, or a kind from the ``/`` menu) takes its box with it: the
-line is plain text, not a check box of its own to the left of the caret. A nested to-do lifted into the list around it
-is still an item, so it keeps its box.
+line is plain text, not a check box of its own to the left of the caret. So does :kbd:`Delete` at the end of the line
+above a to-do list. A nested to-do lifted into the list around it is still an item, so it keeps its box, and the caret
+goes after the box: what you type next goes before its words, as ``- [ ] Xnested``. What you type with the caret before
+a box goes after it too, and the box is always written with a space after it: the file never says ``- [ ]x``, which
+other Markdown readers do not take for a to-do.
 
 **Tab stays in the note.** From 0.5.1, :kbd:`Tab` and :kbd:`Shift-Tab` no longer take the focus out of the note:
 in a paragraph, or in the first item of a list, they do nothing else, and the caret stays where it is. A list's
@@ -49,7 +53,9 @@ item still nests with :kbd:`Tab` and lifts with :kbd:`Shift-Tab`, and in a table
 
 **Backspace in an empty item.** From 0.5.1, :kbd:`Backspace` in an empty list item takes the item away and puts
 the caret at the end of the line before it, so the next :kbd:`Backspace` edits that line instead of bringing the
-empty item back. A list that would leave the note with nothing is lifted to a plain line instead.
+empty item back. A list that would leave the note with nothing is lifted to a plain line instead. This holds for an
+empty to-do too: one :kbd:`Backspace` after its box takes it away (from 0.6.2, as for the empty to-do :kbd:`Enter`
+makes).
 
 **Pasting Markdown.** Pasted Markdown becomes blocks: ``## Plan`` a heading, ``- [ ] milk`` a to-do, ``**bold**`` bold.
 From 0.6.2 this holds when the text comes from a code editor such as VS Code, a text page or a chat, which put it on the
@@ -179,17 +185,24 @@ reader or an exported site.
 drag in the tree or a link's menu. Every ``[[link]]``, ``![[embed]]`` and ``toctree`` line in the hub that found the
 file is written to name it where it is now; the words after ``|`` and the ``#part`` stay, a plain name stays a plain
 name where it still finds the file (otherwise the link takes its path), and code is left alone: a link in a code
-fence or in inline code is not a link. The **Rename** dialog says what it would do before you do it (*Rewrites 7
+fence, in inline code, in an indented code block (four spaces) or in an HTML comment (``<!-- … -->``) is not a link, and
+the index does not count it. The **Rename** dialog says what it would do before you do it (*Rewrites 7
 links across 4 notes*), and the toast after it counts what it did. It is the same step as the rename: **Undo** (or
-:kbd:`Ctrl Z` in Files) moves the file back and puts every link back with it. A sealed note can't be written, so
-its links keep the old name and show as *not written yet*; the toast says how many.
+:kbd:`Ctrl Z` in Files) moves the file back and puts back every note the rename wrote, as it was, byte for byte (from
+0.6.2; a note you changed since has its links rewritten back instead). The undo lasts until the page is reloaded: after
+a reload, :kbd:`Ctrl Z` in Files no longer knows the rename. A sealed note can't be written, so its links keep the old
+name and show as *not written yet*; the toast says how many links in how many sealed notes (*1 link left in 1 sealed
+note*).
 
 **Markdown links and pictures follow too** (from 0.6.2). A ``[text](path)``, an ``![](path)`` and a reference line
 ``[label]: path`` name a file by its path from the note's folder, so they are in the index as well: they show in
 Backlinks, in the note's Links and in the graph, and a rename or a move rewrites them with the ``[[ ]]`` links, in the
 same step and in the **Rename** dialog's count. A path is written back the way it was written: ``<my pic.png>`` stays
 in angle brackets, ``my%20pic.png`` stays encoded, an escaped ``\(`` stays escaped, and the title (``"The sea"``) and a
-``#heading`` after the path stay. A moved note's own paths to files that stayed are rewritten from its new folder; a
+``#heading`` or ``?query`` after the path stay. A new name that needs angle brackets (a space) takes them around the
+``#heading`` too: ``[see](notes/other.md#Section)`` renamed to ``Other notes.md`` is ``[see](<notes/Other
+notes.md#Section>)``. A link an earlier 0.6.2 build wrote as ``<…>#Section`` (which is no link) is mended the next time
+its file moves. A moved note's own paths to files that stayed are rewritten from its new folder; a
 folder moved with its notes and pictures changes nothing inside it. A web address (``https://…``), an absolute path
 (``/pic.png``) and code are left alone, and a sealed note is never written (the toast says so). Moved outside
 Malachite, a picture gets the same **Rewrite links** offer as a note.
@@ -201,7 +214,9 @@ and then they find it again.
 its old name are left as they are, and show as *not written yet*. Once the hub's history knows the rename, the
 file's menu in Files and the ⋯ of a link to it offer **Rewrite links to this note** (**to this file** for a picture
 or any other file), with how many links in how many notes it would rewrite; it rewrites them to name the file where
-it is, as one step that Undo takes back.
+it is, as one step that Undo takes back, byte for byte. Malachite learns of such a rename only from the hub's history,
+once a version records it (after a short idle time), and only when git pairs the two files: a small note that was also
+edited before it was moved may never be offered.
 
 Simplicial flows in a note
 --------------------------

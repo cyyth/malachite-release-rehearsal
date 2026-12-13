@@ -14,21 +14,16 @@ import {
   baseKeymap,
   chainCommands,
   joinBackward,
+  joinForward,
   lift,
   liftEmptyBlock,
   selectNodeBackward,
+  selectNodeForward,
   deleteSelection,
   setBlockType,
 } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
-import {
-  Selection,
-  TextSelection,
-  type Command,
-  type EditorState,
-  type Plugin,
-  type Transaction,
-} from "prosemirror-state";
+import { Plugin, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { wrapIn } from "prosemirror-commands";
 import { schema } from "./noteDocument.ts";
@@ -85,17 +80,55 @@ const blockFirst: Command = (state, dispatch) => {
   return true;
 };
 
-/** Backspace at the start of a heading, a list item or a quote: its kind goes, its words stay (Notion's). */
+/** Backspace at the start of a heading, a list item or a quote: its kind goes, its words stay (Notion's). A nested to-do
+ *  lifted into the list around it is still an item, so it keeps its box, and the caret goes after the box: what is typed
+ *  next goes before the words, never before the box (QA M5). */
 const toText: Command = (state, dispatch) => {
   const { $cursor } = state.selection as { $cursor?: import("prosemirror-model").ResolvedPos };
   if (!$cursor || $cursor.parentOffset > 0) return false;
   if ($cursor.parent.type === s.heading) return setBlockType(s.paragraph)(state, dispatch);
   for (let d = $cursor.depth - 1; d > 0; d--) {
     const t = $cursor.node(d).type;
-    if (t === s.list_item) return leaving(liftListItem(s.list_item))(state, dispatch);
+    if (t === s.list_item)
+      return leaving(liftListItem(s.list_item))(state, dispatch && ((tr) => dispatch(afterBox(tr))));
     if (t === s.blockquote) return lift(state, dispatch);
   }
   return false;
+};
+
+/** The caret, at the start of a line that opens with a box, put after the box and its space. */
+const afterBox = (tr: Transaction): Transaction => {
+  const { $from, empty } = tr.selection;
+  if (!empty || $from.parentOffset > 0 || !isBox($from.parent.firstChild)) return tr;
+  return tr.setSelection(TextSelection.create(tr.doc, $from.pos + wordsAt($from.parent)));
+};
+
+/** Where a to-do's words start on its line: past the box and the space after it (`- [ ] words`). */
+const wordsAt = (line: import("prosemirror-model").Node) => {
+  const next = line.maybeChild(1);
+  return 1 + (next?.isText && next.text!.startsWith(" ") ? 1 : 0);
+};
+
+/** Backspace with the caret just after a to-do's box (or its space): an empty to-do goes, as any empty item does (one
+ *  Backspace, as from 0.5.1; QA M7), and one with words is taken out as from the start of its line. Deleting the space
+ *  alone would write `- [ ]x`, which no other reader takes for a to-do. */
+const todoBack: Command = (state, dispatch) => {
+  const { $cursor } = state.selection as { $cursor?: import("prosemirror-model").ResolvedPos };
+  if (!$cursor || !inTodo($cursor) || $cursor.parentOffset === 0) return false;
+  const line = $cursor.parent;
+  if ($cursor.parentOffset > wordsAt(line)) return false;
+  const bare = line.childCount === 1 || (line.childCount === 2 && line.child(1).isText && !line.child(1).text!.trim());
+  if (bare && $cursor.node(-1).childCount === 1) {
+    // its box and space go, then the empty item, with the caret to the line before it
+    if (!dispatch) return true;
+    const tr = state.tr.delete($cursor.start(), $cursor.end());
+    tr.setSelection(TextSelection.create(tr.doc, $cursor.start()));
+    return thenDo(state, tr, dropEmptyItem, dispatch);
+  }
+  // words after the box: as Backspace at the line's start (the box goes with the list, or stays in the list around it)
+  const tr = state.tr.setSelection(TextSelection.create(state.doc, $cursor.start()));
+  if (!dispatch) return toText(state.apply(tr));
+  return thenDo(state, tr, toText, dispatch);
 };
 
 /** The end of the text in a block: its last line's end (a list: its last item's line). */
@@ -106,15 +139,29 @@ const textEnd = (at: number, node: import("prosemirror-model").Node): number => 
   return textEnd(at + 1 + (node.content.size - last.nodeSize), last);
 };
 
-/** A to-do that has left its list keeps no box: the line where the caret is, outside any list item, loses the box that
- *  opens it and the space after it (the box is the list item's, and alone it is a checkbox with nothing to check). */
+/** A to-do that has left its list keeps no box: each line the transaction touched (or the caret is in) that is outside
+ *  any list item loses the box that opens it and the space after it (the box is the list item's, and alone it is a
+ *  checkbox with nothing to check). Backspace, Delete (QA M6), Shift Tab and the '/' kinds. */
 const unbox = (tr: Transaction): Transaction => {
-  const { $from } = tr.selection;
-  if (!$from.parent.isTextblock || !isBox($from.parent.firstChild)) return tr;
-  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === s.list_item) return tr; // still an item: still a to-do
-  const next = $from.parent.maybeChild(1),
-    start = $from.start();
-  return tr.delete(start, start + 1 + (next?.isText && next.text!.startsWith(" ") ? 1 : 0));
+  const near: [number, number][] = [[tr.selection.from, tr.selection.to]];
+  tr.mapping.maps.forEach((m, i) => {
+    const rest = tr.mapping.slice(i + 1);
+    m.forEach((_a, _b, from, to) => near.push([rest.map(from, -1), rest.map(to, 1)]));
+  });
+  const lines = new Set<number>();
+  for (const [a, b] of near)
+    tr.doc.nodesBetween(Math.max(0, a - 1), Math.min(tr.doc.content.size, b + 1), (n, pos) => {
+      if (n.isTextblock) {
+        if (isBox(n.firstChild)) lines.add(pos);
+        return false;
+      }
+      return n.type !== s.list_item; // a line in a list item is still a to-do
+    });
+  for (const pos of [...lines].sort((x, y) => y - x)) {
+    const line = tr.doc.nodeAt(pos)!;
+    tr.delete(pos + 1, pos + 1 + wordsAt(line));
+  }
+  return tr;
 };
 /** `command`, and a to-do it takes out of its list loses its box (one transaction: one undo step). */
 const leaving =
@@ -196,7 +243,7 @@ const enter: Command = (state, dispatch) => {
     if (!dispatch) return true;
     const tr = state.tr.delete($from.start(), $from.end());
     tr.setSelection(TextSelection.create(tr.doc, $from.start()));
-    return thenDo(state, tr, chainCommands(splitItem, liftEmptyBlock), dispatch);
+    return thenDo(state, tr, reboxed(chainCommands(splitItem, liftEmptyBlock)), dispatch);
   }
   return splitItem(
     state,
@@ -225,6 +272,41 @@ const enter: Command = (state, dispatch) => {
   );
 };
 
+/** `command`, and the line it leaves the caret on, empty and still in a list item (a nested to-do lifted into the list
+ *  around it), gets a box: a to-do it was, a to-do it stays (QA L1). */
+const reboxed =
+  (command: Command): Command =>
+  (state, dispatch) =>
+    command(
+      state,
+      dispatch &&
+        ((tr) => {
+          const { $from } = tr.selection;
+          if ($from.parent.content.size === 0 && $from.depth > 1 && $from.node(-1).type === s.list_item)
+            tr.insert($from.pos, [box(false), schema.text(" ")]);
+          dispatch(tr);
+        }),
+    );
+
+/** Typing at a to-do's line before its box, or right after the box with no space: the words go after the box and its
+ *  space, so the file never says `- X[ ] words` or `- [ ]x` (QA M5, M7). */
+const typing = new Plugin({
+  props: {
+    handleTextInput(view, from, to, text) {
+      const $from = view.state.doc.resolve(from);
+      if (from !== to || !inTodo($from) || $from.parentOffset > 1) return false;
+      const line = $from.parent,
+        spaced = wordsAt(line) === 2,
+        at = $from.start() + 1 + (spaced ? 1 : 0);
+      const tr = view.state.tr.insertText(spaced ? text : ` ${text}`, at);
+      view.dispatch(
+        tr.setSelection(TextSelection.create(tr.doc, at + text.length + (spaced ? 0 : 1))).scrollIntoView(),
+      );
+      return true;
+    },
+  },
+});
+
 /** Tab: the key is eaten, so the focus never leaves the note (a list's item still nests). */
 const stay: Command = () => true;
 
@@ -248,13 +330,24 @@ export const lineRules = inputRules({
 export function plugins(): Plugin[] {
   return [
     lineRules,
+    typing,
     history({ depth: 200 }), // kept per note across switches
     keymap({
       "Mod-z": undo,
       "Mod-Shift-z": redo,
       "Mod-y": redo,
       "Mod-a": blockFirst,
-      Backspace: chainCommands(undoInputRule, deleteSelection, dropEmptyItem, toText, joinBackward, selectNodeBackward),
+      Backspace: chainCommands(
+        undoInputRule,
+        deleteSelection,
+        dropEmptyItem,
+        todoBack,
+        toText,
+        leaving(joinBackward),
+        selectNodeBackward,
+      ),
+      // a to-do pulled out of its list by Delete at the end of the line before it keeps no box (QA M6)
+      Delete: chainCommands(deleteSelection, leaving(joinForward), selectNodeForward),
       Enter: enter,
       Tab: chainCommands(sinkListItem(s.list_item), stay),
       "Shift-Tab": chainCommands(leaving(liftListItem(s.list_item)), stay),

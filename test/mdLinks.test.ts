@@ -149,6 +149,100 @@ test("rewriteLinks: Markdown paths keep their form, title and #part; code, URLs 
   assert.deepEqual(rewriteLinks(text, new Map(), new Map()), { text, count: 0 });
 });
 
+test("rewriteLinks: a #part or ?query stays inside <…> when the new name needs it (QA M1), and a broken one is mended", () => {
+  const md = (pairs: [string, string][]) => new Map(pairs);
+  const r = rewriteLinks(
+    "[see](notes/other.md#Section) ![p](./pic.png#top) [q](data.csv?raw 'T') [a](<pic.png#x y>)",
+    new Map(),
+    md([
+      ["notes/other.md", "notes/Other notes.md"],
+      ["./pic.png", "my photo.png"],
+      ["data.csv", "my data (1).csv"],
+      ["pic.png", "my photo.png"],
+    ]),
+  );
+  assert.equal(
+    r.text,
+    "[see](<notes/Other notes.md#Section>) ![p](<my photo.png#top>) [q](<my data (1).csv?raw> 'T') [a](<my photo.png#x y>)",
+  );
+  // each reads back as a link to the new file, its part kept
+  assert.deepEqual(
+    mdDests(r.text).map((d) => [d.path, d.rest]),
+    [
+      ["notes/Other notes.md", "#Section"],
+      ["my photo.png", "#top"],
+      ["my data (1).csv", "?raw"],
+      ["my photo.png", "#x y"],
+    ],
+  );
+  // a part with a space can't go into a plain path: the new one takes <…>
+  assert.equal(
+    rewriteLinks("[a](<pic.png#x y>)", new Map(), md([["pic.png", "img/pic.png"]])).text,
+    "[a](<img/pic.png#x y>)",
+  );
+  // what 0.6.2's first build wrote, `<…>#part`, is found and written right the next time its file moves
+  const broken = '[see](<notes/Other notes.md>#Section) and ![p](<my photo.png>?v=1 "T")';
+  assert.deepEqual(
+    mdDests(broken).map((d) => [d.path, d.rest]),
+    [
+      ["notes/Other notes.md", "#Section"],
+      ["my photo.png", "?v=1"],
+    ],
+  );
+  assert.deepEqual(parse(broken).mdLinks, ["notes/Other notes.md", "my photo.png"]);
+  assert.equal(
+    rewriteLinks(
+      broken,
+      new Map(),
+      md([
+        ["notes/Other notes.md", "notes/More notes.md"],
+        ["my photo.png", "photo.png"],
+      ]),
+    ).text,
+    '[see](<notes/More notes.md#Section>) and ![p](<photo.png?v=1> "T")',
+  );
+});
+
+test("parse and rewriteLinks: an indented code block and an HTML comment hold no links (QA M3)", () => {
+  const text = [
+    "# N",
+    "",
+    "    ![](pic.png) indented code",
+    "\t[[pic.png]] a tab",
+    "",
+    "Text ![](pic.png)",
+    "    ![](pic.png) goes on with the paragraph",
+    "",
+    "- an item",
+    "",
+    "    ![](pic.png) the item's paragraph",
+    "",
+    "<!-- ![](pic.png) [[pic.png]] -->",
+    "<!--",
+    "![](pic.png)",
+    "--> after ![](pic.png)",
+    "`<!--` ![](pic.png)",
+    "#tagged",
+    "",
+    "    #nottag",
+  ].join("\n");
+  const n = parse(text);
+  assert.deepEqual(n.mdLinks, ["pic.png"]);
+  assert.deepEqual(n.links, [], "no [[ ]] link outside code and comments");
+  assert.deepEqual(n.tags, ["tagged"]);
+  const r = rewriteLinks(text, new Map([["pic.png", "img/pic.png"]]), new Map([["pic.png", "img/pic.png"]]));
+  assert.equal(r.count, 5);
+  assert.equal(
+    r.text,
+    text
+      .replace("Text ![](pic.png)", "Text ![](img/pic.png)")
+      .replace("    ![](pic.png) goes on", "    ![](img/pic.png) goes on")
+      .replace("    ![](pic.png) the item's", "    ![](img/pic.png) the item's")
+      .replace("--> after ![](pic.png)", "--> after ![](img/pic.png)")
+      .replace("`<!--` ![](pic.png)", "`<!--` ![](img/pic.png)"),
+  );
+});
+
 test("the graph: Markdown links and images are edges, by their path from the note's folder", () => {
   const item = (p: string, mdLinks: string[] = []): Item => ({
     path: p,
@@ -164,7 +258,7 @@ test("the graph: Markdown links and images are edges, by their path from the not
     ...(mdLinks.length ? { mdLinks } : {}),
   });
   const items = [
-    item("notes/n.md", ["pic.png", "../other", "gone.png"]),
+    item("notes/n.md", ["pic.png", "../other", "gone.png", "./pic.png"]),
     item("notes/pic.png"),
     item("other.md"),
     item("pic.png"),
@@ -175,6 +269,13 @@ test("the graph: Markdown links and images are edges, by their path from the not
       { from: "notes/n.md", to: "notes/pic.png" },
       { from: "notes/n.md", to: "other.md" },
     ],
+    "a file named twice is one edge (QA N1)",
+  );
+  assert.deepEqual(
+    hubLinks([...items, { ...item("a.md", ["pic.png"]), links: ["pic"] }], (l) =>
+      l === "pic" ? "pic.png" : null,
+    ).filter((l) => l.from === "a.md"),
+    [{ from: "a.md", to: "pic.png" }],
   );
 });
 
@@ -258,9 +359,9 @@ test("a move rewrites Markdown paths to the file, and from a moved note; one und
   try {
     // the index knows them: links, backlinks with their line, and the Rename dialog's count
     const links = await ask("GET", "/api/links?path=notes/trip.md");
+    // `pic.png` and `./pic.png` are one file: listed once (QA N1)
     assert.deepEqual(links.json.links, [
       { link: "pic.png", path: "notes/pic.png" },
-      { link: "./pic.png", path: "notes/pic.png" },
       { link: "../guide.md", path: "guide.md" },
     ]);
     const back = await ask("GET", "/api/links?path=notes/pic.png");
@@ -274,7 +375,12 @@ test("a move rewrites Markdown paths to the file, and from a moved note; one und
     // the picture moves: every path to it follows, in the form it was written in
     const moved = await ask("POST", "/api/move", { from: "notes/pic.png", to: "media/pic.png" });
     assert.equal(moved.status, 200, JSON.stringify(moved.json));
-    assert.deepEqual(moved.json.links, { notes: ["index.md", "notes/trip.md"], links: 5, sealed: [] });
+    assert.deepEqual(moved.json.links, {
+      notes: ["index.md", "notes/trip.md"],
+      links: 5,
+      sealed: [],
+      sealedLinks: 0,
+    });
     assert.equal(
       read("notes/trip.md"),
       NOTE.replace(
@@ -284,13 +390,21 @@ test("a move rewrites Markdown paths to the file, and from a moved note; one und
     );
     assert.equal(read("index.md"), "# Home\n\n![](media/pic.png) and [[media/pic.png]]\n");
 
-    // undo: the file and every path back, byte for byte
+    // undo: the file and every path back, byte for byte (the `./` too: the texts are put back, QA M2)
     const undo = await ask("POST", "/api/move", { from: "media/pic.png", to: "notes/pic.png", undone: true });
     assert.equal(undo.status, 200, JSON.stringify(undo.json));
-    // (a `./` went with the `../` that took its place: the path is the same file, written plainly)
-    const plain = NOTE.replace("(./pic.png#top)", "(pic.png#top)");
+    const plain = NOTE;
     assert.equal(read("notes/trip.md"), plain);
     assert.equal(read("index.md"), ROOT);
+    // and redo puts the rewrite back as it was
+    const redo = await ask("POST", "/api/move", { from: "notes/pic.png", to: "media/pic.png", undone: true });
+    assert.equal(redo.status, 200, JSON.stringify(redo.json));
+    assert.equal(read("index.md"), "# Home\n\n![](media/pic.png) and [[media/pic.png]]\n");
+    assert.equal(
+      (await ask("POST", "/api/move", { from: "media/pic.png", to: "notes/pic.png", undone: true })).status,
+      200,
+    );
+    assert.equal(read("notes/trip.md"), NOTE);
 
     // the note moves deeper: its own paths to what stayed follow it
     const note = await ask("POST", "/api/move", { from: "notes/trip.md", to: "notes/2026/trip.md" });
@@ -299,7 +413,7 @@ test("a move rewrites Markdown paths to the file, and from a moved note; one und
       read("notes/2026/trip.md"),
       plain
         .replace(
-          '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](pic.png#top)',
+          '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](./pic.png#top)',
           '![](../pic.png) and ![Sea](<../pic.png> "The sea") and [the photo](../pic.png#top)',
         )
         .replace("[Guide](../guide.md)", "[Guide](../../guide.md)"),
@@ -323,6 +437,72 @@ test("a move rewrites Markdown paths to the file, and from a moved note; one und
   }
 });
 
+test("a rename to a name with a space keeps a link's #part inside <…>, and undo puts every file back (QA M1, M2)", async () => {
+  const dir = makeHub(tmp("mdlinks-undo-"), { id: "h_mdlinks_undo", name: "md" });
+  const files: Record<string, string> = {
+    "index.md": "# Home\n\n[see](notes/other.md#Section) and [[notes/sub/deep]] and ![](./notes/pic.png?v=1)\n",
+    "notes/other.md": "# Other\n\n## Section\n",
+    "notes/trip.md": "# Trip\n\n[[sub/deep]] and [o](./other.md#Section) and [1]\n\n[1]: pic.png\n",
+    "notes/sub/deep.md": "# Deep\n",
+    "notes/pic.png": "png",
+    "media/.keep": "",
+  };
+  for (const [p, t] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
+    fs.writeFileSync(path.join(dir, p), t);
+  }
+  const { ask, close } = await open(dir);
+  const read = (p: string) => fs.readFileSync(path.join(dir, p), "utf8");
+  const same = () => {
+    for (const [p, t] of Object.entries(files)) assert.equal(read(p), t, `${p} byte for byte`);
+  };
+  const move = async (from: string, to: string, undone = false) => {
+    const r = await ask("POST", "/api/move", { from, to, undone });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    return r.json;
+  };
+  try {
+    // M1: the #part stays inside the brackets, and the link is still one (the Links panel counts it)
+    await move("notes/other.md", "notes/Other notes.md");
+    assert.equal(
+      read("index.md"),
+      "# Home\n\n[see](<notes/Other notes.md#Section>) and [[notes/sub/deep]] and ![](./notes/pic.png?v=1)\n",
+    );
+    assert.equal(
+      read("notes/trip.md"),
+      files["notes/trip.md"].replace("(./other.md#Section)", "(<./Other notes.md#Section>)"),
+    );
+    const links = (await ask("GET", "/api/links?path=index.md")).json.links;
+    assert.deepEqual(
+      links.map((l: { path: string }) => l.path),
+      ["notes/sub/deep.md", "notes/Other notes.md", "notes/pic.png"],
+    );
+    // M2: undo puts every file back as it was, and so does each later undo
+    await move("notes/Other notes.md", "notes/other.md", true);
+    same();
+    await move("notes/pic.png", "media/my photo.png");
+    assert.match(read("index.md"), /!\[\]\(<\.\/media\/my photo\.png\?v=1>\)/);
+    await move("media/my photo.png", "notes/pic.png", true);
+    same();
+    // a folder: the links into it, and those inside it that its move made longer, back as they were
+    await move("notes", "media/notes");
+    assert.notEqual(read("index.md"), files["index.md"]);
+    await move("media/notes", "notes", true);
+    same();
+    // a note changed since the move has its links rewritten back instead; the others are put back as they were
+    await move("notes/other.md", "other.md");
+    const edited = `${read("index.md")}\nA line typed since.\n`;
+    fs.writeFileSync(path.join(dir, "index.md"), edited);
+    await new Promise((r) => setTimeout(r, 300)); // the watcher sees the edit
+    await move("other.md", "notes/other.md", true);
+    assert.equal(read("index.md"), `${files["index.md"]}\nA line typed since.\n`);
+    assert.equal(read("notes/trip.md"), files["notes/trip.md"]);
+  } finally {
+    close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a sealed note keeps its Markdown paths, and the move says so", async () => {
   const dir = makeHub(tmp("mdlinks-sealed-"), { id: "h_mdlinks_sealed", name: "md" });
   hubFiles(dir);
@@ -335,7 +515,8 @@ test("a sealed note keeps its Markdown paths, and the move says so", async () =>
     assert.deepEqual(impact.json.sealed, ["notes/trip.md"]);
     const moved = await ask("POST", "/api/move", { from: "notes/pic.png", to: "media/pic.png" });
     assert.equal(moved.status, 200, JSON.stringify(moved.json));
-    assert.deepEqual(moved.json.links, { notes: ["index.md"], links: 2, sealed: ["notes/trip.md"] });
+    // only the sealed note's own links are left: "3 links left in 1 sealed note" (QA M4)
+    assert.deepEqual(moved.json.links, { notes: ["index.md"], links: 2, sealed: ["notes/trip.md"], sealedLinks: 3 });
     assert.equal(read("notes/trip.md"), sealed);
   } finally {
     close();
@@ -363,7 +544,12 @@ test("moved outside Malachite: Rewrite links to this file covers Markdown paths,
 
     const done = await ask("POST", "/api/rewrite-links", { from: "notes/pic.png", to: "notes/assets/pic.png" });
     assert.equal(done.status, 200, JSON.stringify(done.json));
-    assert.deepEqual(done.json.links, { notes: ["index.md", "notes/trip.md"], links: 5, sealed: [] });
+    assert.deepEqual(done.json.links, {
+      notes: ["index.md", "notes/trip.md"],
+      links: 5,
+      sealed: [],
+      sealedLinks: 0,
+    });
     assert.equal(
       read("notes/trip.md"),
       NOTE.replace(

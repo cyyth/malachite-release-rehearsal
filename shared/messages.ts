@@ -727,9 +727,13 @@ export const MESSAGES = msg([
     id: "malachite.msg.links-sealed",
     level: "warning",
     from: "page",
-    title: "{links} left in sealed notes",
+    title: "{links} left in {notes}",
     detail: "a sealed note can't change: its links still name {path}",
-    params: { links: 'how many links, as "3 links"', path: "the file's old path" },
+    params: {
+      links: 'how many links the sealed notes hold, as "3 links"',
+      notes: 'in how many sealed notes, as "1 sealed note"',
+      path: "the file's old path",
+    },
     meaning:
       "A rename or move rewrote the links that named the file, except those in sealed notes: a sealed note is frozen, so its links keep naming the old place and show as not written yet.",
     fix: "Nothing to do. To point them at the file again, make a new note with the old name, or copy the sealed note and change the links in the copy.",

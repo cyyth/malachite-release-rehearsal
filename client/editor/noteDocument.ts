@@ -552,7 +552,10 @@ const serializer = new MarkdownSerializer(
       const src = node.attrs.src as string,
         nl = src.lastIndexOf("\n");
       if (nl < 0) {
-        state.write(src);
+        // a to-do's box opening its line is followed by a space: `- [ ]x` is no to-do to any other reader (QA M7)
+        const next = parent.maybeChild(index + 1);
+        const spaced = index === 0 && /^\[[ xX]\]$/.test(src) && next && !(next.isText && /^\s/.test(next.text!));
+        state.write(spaced ? `${src} ` : src);
         return;
       }
       state.write(src.slice(0, nl + 1));

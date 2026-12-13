@@ -600,7 +600,7 @@
     {
       "id": "malachite.msg.links-sealed",
       "kind": "message",
-      "title": "{links} left in sealed notes"
+      "title": "{links} left in {notes}"
     },
     {
       "id": "malachite.msg.links-nothing",

@@ -37,8 +37,9 @@ export type Item = {
 };
 
 /** What a rename or move rewrote: the notes whose `[[…]]`, `![[…]]`, toctree and Markdown links now name the file where it
- *  is, how many links that was, and the sealed notes left as they are (their links still name the old place). */
-export type LinksRewritten = { notes: string[]; links: number; sealed: string[] };
+ *  is, how many links that was, and the sealed notes left as they are (their links still name the old place) with how
+ *  many links they hold. */
+export type LinksRewritten = { notes: string[]; links: number; sealed: string[]; sealedLinks: number };
 
 /** Links that still name a file by a name it had before it was renamed outside Malachite: `path` is where the file
  *  is now, `from` the old path, and how many links in how many notes `POST /api/rewrite-links` would rewrite. */

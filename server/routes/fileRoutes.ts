@@ -22,7 +22,7 @@ import { type HubCtx, type Routes, ANSWERED } from "./context.ts";
 type Rewritten = { path: string; before: string; after: string; links: number };
 /** What a move would rewrite (or did): the notes and their new text, how many links that is, and the sealed notes
  *  left as they are (a sealed note can't be written: its links keep naming the old place). */
-type Plan = { files: Rewritten[]; links: number; sealed: string[] };
+type Plan = { files: Rewritten[]; links: number; sealed: string[]; sealedLinks: number };
 
 const under = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
 
@@ -84,7 +84,8 @@ function planLinks(hub: Hub, index: Index, from: string, to: string, ahead: bool
     }
   const files: Rewritten[] = [],
     sealed: string[] = [];
-  let links = 0;
+  let links = 0,
+    sealedLinks = 0;
   for (const it of index.items.values()) {
     if (it.type !== "md" || (!it.links.length && !it.mdLinks?.length)) continue;
     const map = new Map<string, string>(),
@@ -123,12 +124,13 @@ function planLinks(hub: Hub, index: Index, from: string, to: string, ahead: bool
     if (!r.count) continue;
     if (split(text).props.sealed) {
       sealed.push(notePost(it.path));
+      sealedLinks += r.count;
       continue;
     }
     files.push({ path: notePost(it.path), before: text, after: r.text, links: r.count });
     links += r.count;
   }
-  return { files, links, sealed };
+  return { files, links, sealed, sealedLinks };
 }
 
 /** What a set of rewritten notes comes to, as the page is told. */
@@ -136,6 +138,7 @@ const rewritten = (plans: Plan[]): LinksRewritten => ({
   notes: [...new Set(plans.flatMap((p) => p.files.map((f) => f.path)))].sort(),
   links: plans.reduce((n, p) => n + p.links, 0),
   sealed: [...new Set(plans.flatMap((p) => p.sealed))],
+  sealedLinks: plans.reduce((n, p) => n + p.sealedLinks, 0),
 });
 
 /** Writes a plan's notes; one that fails puts back those written before it. */
@@ -157,6 +160,53 @@ function writeLinks(hub: Hub, plan: Plan): Rewritten[] {
   }
   return wrote;
 }
+
+/** What each move or rewrite of links wrote, by `from\nto` (`links\n` before for a rewrite of links), per hub: an
+ *  undo or redo of it puts those notes back as they were, byte for byte, never by a second rewrite the other way
+ *  (QA M2). Kept while the server runs, as long as the page's own undo; the last 64. */
+const kept = new WeakMap<Hub, Map<string, Rewritten[]>>();
+function keep(hub: Hub, key: string, files: Rewritten[]) {
+  let m = kept.get(hub);
+  if (!m) kept.set(hub, (m = new Map()));
+  m.delete(key);
+  m.set(key, files);
+  for (const k of m.keys()) if (m.size > 64) m.delete(k);
+}
+
+/** The notes `was` wrote put back as they were, each at `at(path)`: only those still as `was` left them (one changed
+ *  since is left to a rewrite). Returns what it wrote, as `writeLinks` does. */
+function putBack(hub: Hub, was: Rewritten[], at: (p: string) => string): { files: Rewritten[] } {
+  const files: Rewritten[] = [];
+  try {
+    for (const f of was) {
+      const p = at(f.path);
+      let now: string | null = null;
+      try {
+        now = hub.read(p);
+      } catch {
+        /* gone since */
+      }
+      if (now !== f.after) continue;
+      hub.write(p, f.before);
+      files.push({ path: p, before: f.after, after: f.before, links: f.links });
+    }
+  } catch (e) {
+    for (const f of files.reverse())
+      try {
+        hub.write(f.path, f.before);
+      } catch {
+        /* left as it is: the refusal is the answer */
+      }
+    throw e;
+  }
+  return { files };
+}
+
+/** A plan's notes less those put back already (`done`), and its count of links with them. */
+const without = (plan: Plan, done: ReadonlySet<string>): Plan => {
+  const files = plan.files.filter((f) => !done.has(f.path));
+  return { ...plan, files, links: files.reduce((n, f) => n + f.links, 0) };
+};
 
 /** The files renamed outside Malachite whose links still name them by an old name: what the hub's history says was
  *  renamed, where the old path is gone and the new one is there, and a link that names nothing now could name it. */
@@ -314,13 +364,15 @@ export const fileRoutes: Routes<HubCtx> = {
   // undo in Files: `expect` the stamp the step left, `undone` an undo or redo (the log says so);
   // a refusal is 404 (gone), 409 (in the way) or 410 (not in the trash any more), and nothing changes.
   // A move rewrites the links that named the file or folder (malachite#327): found before anything moves, written
-  // after it; an undo or redo also takes back the links the other way round. A link that can't be written (a sealed
-  // note) leaves the move as it is, and is named in the answer.
+  // after it. An undo or redo puts back the notes the move it takes back wrote, as they were (QA M2); a note changed
+  // since has its links rewritten the other way round instead. A link that can't be written (a sealed note) leaves
+  // the move as it is, and is named in the answer.
   "POST /api/move": async ({ body, hub, index }) => {
     const from = String(body.from),
       to = String(body.to),
-      undone = body.undone === true;
-    const ahead = planLinks(hub, index, from, to, true);
+      undone = body.undone === true,
+      back = undone ? kept.get(hub)?.get(`${to}\n${from}`) : undefined; // what the move this takes back wrote
+    let ahead = planLinks(hub, index, from, to, true);
     const r = hub.rename(from, to, body.expect, undone);
     const carried = [
       from,
@@ -329,14 +381,22 @@ export const fileRoutes: Routes<HubCtx> = {
       ...r.carried.copied.map((c) => c.path),
     ];
     index.apply(carried);
-    let wrote: Rewritten[] = [];
-    let behind: Plan = { files: [], links: 0, sealed: [] };
+    const none: Plan = { files: [], links: 0, sealed: [], sealedLinks: 0 };
+    let wrote: Rewritten[] = [],
+      behind = none,
+      restored = none;
     try {
-      wrote = writeLinks(hub, ahead);
-      if (undone) {
-        behind = planLinks(hub, index, from, to, false);
-        wrote = [...wrote, ...writeLinks(hub, behind)];
+      // an undo or redo: first the notes the move it takes back wrote, as they were; the rest as any move
+      const put = back ? putBack(hub, back, (p) => (under(p, from) ? to + p.slice(from.length) : p)) : null,
+        done = new Set(put?.files.map((f) => f.path));
+      if (put) {
+        wrote = put.files;
+        restored = { ...none, files: put.files, links: put.files.reduce((n, f) => n + f.links, 0) };
+        ahead = without(ahead, done);
       }
+      wrote = [...wrote, ...writeLinks(hub, ahead)];
+      if (undone) behind = without(planLinks(hub, index, from, to, false), done);
+      wrote = [...wrote, ...writeLinks(hub, behind)];
     } catch (e) {
       // nothing is left half done: the notes written go back, and the file (with what it carried) returns
       for (const f of [...wrote].reverse())
@@ -366,14 +426,15 @@ export const fileRoutes: Routes<HubCtx> = {
       throw e;
     }
     index.apply(wrote.map((f) => f.path));
-    return { ...r, links: rewritten([ahead, behind]) };
+    keep(hub, `${from}\n${to}`, wrote);
+    return { ...r, links: rewritten([restored, ahead, behind]) };
   },
   /** What renaming `path` would rewrite now (its links, in how many notes, the sealed ones left), and the links
    *  that still name it by an old name (renamed outside Malachite). Without a path: the latter, for the whole hub. */
   "GET /api/link-impact": async ({ url, hub, index, history }) => {
     const p = url.searchParams.get("path"),
       stale = staleLinks(hub, index, history.renames()),
-      plan = p ? planLinks(hub, index, p, p, true, true) : { files: [], links: 0, sealed: [] };
+      plan = p ? planLinks(hub, index, p, p, true, true) : { files: [], links: 0, sealed: [], sealedLinks: 0 };
     return {
       links: plan.links,
       notes: plan.files.length,
@@ -392,10 +453,30 @@ export const fileRoutes: Routes<HubCtx> = {
       throw new HubError(say("malachite.msg.file-gone", { error: `${to} isn't there now` }), 404);
     if (fs.existsSync(hub.resolve(from)))
       throw new HubError(say("malachite.msg.file-in-the-way", { error: `${from} is there now` }), 409);
-    // the file is at `to`: links that still name `from` are written to name it; `undo` takes that back
-    const plan = body.undo === true ? planLinks(hub, index, to, from, true) : planLinks(hub, index, from, to, false),
-      wrote = writeLinks(hub, plan);
-    index.apply(wrote.map((f) => f.path));
+    // the file is at `to`: links that still name `from` are written to name it; `undo` puts the notes back as they
+    // were (QA M2), and a redo puts its rewrite back; a note changed since is rewritten instead
+    const undo = body.undo === true,
+      key = (u: boolean) => `links\n${u ? `${to}\n${from}` : `${from}\n${to}`}`,
+      back = kept.get(hub)?.get(key(!undo)),
+      put = back ? putBack(hub, back, (p) => p) : { files: [] },
+      done = new Set(put.files.map((f) => f.path));
+    let plan: Plan = { files: [], links: 0, sealed: [], sealedLinks: 0 };
+    try {
+      plan = without(undo ? planLinks(hub, index, to, from, true) : planLinks(hub, index, from, to, false), done);
+      plan = { ...plan, files: [...put.files, ...writeLinks(hub, plan)] };
+    } catch (e) {
+      for (const f of [...put.files].reverse())
+        try {
+          hub.write(f.path, f.before);
+        } catch {
+          /* said in the refusal */
+        }
+      index.apply(put.files.map((f) => f.path));
+      throw e;
+    }
+    plan.links = plan.files.reduce((n, f) => n + f.links, 0);
+    index.apply(plan.files.map((f) => f.path));
+    keep(hub, key(undo), plan.files);
     return { links: rewritten([plan]) };
   },
   "POST /api/trash": async ({ body, hub, index }) => {

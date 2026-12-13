@@ -47,10 +47,12 @@ export function parse(text: string, name = ""): Note {
   const ptags = props.tags;
   for (const t of Array.isArray(ptags) ? ptags : ptags ? [ptags] : []) tags.add(t.replace(/^#/, ""));
   let title = typeof props.title === "string" ? props.title : "";
-  const lines = body.split("\n");
+  const lines = body.split("\n"),
+    shown = unread();
   for (let i = 0; i < lines.length; i++) {
     const fence = fenceAt(lines, i);
     if (fence) {
+      shown.fence();
       const lang = LANGS[fence.info.toLowerCase()];
       // a toctree block's lines are links (the reader's contents): backlinks, the graph and Create all missing see them
       if (fence.info.toLowerCase() === "toctree")
@@ -65,7 +67,10 @@ export function parse(text: string, name = ""): Note {
       i = fence.close;
       continue;
     }
-    const line = lines[i].replace(/`[^`]*`/g, "");
+    // inline code, an indented code block and an HTML comment are no links, tags or title (QA M3)
+    const hidden = shown.line(lines[i]);
+    if (hidden === true) continue;
+    const line = blank(lines[i], hidden).replace(/`[^`]*`/g, "");
     if (!title) {
       const h = /^#\s+(.+)$/.exec(line);
       if (h) title = h[1].trim();
@@ -136,11 +141,85 @@ export function diagramLinks(text: string): string[] {
   return [...out];
 }
 
+/** The spans of a line a reader never shows as a link, tag or heading, line after line of a note's body (fences are
+ *  the caller's: call `fence()` for each fenced block it skips). `line` says `true` for a line of an indented code
+ *  block (four spaces or a tab, not in a paragraph or a list), else the `[from, to)` spans of HTML comments
+ *  (`<!-- … -->`, across lines too) in it; one in inline code is none. Inline code is the caller's. */
+export function unread(): { line: (s: string) => true | [number, number][]; fence: () => void } {
+  let para = false, // a paragraph is open: an indented line goes on with it
+    list = false, // in a list: an indented line is the item's
+    comment = false; // in an HTML comment that started on a line before
+  return {
+    fence: () => {
+      para = false;
+    },
+    line: (s) => {
+      const spans: [number, number][] = [];
+      let at = 0;
+      if (comment) {
+        const e = s.indexOf("-->");
+        if (e < 0) return [[0, s.length]];
+        spans.push([0, e + 3]);
+        at = e + 3;
+        comment = false;
+      } else {
+        if (!s.trim()) {
+          para = false;
+          return spans;
+        }
+        const indent = /^[ \t]*/.exec(s)![0].replace(/\t/g, "    ").length;
+        if (indent >= 4 && !para && !list) return true;
+        if (/^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(s)) list = true;
+        else if (!indent && !para) list = false;
+        // a heading or a thematic break is a line of its own: an indented line after it is code
+        para = !/^ {0,3}(?:#{1,6}(?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/.test(s);
+      }
+      // the comments outside inline code
+      const code: [number, number][] = [];
+      for (const m of s.matchAll(/`[^`]*`/g)) if (m.index >= at) code.push([m.index, m.index + m[0].length]);
+      for (let i = s.indexOf("<!--", at); i >= 0; i = s.indexOf("<!--", at)) {
+        const c = code.find(([x, y]) => i >= x && i < y);
+        if (c) {
+          at = c[1];
+          continue;
+        }
+        const e = s.indexOf("-->", i + 4);
+        if (e < 0) {
+          spans.push([i, s.length]);
+          comment = true;
+          break;
+        }
+        spans.push([i, e + 3]);
+        at = e + 3;
+      }
+      return spans;
+    },
+  };
+}
+
+/** `s` with each span blanked out (spaces): the rest keeps its offsets. */
+export const blank = (s: string, spans: [number, number][]) => {
+  let out = s;
+  for (const [a, b] of spans) out = out.slice(0, a) + " ".repeat(b - a) + out.slice(b);
+  return out;
+};
+
 /** A Markdown link's or image's destination in a line (`[text](dest "title")`, `![](<dest>)`, `[label]: dest`):
  *  `at`/`end` the destination as written (inside `<…>` for `angle`), `path` the file it names, decoded as the
  *  renderer decodes it (backslash escapes, then `%20`), and `rest` its `#part` or `?query` as written. A URL, an
  *  absolute path, a bare `#heading` and an empty destination are no file and are left out. */
-export type MdDest = { at: number; end: number; path: string; rest: string; angle: boolean };
+export type MdDest = {
+  at: number;
+  end: number;
+  path: string;
+  rest: string;
+  angle: boolean;
+  /** Where the file part ends (before `rest`), in the line. */
+  file: number;
+  /** A broken form an earlier rename wrote (`[t](<a b.md>#part)`, QA M1): its `#part` is after the `>`, which ends
+   *  the destination, so it was no link. `broken` is the end of that `#part`; `rest` holds it. */
+  broken?: number;
+};
 
 const PUNCT = /\\([!-/:-@[-`{-~])/g;
 /** A destination's backslash escapes taken out, as CommonMark (and marked) reads them. */
@@ -203,7 +282,7 @@ function asFile(s: string, at: number, end: number, angle: boolean): MdDest | nu
     text = unescapeDest(raw);
   if (!file || /^[a-z][\w+.-]*:/i.test(text) || /^[/\\]/.test(text)) return null;
   const p = decode(unescapeDest(file));
-  return p ? { at, end, path: p, rest: raw.slice(file.length), angle } : null;
+  return p ? { at, end, path: p, rest: raw.slice(file.length), angle, file: at + file.length } : null;
 }
 
 /** Every Markdown link and image destination in one line that names a file in the hub (see `MdDest`); inline code
@@ -241,9 +320,14 @@ export function mdDests(s: string): MdDest[] {
     if (open < 0) continue;
     const d = destAt(s, spaces(s, i + 2));
     if (!d) continue;
-    let k = spaces(s, d[2]);
+    // `<a b.md>#part`: a `#part` or `?query` written after the `>` (QA M1), up to the `)` or a title
+    let tail = d[2];
+    if (d[3] && (s[tail] === "#" || s[tail] === "?"))
+      while (tail < s.length && !/[\s)]/.test(s[tail])) tail += s[tail] === "\\" ? 2 : 1;
+    if (tail > s.length) continue;
+    let k = spaces(s, tail);
     if (s[k] !== ")") {
-      if (k === d[2]) continue; // a title needs a space before it
+      if (k === tail) continue; // a title needs a space before it
       const t = titleEnd(s, k);
       if (t === null) continue;
       k = spaces(s, t);
@@ -251,6 +335,10 @@ export function mdDests(s: string): MdDest[] {
     }
     if (d[1] > d[0]) {
       const f = asFile(s, d[0], d[1], d[3]);
+      if (f && tail > d[2]) {
+        f.rest += s.slice(d[2], tail);
+        f.broken = tail;
+      }
       if (f) out.push(f);
     }
     i = k;

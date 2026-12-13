@@ -145,7 +145,7 @@ test("a rename rewrites every link that named the note, and one undo takes the n
 
     const moved = await ask("POST", "/api/move", { from: "alpha.md", to: "renamed.md" });
     assert.equal(moved.status, 200, JSON.stringify(moved.json));
-    assert.deepEqual(moved.json.links, { notes: NOTES, links: 9, sealed: [] });
+    assert.deepEqual(moved.json.links, { notes: NOTES, links: 9, sealed: [], sealedLinks: 0 });
     assert.equal(read("index.md"), indexNaming("renamed"));
     assert.equal(read("gamma.md"), GAMMA.replaceAll("[[alpha]]", "[[renamed]]"));
     assert.equal(read("notes/deep.md"), DEEP.replaceAll("[[alpha]]", "[[renamed]]"));
@@ -155,7 +155,7 @@ test("a rename rewrites every link that named the note, and one undo takes the n
     // undo in Files: the file back, and every link with it
     const back = await ask("POST", "/api/move", { from: "renamed.md", to: "alpha.md", undone: true });
     assert.equal(back.status, 200, JSON.stringify(back.json));
-    assert.deepEqual(back.json.links, { notes: NOTES, links: 9, sealed: [] });
+    assert.deepEqual(back.json.links, { notes: NOTES, links: 9, sealed: [], sealedLinks: 0 });
     assert.equal(read("index.md"), INDEX);
     assert.equal(read("gamma.md"), GAMMA);
     assert.equal(read("notes/deep.md"), DEEP);
@@ -186,7 +186,7 @@ test("a move keeps plain names where they still find the note, and takes a path 
     // alpha.md becomes new/beta.md: `beta` in deep.md names other/beta.md and must keep doing so
     const moved = await ask("POST", "/api/move", { from: "alpha.md", to: "new/beta.md" });
     assert.equal(moved.status, 200, JSON.stringify(moved.json));
-    assert.deepEqual(moved.json.links, { notes: NOTES, links: 9, sealed: [] });
+    assert.deepEqual(moved.json.links, { notes: NOTES, links: 9, sealed: [], sealedLinks: 0 });
     assert.equal(read("notes/deep.md"), "# Deep\n\n[[new/beta]] and [[beta]]\n");
     assert.equal(read("gamma.md"), GAMMA.replaceAll("[[alpha]]", "[[new/beta]]"));
     assert.equal(read("index.md"), indexNaming("new/beta"));
@@ -195,7 +195,7 @@ test("a move keeps plain names where they still find the note, and takes a path 
     // a folder: every link into it follows
     const folder = await ask("POST", "/api/move", { from: "new", to: "old" });
     assert.equal(folder.status, 200, JSON.stringify(folder.json));
-    assert.deepEqual(folder.json.links, { notes: NOTES, links: 9, sealed: [] });
+    assert.deepEqual(folder.json.links, { notes: NOTES, links: 9, sealed: [], sealedLinks: 0 });
     assert.equal(read("notes/deep.md"), "# Deep\n\n[[old/beta]] and [[beta]]\n");
     assert.equal(read("gamma.md"), GAMMA.replaceAll("[[alpha]]", "[[old/beta]]"));
     assert.equal(read("old/beta.md"), "# Alpha\n\nSee [[gamma]].\n");
@@ -252,7 +252,12 @@ test("a sealed note keeps its links: the move goes, and says which notes were le
     const sealed = read("gamma.md");
     const moved = await ask("POST", "/api/move", { from: "alpha.md", to: "renamed.md" });
     assert.equal(moved.status, 200, JSON.stringify(moved.json));
-    assert.deepEqual(moved.json.links, { notes: ["index.md", "notes/deep.md"], links: 6, sealed: ["gamma.md"] });
+    assert.deepEqual(moved.json.links, {
+      notes: ["index.md", "notes/deep.md"],
+      links: 6,
+      sealed: ["gamma.md"],
+      sealedLinks: 3,
+    });
     assert.equal(read("gamma.md"), sealed);
   } finally {
     close();
@@ -295,14 +300,14 @@ test("renamed outside Malachite: Rewrite links to this note, and its undo", asyn
 
     const done = await ask("POST", "/api/rewrite-links", { from: "alpha.md", to: "outside.md" });
     assert.equal(done.status, 200, JSON.stringify(done.json));
-    assert.deepEqual(done.json.links, { notes: NOTES, links: 9, sealed: [] });
+    assert.deepEqual(done.json.links, { notes: NOTES, links: 9, sealed: [], sealedLinks: 0 });
     assert.equal(read("gamma.md"), GAMMA.replaceAll("[[alpha]]", "[[outside]]"));
     assert.equal(read("index.md"), indexNaming("outside"));
     assert.deepEqual((await ask("GET", "/api/link-impact?path=outside.md")).json.stale, [], "nothing stale is left");
 
     const undone = await ask("POST", "/api/rewrite-links", { from: "alpha.md", to: "outside.md", undo: true });
     assert.equal(undone.status, 200, JSON.stringify(undone.json));
-    assert.deepEqual(undone.json.links, { notes: NOTES, links: 9, sealed: [] });
+    assert.deepEqual(undone.json.links, { notes: NOTES, links: 9, sealed: [], sealedLinks: 0 });
     assert.equal(read("gamma.md"), GAMMA);
     assert.equal(read("index.md"), INDEX);
   } finally {
