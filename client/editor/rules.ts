@@ -15,12 +15,20 @@ import {
   chainCommands,
   joinBackward,
   lift,
+  liftEmptyBlock,
   selectNodeBackward,
   deleteSelection,
   setBlockType,
 } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
-import { Selection, TextSelection, type Command, type EditorState, type Plugin } from "prosemirror-state";
+import {
+  Selection,
+  TextSelection,
+  type Command,
+  type EditorState,
+  type Plugin,
+  type Transaction,
+} from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { wrapIn } from "prosemirror-commands";
 import { schema } from "./noteDocument.ts";
@@ -133,6 +141,74 @@ const dropEmptyItem: Command = (state, dispatch) => {
   return true;
 };
 
+/** A to-do's box: the lit node `[ ]` or `[x]` that opens its line. */
+const isBox = (n: import("prosemirror-model").Node | null | undefined) =>
+  !!n && n.type === s.lit && /^\[[ xX]\]$/.test(n.attrs.src as string);
+
+/** Whether the caret is in the first line of a to-do item (a list item whose line opens with a box). */
+const inTodo = ($pos: import("prosemirror-model").ResolvedPos) => {
+  const d = $pos.depth;
+  if (d < 2 || $pos.parent.type !== s.paragraph) return false;
+  const item = $pos.node(d - 1);
+  return item.type === s.list_item && item.firstChild === $pos.parent && isBox($pos.parent.firstChild);
+};
+
+const splitItem = splitListItem(s.list_item, { number: null }); // a new item counts on: it has no number of its own
+
+/** `first` and then `next` on the state it leaves, as one transaction (one undo step). */
+const thenDo = (state: EditorState, first: Transaction, next: Command, dispatch: (tr: Transaction) => void) => {
+  let done = false;
+  next(state.apply(first), (after) => {
+    done = true;
+    for (const step of after.steps) first.step(step);
+    first.setSelection(TextSelection.create(first.doc, after.selection.from, after.selection.to));
+    dispatch(first.scrollIntoView());
+  });
+  return done;
+};
+
+/** Enter: a new list item that counts on; in a to-do, the new item is a to-do too, unticked. An item left with only its
+ *  box ends the list as an empty bullet does (the box goes: the line is plain text). */
+const enter: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  if (!inTodo($from)) return splitItem(state, dispatch);
+  const line = $from.parent;
+  const bare =
+    state.selection.empty && line.childCount <= 2 && (line.childCount === 1 || !line.child(1).textContent.trim());
+  if (bare) {
+    // only the box on the line: its words go, then the empty item leaves its list (or its nest) as any empty item does
+    if (!dispatch) return true;
+    const tr = state.tr.delete($from.start(), $from.end());
+    tr.setSelection(TextSelection.create(tr.doc, $from.start()));
+    return thenDo(state, tr, chainCommands(splitItem, liftEmptyBlock), dispatch);
+  }
+  return splitItem(
+    state,
+    dispatch &&
+      ((tr) => {
+        // the caret is at the start of the new item's line: it gets a box (the old line's text after the caret moved
+        // there); the item above it, when the caret was before the box and nothing stayed there, gets one too
+        const from = tr.steps.length,
+          $h = tr.selection.$from,
+          d = $h.depth,
+          fresh = $h.parent,
+          at = $h.start(),
+          had = isBox(fresh.firstChild),
+          lead = !had && fresh.firstChild?.isText && /^\s/.test(fresh.firstChild.text!); // " one": the space is there
+        if (!had) tr.insert(at, lead ? [box(false)] : [box(false), schema.text(" ")]);
+        const list = $h.node(d - 2),
+          i = $h.index(d - 2),
+          above = i > 0 ? list.child(i - 1) : null;
+        if (above?.firstChild?.type === s.paragraph && above.firstChild.content.size === 0)
+          tr.insert($h.before(d - 1) - above.nodeSize + 2, [box(false), schema.text(" ")]);
+        // the caret stays before a box that was there; after the new box and its space otherwise
+        const m = tr.mapping.slice(from);
+        tr.setSelection(TextSelection.create(tr.doc, had ? m.map(at, -1) : m.map(at, 1) + (lead ? 1 : 0)));
+        dispatch(tr);
+      }),
+  );
+};
+
 /** Tab: the key is eaten, so the focus never leaves the note (a list's item still nests). */
 const stay: Command = () => true;
 
@@ -163,7 +239,7 @@ export function plugins(): Plugin[] {
       "Mod-y": redo,
       "Mod-a": blockFirst,
       Backspace: chainCommands(undoInputRule, deleteSelection, dropEmptyItem, toText, joinBackward, selectNodeBackward),
-      Enter: splitListItem(s.list_item, { number: null }), // a new item counts on: it has no number of its own
+      Enter: enter,
       Tab: chainCommands(sinkListItem(s.list_item), stay),
       "Shift-Tab": chainCommands(liftListItem(s.list_item), stay),
     }),

@@ -2784,13 +2784,17 @@ test("Blocks: the Markdown task syntax makes a checkbox: '- [ ] ', '- [x] ' and 
     await saved("Start.\n\nEnd.\n\n- [ ] milk\n");
     assert.equal(await doc.locator("input.pm-check").count(), 1, "the box is drawn, not [ ]");
     assert.equal(await doc.locator("input.pm-check").isChecked(), false);
-    // '[ ] ' and '[x] ' in a list: the box opens in that item
+    // Enter in a to-do is a to-do; '[ ] ' and '[x] ' in a plain item (its box taken away) open the box in that item
     await page.keyboard.press("Enter");
+    await page.keyboard.press("Backspace"); // the space
+    await page.keyboard.press("Backspace"); // the box
     await page.keyboard.type("[x] bread");
     await saved("Start.\n\nEnd.\n\n- [ ] milk\n- [x] bread\n");
     assert.equal(await doc.locator("input.pm-check").count(), 2, "two boxes");
     assert.equal(await doc.locator("input.pm-check").nth(1).isChecked(), true, "the second one is ticked");
     await page.keyboard.press("Enter");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
     await page.keyboard.type("[ ] eggs");
     await saved("Start.\n\nEnd.\n\n- [ ] milk\n- [x] bread\n- [ ] eggs\n");
     assert.equal(await doc.locator("input.pm-check").count(), 3, "three boxes");

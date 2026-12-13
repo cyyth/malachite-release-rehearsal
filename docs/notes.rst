@@ -32,6 +32,11 @@ check box, and a click on it ticks it or unticks it. The file stays plain Markdo
 ``- [ ] milk`` anywhere Markdown is read. The ``/`` menu, typed at a line's start, finds the to-do by
 ``checkbox`` or ``task``.
 
+**Enter in a to-do.** From 0.6.2, :kbd:`Enter` in a to-do makes another to-do, unticked, with the words after the
+caret moved into it (with the caret before the box, a new empty to-do goes above the line). :kbd:`Enter` on a to-do
+that is only its box ends the list, as it does on an empty bullet, and the box goes: the line is plain text. A to-do
+nested in another stays nested. One :kbd:`Ctrl Z` takes the :kbd:`Enter` back.
+
 **Tab stays in the note.** From 0.5.1, :kbd:`Tab` and :kbd:`Shift-Tab` no longer take the focus out of the note:
 in a paragraph, or in the first item of a list, they do nothing else, and the caret stays where it is. A list's
 item still nests with :kbd:`Tab` and lifts with :kbd:`Shift-Tab`, and in a table :kbd:`Tab` goes to the next cell
