@@ -488,6 +488,11 @@
       "title": "{path} is the hub's own (.malachite/: its id and settings), read-only here: change the settings in Settings › Hub"
     },
     {
+      "id": "malachite.msg.not-an-emoji",
+      "kind": "message",
+      "title": "A folder's icon is an emoji"
+    },
+    {
       "id": "malachite.msg.bad-path",
       "kind": "message",
       "title": "bad path"

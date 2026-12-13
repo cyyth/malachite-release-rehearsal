@@ -32,6 +32,7 @@ test("Reveal in Files from a tab opens the folded panel and the shut folders, an
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 800 } })).newPage();
     await page.goto(url);
     const row = (n: string) => page.getByRole("treeitem", { name: new RegExp(`^${n}\\b`) });
+    await row("notes").click(); // folders start closed: open the one holding inner.md
     await row("inner").dblclick(); // kept
     await page.locator(".pm-doc", { hasText: "The words of inner." }).first().waitFor({ timeout: 5000 });
     await row("top").dblclick();
@@ -49,7 +50,7 @@ test("Reveal in Files from a tab opens the folded panel and the shut folders, an
     assert.equal(await inner.getAttribute("aria-selected"), "true");
     const box = (await inner.boundingBox())!;
     assert.ok(box.y >= 0 && box.y + box.height <= 800 && box.x >= 0 && box.x + box.width <= 640, "in view");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("title")), "notes/deep/inner.md");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-path")), "notes/deep/inner.md");
     assert.ok(
       await page.locator(".pm-doc", { hasText: "The words of top." }).first().isVisible(),
       "the shown tab stays",
@@ -69,6 +70,7 @@ test("an .html file offers the browser: the bar above its source, the menu, and 
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 800 } })).newPage();
     await page.goto(url);
     const row = (n: string) => page.getByRole("treeitem", { name: new RegExp(`^${n}\\b`) });
+    await row("site").click(); // folders start closed
     await row("index.html").click();
     const bar = page.getByRole("note", { name: "A web page" });
     await bar.waitFor({ timeout: 5000 });

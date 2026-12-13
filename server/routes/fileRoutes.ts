@@ -15,6 +15,7 @@ import { split } from "../../shared/frontmatter.ts";
 import { say } from "../../shared/messages.ts";
 import { tilde } from "../knownHubs.ts";
 import { TEXT_MAX, asText } from "../history.ts";
+import { moveIcons, pruneIcons, readIcons, setIcon, withIcons } from "../folderIcons.ts";
 import type { LinkImpact, LinksRewritten, StaleLinks, VersionDiffResponse } from "../../shared/types.ts";
 import { type HubCtx, type Routes, ANSWERED } from "./context.ts";
 
@@ -25,6 +26,13 @@ type Rewritten = { path: string; before: string; after: string; links: number };
 type Plan = { files: Rewritten[]; links: number; sealed: string[]; sealedLinks: number };
 
 const under = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
+
+/** Deleted for good: the icons of folders neither in the hub nor in its trash go (one in the trash keeps its icon, so
+ *  Undo and Restore bring it back). */
+function forgetIcons(hub: Hub) {
+  const binned = hub.trashed().map((t) => t.path);
+  pruneIcons(hub.root, (p) => fs.existsSync(hub.resolve(p)) || binned.some((b) => under(p, b)));
+}
 
 /** How a link that found the file at `from` (now at `np`) names it next, as the note at `note` reads links once the
  *  move is done: the same convention where that still finds the file (a plain name, a path from the hub's root or
@@ -307,7 +315,9 @@ export const fileRoutes: Routes<HubCtx> = {
       file: open,
     };
   },
-  "GET /api/tree": async ({ hub }) => hub.shown(),
+  "GET /api/tree": async ({ hub }) => withIcons(hub.shown(), readIcons(hub.root)),
+  // a folder's Set icon… or Reset icon (no icon) in Files: its line of .malachite/icons.toml (paperboat-ui#358)
+  "POST /api/icon": async ({ body, hub }) => ({ icons: setIcon(hub, String(body.path), body.icon) }),
   "GET /api/index": async ({ index }) => index.list(),
   "GET /api/note": async ({ q, hub, sessions }) => {
     const p = q("path"),
@@ -427,6 +437,7 @@ export const fileRoutes: Routes<HubCtx> = {
     }
     index.apply(wrote.map((f) => f.path));
     keep(hub, `${from}\n${to}`, wrote);
+    moveIcons(hub.root, from, to); // a folder's icon, and those under it, follow it
     return { ...r, links: rewritten([restored, ahead, behind]) };
   },
   /** What renaming `path` would rewrite now (its links, in how many notes, the sealed ones left), and the links
@@ -493,10 +504,12 @@ export const fileRoutes: Routes<HubCtx> = {
   },
   "POST /api/trash/delete": async ({ body, hub }) => {
     hub.purge(String(body.id));
+    forgetIcons(hub);
     return {};
   },
   "POST /api/trash/empty": async ({ hub }) => {
     hub.purge();
+    forgetIcons(hub);
     return {};
   },
   "POST /api/prop": async ({ body, hub, index }) => {

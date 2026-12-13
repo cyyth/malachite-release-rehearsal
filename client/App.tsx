@@ -4,7 +4,7 @@
 // one file workflow, agent-docs/rebrand/apps/files: Malachite works in hubs only). The parts are the kit's
 // (@paperboatlab/ui): the menus and the command registry, the workspace parts, the file tree, the editor and
 // its languages, the plot, the canvas layout; Malachite brings the hub, its notes and cells. Files are the record.
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "@codemirror/view";
 import {
   DocsScope,
   type Example,
@@ -447,6 +447,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
           depth,
           kind: e.kind === "dir" ? "folder" : "file",
           ...(badge ? { badge } : {}),
+          ...(e.icon ? { icon: e.icon } : {}),
         });
         if (e.children) walk(e.children, depth + 1);
         if (e.children?.length && out.length === at) out.pop(); // a folder of minor files only (views/): hidden with them
@@ -745,7 +746,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     () => listed().map((i) => (i.id === "c:file.save" ? { ...i, run: () => saveWithVersion(i.run) } : i)),
     [listed, saveWithVersion],
   );
-  const { describe, fileTree } = useFileTree({
+  const { collapseAll, describe, fileTree } = useFileTree({
     actions,
     contentsOrder: treeRows.ghosts !== NO_GHOSTS,
     current,
@@ -756,6 +757,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     fileSteps,
     filesIn,
     glance,
+    hub: hub ? { id: hub.id, name: hub.name } : null,
     items,
     own,
     refuse,
@@ -819,6 +821,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                   {...{
                     actions,
                     allFiles,
+                    collapseAll,
                     contentsStart: hasToctree(contents) ? contents.start.path : null,
                     fail,
                     fileTree,

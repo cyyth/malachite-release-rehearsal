@@ -1,6 +1,7 @@
 // The notes page's left panel: the hub's files as a tree, or the trash. Its head: the order (contents or by name,
 // malachite#378), Important files, New file and New folder, and the trash.
 import { Key, MenuKey, Panel, type usePanelFit, type useToasts } from "@paperboatlab/ui";
+import { CollapseAllKey } from "@paperboatlab/ui/files";
 import type { JSX } from "react";
 import type { HubConf, Item } from "./api.ts";
 import type { FileActions } from "./fileMenu.ts";
@@ -17,6 +18,8 @@ export type FilesPanelProps = {
   contentsStart: string | null;
   fail: (e: unknown, title?: string) => number;
   fileTree: JSX.Element;
+  /** Close every folder of the tree (the head's Collapse all). */
+  collapseAll: () => void;
   filesOrder: FilesOrder;
   fit: ReturnType<typeof usePanelFit>;
   hub: HubConf | null;
@@ -34,6 +37,7 @@ export function FilesPanel(o: FilesPanelProps) {
   const {
     actions,
     allFiles,
+    collapseAll,
     contentsStart,
     fail,
     fileTree,
@@ -112,6 +116,7 @@ export function FilesPanel(o: FilesPanelProps) {
               />
             </>
           )}
+          {!trashOpen && <CollapseAllKey onClick={collapseAll} />}
           {!ro && (
             <Key
               size="sm"

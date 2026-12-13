@@ -46,9 +46,19 @@ test("Files in contents order: the order, a dashed row's fixes with Undo, the ca
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(`${url}?open=stations/index.md`);
     const tree = page.getByRole("tree", { name: "Hub" });
-    const row = (n: string) => tree.locator(".file-row", { hasText: new RegExp(`^${n}`) }).first();
-    const rows = () => tree.locator(".file-row .nm").allInnerTexts();
+    // a row by its file's name (its path's last part: a name may be cut to its row's room)
+    const row = (n: string) => tree.locator(`.file-row[data-path="${n}"], .file-row[data-path$="/${n}"]`).first();
+    // a name cut to its row's room has its whole name as its label
+    const rows = () =>
+      tree
+        .locator(".file-row .nm")
+        .evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label") ?? (n as HTMLElement).innerText));
     await tree.locator(".file-row.ghost").first().waitFor({ timeout: 8000 });
+    // folders start closed but the open note's: open the others
+    for (let shut = tree.locator('.file-row[aria-expanded="false"]'); await shut.count(); ) {
+      await shut.first().click();
+      await page.waitForTimeout(50);
+    }
     // the walk: index.md, each chapter where its line stands, the dashed rows in place, the rest after by name
     assert.deepEqual(await rows(), [
       "index.md",
@@ -69,7 +79,7 @@ test("Files in contents order: the order, a dashed row's fixes with Undo, the ca
       "todo.md",
     ]);
     assert.match(await row("scratch-notes.md").innerText(), /other page/);
-    assert.match(await tree.locator(".file-row.ghost", { hasText: "calibration" }).innerText(), /no such note/);
+    assert.match(await tree.locator(`.file-row.ghost[data-path*="calibration"]`).innerText(), /no such note/);
 
     // a line naming a folder: Change the line makes it its index note; Undo puts it back
     await tree.locator(".file-row.ghost", { hasText: "reference" }).click();
@@ -83,7 +93,7 @@ test("Files in contents order: the order, a dashed row's fixes with Undo, the ca
     const card = page.locator(".pm-toc-card");
     await card.locator("li", { hasText: "calibration" }).getByRole("button", { name: "Remove" }).click();
     await waitForFile(at("stations/index.md"), toc("Stations", ["what-a-station-is", "placing-blocks"]));
-    await tree.locator(".file-row.ghost", { hasText: "calibration" }).waitFor({ state: "detached", timeout: 8000 });
+    await tree.locator(`.file-row.ghost[data-path*="calibration"]`).waitFor({ state: "detached", timeout: 8000 });
 
     // a drop on the upper half of a row puts the line before it
     await row("placing-blocks.md").dragTo(row("what-a-station-is.md"), { targetPosition: { x: 40, y: 3 } });

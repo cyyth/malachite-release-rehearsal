@@ -117,7 +117,8 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
         .waitFor();
     assert.match(await searched(one, "Project"), /Project\.toml/);
     await waitFor(() => shownIn() === "all");
-    await one.getByRole("treeitem", { name: /^build/ }).waitFor(); // sim/, of a build only, shows with it
+    // sim/, of a build only, shows with it: one row, a folder holding one folder (compact folders)
+    await one.getByRole("treeitem", { name: /^sim\/build/ }).waitFor();
     await shoot(one, "all");
 
     // this window's next paint has All: the page reads the settings before it draws
@@ -125,6 +126,9 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
     await one.getByRole("treeitem", { name: /^Project\.toml/ }).waitFor();
 
     // .malachite/ is the hub's own: Rename and Move to trash greyed with why, Del and a drag refused, hub.toml read-only
+    // (folders start closed: open it first)
+    await one.locator('.file-row[data-path=".malachite"]').focus();
+    await one.keyboard.press("ArrowRight");
     const own = one.getByRole("treeitem", { name: /^hub\.toml/ });
     await own.click({ button: "right" });
     for (const name of [/^Rename/, /^Move to trash/])
@@ -136,8 +140,8 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       .getByText(/hub\.toml is the hub's own/)
       .first()
       .waitFor();
-    assert.equal(await one.locator('.file-row[title=".malachite"]').getAttribute("draggable"), "true"); // the kit's rows drag; .malachite's start is stopped
-    await one.locator('.file-row[title=".malachite"]').dragTo(one.getByRole("treeitem", { name: /^tools/ }));
+    assert.equal(await one.locator('.file-row[data-path=".malachite"]').getAttribute("draggable"), "true"); // the kit's rows drag; .malachite's start is stopped
+    await one.locator('.file-row[data-path=".malachite"]').dragTo(one.getByRole("treeitem", { name: /^tools/ }));
     await own.click();
     await one.locator(".cm-content").waitFor();
     await one.locator(".cm-line").first().click();

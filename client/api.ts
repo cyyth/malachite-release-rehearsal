@@ -240,6 +240,9 @@ export const api = {
   folder: (p: string) => call<{ path: string; expect?: Stamp }>("POST", "/api/folder", { path: p }),
   /** `expect` and `undone`: undo in Files (fileOps). What the move carried (a note's diagrams) and the links it
    *  rewrote (`links`: what named the file now names it where it is) come back. */
+  /** A folder's icon (an emoji; undefined: Reset icon), its line of .malachite/icons.toml. */
+  setIcon: (path: string, icon?: string) =>
+    call<{ icons: Record<string, string> }>("POST", "/api/icon", { path, icon }),
   move: (from: string, to: string, expect?: Stamp, undone = false) =>
     call<{
       expect: Stamp;

@@ -2,9 +2,9 @@
 // first) and undo; `describe`, a row's title and when it changed. In contents order (malachite#378) a ghost row's menu
 // holds its line's fixes, a drop between rows moves a toctree line, and a file dropped onto a folder takes its line.
 import { formatBytes } from "@paperboatlab/ui";
-import { type FileEntry, type FileHistory, FileTree } from "@paperboatlab/ui/files";
+import { type FileEntry, type FileHistory, FileTree, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { Item } from "./api.ts";
 import { OWN } from "./commands.ts";
 import { type FileActions, fileMenu } from "./fileMenu.ts";
@@ -26,6 +26,8 @@ export type FileTreeOf = {
   fileSteps: FileHistory;
   filesIn: (p: string) => number;
   glance: (p: string) => void;
+  /** The hub: its id keeps which folders are open on this machine, its name heads the tree's crumbs. */
+  hub: { id: string; name: string } | null;
   items: Item[];
   own: (p?: string | null) => boolean;
   refuse: (p: string) => boolean;
@@ -45,6 +47,7 @@ export function useFileTree(o: FileTreeOf) {
     filesIn,
     ghosts,
     glance,
+    hub,
     items,
     own,
     refuse,
@@ -77,20 +80,28 @@ export function useFileTree(o: FileTreeOf) {
   fix.current = o.fixes;
   // a .malachite row never drags (the kit's rows all drag or none do)
   const noOwnDrag = (e: React.DragEvent) => {
-    if (own((e.target as HTMLElement).closest?.(".file-row")?.getAttribute("title"))) e.preventDefault();
+    if (own((e.target as HTMLElement).closest?.(".file-row")?.getAttribute("data-path"))) e.preventDefault();
   };
+  // Set icon…: the kit's emoji picker under the folder's row; the head's Collapse all
+  const tree = useRef<FileTreeHandle>(null);
+  const pickIcon = (e: FileEntry) => tree.current?.pickIcon(e);
+  const collapseAll = useCallback(() => tree.current?.collapseAll(), []);
   const fileTree = useMemo(
     () => (
       <div style={{ display: "contents" }} onDragStartCapture={noOwnDrag}>
         <FileTree
+          ref={tree}
           entries={entries}
+          keep={hub?.id}
+          rootName={hub?.name}
           active={current ?? undefined}
           reveal={revealed ?? undefined}
           ariaLabel="Hub"
           menu={(e) => {
             const g = e?.ghost ? ghosts.get(e.path) : undefined;
             if (g) return fix.current.ghostMenu(g);
-            return fileMenu(e, own(e?.path) ? { ...act.current, locked: OWN } : act.current);
+            const a = { ...act.current, pickIcon };
+            return fileMenu(e, own(e?.path) ? { ...a, locked: OWN } : ro ? { ...a, setIcon: undefined } : a);
           }}
           actions={{
             onOpen: (e, how) => (how?.keep ? act.current.open(e.path) : glance(e.path)),
@@ -100,6 +111,7 @@ export function useFileTree(o: FileTreeOf) {
               ? {}
               : {
                   onRename: (e: FileEntry) => act.current.rename(e.path),
+                  onSetIcon: (e: FileEntry, icon: string | undefined) => act.current.setIcon?.(e.path, icon, e.icon),
                   onDelete: (e: FileEntry) => act.current.trash(e.path),
                   onMove: (src: FileEntry, target?: FileEntry) => {
                     if (own(src.path) || own(target?.path)) return void refuse(src.path);
@@ -140,7 +152,7 @@ export function useFileTree(o: FileTreeOf) {
         />
       </div>
     ),
-    [entries, revealed, current, reload, fail, ro, fileSteps, ghosts, contentsOrder],
+    [entries, revealed, current, reload, fail, ro, fileSteps, ghosts, contentsOrder, hub?.id, hub?.name],
   );
-  return { describe, fileTree };
+  return { collapseAll, describe, fileTree };
 }

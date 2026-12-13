@@ -611,6 +611,14 @@
       "fix": "Change the hub's settings in Settings › Hub (or paperboat hub config)."
     },
     {
+      "id": "malachite.msg.not-an-emoji",
+      "level": "error",
+      "from": "server",
+      "title": "A folder's icon is an emoji",
+      "meaning": "Set icon… keeps an emoji for a folder (.malachite/icons.toml); this value isn't one.",
+      "fix": "Pick an emoji in the folder's Set icon…."
+    },
+    {
       "id": "malachite.msg.bad-path",
       "level": "error",
       "from": "server",

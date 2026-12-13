@@ -115,6 +115,7 @@ test("in an example: Open in Julix is there and morphs; the CLI opens Julix on t
     const here = url;
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 } })).newPage();
     await page.goto(here);
+    await page.getByRole("treeitem", { name: /^pedal/ }).click(); // folders start closed
     await page
       .getByRole("treeitem", { name: /knobs\.jl/ })
       .first()

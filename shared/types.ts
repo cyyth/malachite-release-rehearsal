@@ -15,6 +15,8 @@ export type Entry = {
   size?: number;
   mtime?: number;
   minor?: true;
+  /** A folder's own icon, an emoji (`.malachite/icons.toml`, paperboat-ui#358). */
+  icon?: string;
   children?: Entry[];
 };
 

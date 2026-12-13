@@ -180,10 +180,10 @@ test("what is typed goes with a move or Move to trash, never back to the old pat
     );
 
     // a drag of a folder holding over 100 files asks; Cancel moves nothing, Move moves it
-    const folder = (name: string) => page.locator(`.file-row[title="${name}"]`);
-    await folder("big").click(); // folded, so the tree doesn't scroll under the drag
+    const folder = (name: string) => page.locator(`.file-row[data-path="${name}"]`);
+    // folded (folders start closed), so the tree doesn't scroll under the drag
     await page.waitForFunction(
-      () => document.querySelector('.file-row[title="big"]')?.getAttribute("aria-expanded") === "false",
+      () => document.querySelector('.file-row[data-path="big"]')?.getAttribute("aria-expanded") === "false",
     );
     await folder("big").dragTo(folder("dest"));
     const ask = page.getByRole("dialog");

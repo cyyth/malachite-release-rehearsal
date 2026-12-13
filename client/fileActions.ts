@@ -3,7 +3,7 @@ import { holdKeys, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, tabMenu } from "@paperboatlab/ui/editor";
 import { editUndoLabels, type FileEntry, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
-import { openInItem } from "@paperboatlab/ui/workspace";
+import { baseName, openInItem } from "@paperboatlab/ui/workspace";
 import {
   createElement,
   type Dispatch,
@@ -335,10 +335,25 @@ export function useFileActions(o: FileActionsOf) {
           return false;
         },
       );
+  /** A folder's icon: one step of undo in Files, back to the one it had. */
+  const iconTo = (p: string, icon: string | undefined) => api.setIcon(p, icon).then(() => reload());
   const actions: FileActions = {
     open,
     newNote,
     move: moveFile,
+    setIcon: (p, icon, was) => {
+      if (icon === was) return;
+      iconTo(p, icon).then(
+        () =>
+          step({
+            kind: "custom",
+            label: `icon of ${baseName(p)}`,
+            undo: () => iconTo(p, was),
+            redo: () => iconTo(p, icon),
+          }),
+        (e) => fail(e, "Couldn't set the icon"),
+      );
+    },
     newFolder: (dir) =>
       setAsk({
         help: HELP["new-folder"],

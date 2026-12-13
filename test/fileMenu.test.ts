@@ -32,3 +32,61 @@ test("the Files menu: a mouse press on Open opens the file", { skip, timeout: 60
     await close();
   }
 });
+
+test("a folder's Set icon…: the kit's picker, a search, a pick; drawn, in .malachite/icons.toml; Ctrl Z; Reset icon", {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const tmp = tempDir("malachite-foldericon-");
+  const hub = path.join(tmp, "hub");
+  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_icon"\nname = "icon"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, "Literature"));
+  fs.writeFileSync(path.join(hub, "Literature", "paper.md"), "# Paper\n");
+  fs.writeFileSync(path.join(hub, "pump.md"), "# Pump\n");
+  const icons = () => {
+    try {
+      return fs.readFileSync(path.join(hub, ".malachite", "icons.toml"), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const until = async (f: () => boolean, what: string) => {
+    for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(f(), what);
+  };
+
+  const { browser, url, close } = await startApp(hub, { tmp, bin: standInCli(tmp) });
+  try {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(url);
+    const folder = page.locator('.file-row[data-path="Literature"]');
+    // a file has no Set icon…
+    await page.getByRole("treeitem", { name: /^pump/ }).click({ button: "right" });
+    assert.equal(await page.getByRole("menuitem", { name: /^Set icon/ }).count(), 0);
+    await page.keyboard.press("Escape");
+    // the folder's: Set icon… after Rename…, no Reset icon yet
+    await folder.click({ button: "right" });
+    assert.equal(await page.getByRole("menuitem", { name: /^Reset icon/ }).count(), 0);
+    await page.getByRole("menuitem", { name: /^Set icon/ }).click();
+    await page.locator(".pb-emoji-picker").waitFor();
+    await page.keyboard.type("books");
+    await page.keyboard.press("Enter");
+    await until(() => icons().includes('"Literature" = "📚"'), `icons.toml: ${icons()}`);
+    await folder.locator(".file-emoji", { hasText: "📚" }).waitFor({ timeout: 5000 });
+    // one step of undo in Files
+    await folder.focus();
+    await page.keyboard.press("Control+z");
+    await until(() => !icons().includes("Literature"), `undone: ${icons()}`);
+    await folder.locator(".file-emoji").waitFor({ state: "detached", timeout: 5000 });
+    await page.keyboard.press("Control+Shift+z");
+    await folder.locator(".file-emoji", { hasText: "📚" }).waitFor({ timeout: 5000 });
+    // Reset icon
+    await folder.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Reset icon/ }).click();
+    await until(() => !icons().includes("Literature"), `reset: ${icons()}`);
+    await folder.locator(".file-emoji").waitFor({ state: "detached", timeout: 5000 });
+  } finally {
+    await close();
+  }
+});

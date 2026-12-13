@@ -675,7 +675,7 @@ test("Files: dragging a picture into a folder keeps the note's ![](path) drawing
     assert.equal(sealed, 200);
     const kept = fs.readFileSync(path.join(dir, "kept.md"), "utf8");
 
-    const row = (name: string) => page.locator(`.file-row[title="${name}"]`);
+    const row = (name: string) => page.locator(`.file-row[data-path="${name}"]`);
     // the Rename dialog counts the Markdown paths with the [[ ]] links
     await row("photo.png").click();
     await row("photo.png").focus();

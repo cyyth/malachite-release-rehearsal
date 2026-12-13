@@ -79,6 +79,15 @@ A file changed on disk by something else (git, another editor, another app) is d
 you are looking at, or when you come back to it. That change is one more step: :kbd:`Ctrl Z` goes back to what you
 had, and saves it like any edit.
 
+**The file tree.** A hub opens with its top level and the folders of the open note; the folders you open are kept
+for that hub on this machine, and **Collapse all** in the head of Files closes them. A folder holding only one
+folder is one row (``notes/2026``). Deep in a hub, a band over the tree names the folders above the rows in view;
+a name in it goes up to that folder, the hub's name to the top. Names that don't fit are cut in the middle, keeping
+the extension, and a row's tooltip has the whole path. :kbd:`Left` and :kbd:`Backspace` go up to the folder above;
+only :kbd:`Del` moves to the trash. A folder's menu has **Set icon…**: pick an emoji (search by name) to draw in
+place of its folder icon, and **Reset icon** to go back. The icons are kept in the hub, in
+``.malachite/icons.toml``, so they sync with it and follow a folder you move; Ctrl Z in Files takes one back.
+
 Files has its own undo. A rename, a move (a drag in the tree included), **Move to trash**, and a new note, file or
 folder are each a step, and its toast has an **Undo** key ("Moved fit.jl to models/ · Undo"). With the file tree in
 focus, :kbd:`Ctrl Z` and :kbd:`Ctrl Shift Z` take back and do again the last 50 steps, and **Edit › Undo** names the

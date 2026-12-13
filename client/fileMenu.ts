@@ -30,6 +30,10 @@ export type FileActions = {
   staleLinks?: (p: string) => StaleLinks[];
   /** Rewrite links to this note: those that still name it by an old name now name it where it is; one step of undo. */
   rewriteLinks?: (p: string) => void;
+  /** A folder's icon, an emoji (undefined: Reset icon); one step of undo in Files. */
+  setIcon?: (p: string, icon: string | undefined, was: string | undefined) => void;
+  /** Set icon…: the kit's emoji picker under the folder's row (fileTree.tsx gives it). */
+  pickIcon?: (e: FileEntry) => void;
   /** Why nothing in the hub can change (an example where it is: copy it to change it), or undefined. */
   locked?: string;
 };
@@ -98,6 +102,13 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
   // a package of it: notes become templates; the dialog greys what nothing takes
   items.push("-", { id: "make", label: MAKE_ITEM, icon: "package", run: () => a.makePackage(e.path), ...ro });
   items.push("-", { id: "rename", label: "Rename…", shortcut: "F2", run: () => a.rename(e.path), ...ro });
+  // a folder's own emoji (paperboat-ui#358): drawn by the kit's tree, kept in .malachite/icons.toml
+  if (dir && !e.ghost && a.pickIcon && a.setIcon) {
+    const { pickIcon, setIcon } = a;
+    items.push({ id: "set-icon", label: "Set icon…", run: () => pickIcon(e), ...ro });
+    if (e.icon)
+      items.push({ id: "reset-icon", label: "Reset icon", run: () => setIcon(e.path, undefined, e.icon), ...ro });
+  }
   // renamed outside Malachite: the links that still name it by an old name, rewritten here (malachite#327)
   const stale = dir ? [] : (a.staleLinks?.(e.path) ?? []);
   if (stale.length) {
