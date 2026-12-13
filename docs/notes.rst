@@ -37,6 +37,11 @@ caret moved into it (with the caret before the box, a new empty to-do goes above
 that is only its box ends the list, as it does on an empty bullet, and the box goes: the line is plain text. A to-do
 nested in another stays nested. One :kbd:`Ctrl Z` takes the :kbd:`Enter` back.
 
+**A to-do that leaves its list is plain text.** From 0.6.2, taking a to-do out of its list (:kbd:`Backspace` with the
+caret before its box, :kbd:`Shift-Tab` on a top-level to-do, or a kind from the ``/`` menu) takes its box with it: the
+line is plain text, not a check box of its own to the left of the caret. A nested to-do lifted into the list around it
+is still an item, so it keeps its box.
+
 **Tab stays in the note.** From 0.5.1, :kbd:`Tab` and :kbd:`Shift-Tab` no longer take the focus out of the note:
 in a paragraph, or in the first item of a list, they do nothing else, and the caret stays where it is. A list's
 item still nests with :kbd:`Tab` and lifts with :kbd:`Shift-Tab`, and in a table :kbd:`Tab` goes to the next cell

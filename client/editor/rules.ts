@@ -38,6 +38,10 @@ const s = schema.nodes;
 /** The to-do's box: a lit node, `[ ]` or `[x]`, drawn as a checkbox (the file keeps the Markdown). */
 const box = (checked: boolean) => s.lit.create({ src: checked ? "[x]" : "[ ]", kind: "bracket" });
 
+/** A to-do's box: the lit node `[ ]` or `[x]` that opens its line. */
+const isBox = (n: import("prosemirror-model").Node | null | undefined) =>
+  !!n && n.type === s.lit && /^\[[ xX]\]$/.test(n.attrs.src as string);
+
 /** A to-do where the line is: a bulleted list whose item opens with the box, the caret after it. */
 const todoLine = (state: EditorState, start: number, end: number, checked: boolean) => {
   const $start = state.doc.resolve(start);
@@ -88,7 +92,7 @@ const toText: Command = (state, dispatch) => {
   if ($cursor.parent.type === s.heading) return setBlockType(s.paragraph)(state, dispatch);
   for (let d = $cursor.depth - 1; d > 0; d--) {
     const t = $cursor.node(d).type;
-    if (t === s.list_item) return liftListItem(s.list_item)(state, dispatch);
+    if (t === s.list_item) return leaving(liftListItem(s.list_item))(state, dispatch);
     if (t === s.blockquote) return lift(state, dispatch);
   }
   return false;
@@ -101,6 +105,22 @@ const textEnd = (at: number, node: import("prosemirror-model").Node): number => 
   if (!last) return at;
   return textEnd(at + 1 + (node.content.size - last.nodeSize), last);
 };
+
+/** A to-do that has left its list keeps no box: the line where the caret is, outside any list item, loses the box that
+ *  opens it and the space after it (the box is the list item's, and alone it is a checkbox with nothing to check). */
+const unbox = (tr: Transaction): Transaction => {
+  const { $from } = tr.selection;
+  if (!$from.parent.isTextblock || !isBox($from.parent.firstChild)) return tr;
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === s.list_item) return tr; // still an item: still a to-do
+  const next = $from.parent.maybeChild(1),
+    start = $from.start();
+  return tr.delete(start, start + 1 + (next?.isText && next.text!.startsWith(" ") ? 1 : 0));
+};
+/** `command`, and a to-do it takes out of its list loses its box (one transaction: one undo step). */
+const leaving =
+  (command: Command): Command =>
+  (state, dispatch) =>
+    command(state, dispatch && ((tr) => dispatch(unbox(tr))));
 
 /** Backspace at the start of an empty list item: the item goes, the caret to the end of the line before it, so a
  *  second Backspace edits that line instead of the empty item coming back (it used to be lifted out of the list,
@@ -140,10 +160,6 @@ const dropEmptyItem: Command = (state, dispatch) => {
   dispatch(tr);
   return true;
 };
-
-/** A to-do's box: the lit node `[ ]` or `[x]` that opens its line. */
-const isBox = (n: import("prosemirror-model").Node | null | undefined) =>
-  !!n && n.type === s.lit && /^\[[ xX]\]$/.test(n.attrs.src as string);
 
 /** Whether the caret is in the first line of a to-do item (a list item whose line opens with a box). */
 const inTodo = ($pos: import("prosemirror-model").ResolvedPos) => {
@@ -241,7 +257,7 @@ export function plugins(): Plugin[] {
       Backspace: chainCommands(undoInputRule, deleteSelection, dropEmptyItem, toText, joinBackward, selectNodeBackward),
       Enter: enter,
       Tab: chainCommands(sinkListItem(s.list_item), stay),
-      "Shift-Tab": chainCommands(liftListItem(s.list_item), stay),
+      "Shift-Tab": chainCommands(leaving(liftListItem(s.list_item)), stay),
     }),
     keymap(baseKeymap),
   ];
@@ -253,6 +269,9 @@ const toKind = (make: Command) => (view: EditorView) => {
   // out of any list or quote first, so a heading isn't left inside a list
   while (liftListItem(s.list_item)(st, (tr) => view.dispatch(tr)) || lift(st, (tr) => view.dispatch(tr)))
     st = view.state;
+  // a to-do taken out of its list keeps no box (the to-do kind puts a new one in)
+  const bare = unbox(view.state.tr);
+  if (bare.docChanged) view.dispatch(bare);
   make(view.state, (tr) => view.dispatch(tr), view);
   view.focus();
 };
