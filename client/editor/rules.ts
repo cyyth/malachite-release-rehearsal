@@ -118,6 +118,17 @@ const todoBack: Command = (state, dispatch) => {
   const line = $cursor.parent;
   if ($cursor.parentOffset > wordsAt(line)) return false;
   const bare = line.childCount === 1 || (line.childCount === 2 && line.child(1).isText && !line.child(1).text!.trim());
+  if (bare && $cursor.node(-1).childCount > 1) {
+    // an empty to-do that holds a list (Enter at the end of a to-do with children): its line goes, the caret to the end
+    // of the line before, and what it held goes back under that line (QA R3)
+    const prev = lineBefore(state, $cursor.before());
+    if (prev === null || state.doc.resolve(prev).node(-1).type !== s.list_item) return false;
+    if (dispatch) {
+      const tr = state.tr.delete(prev, $cursor.end());
+      dispatch(tr.setSelection(TextSelection.create(tr.doc, prev)).scrollIntoView());
+    }
+    return true;
+  }
   if (bare && $cursor.node(-1).childCount === 1) {
     // its box and space go, then the empty item, with the caret to the line before it
     if (!dispatch) return true;
@@ -130,6 +141,82 @@ const todoBack: Command = (state, dispatch) => {
   if (!dispatch) return toText(state.apply(tr));
   return thenDo(state, tr, toText, dispatch);
 };
+
+/** The end of the line just before `pos` (a block's start), or null when something that is not a line (a rule, a
+ *  diagram) or nothing is there. */
+const lineBefore = (state: EditorState, pos: number): number | null => {
+  const $pos = state.doc.resolve(pos);
+  const text = Selection.findFrom($pos, -1, true),
+    any = Selection.findFrom($pos, -1);
+  return text instanceof TextSelection && any instanceof TextSelection && text.from === any.from ? text.from : null;
+};
+
+/** Delete at the end of a list item's line when the next line is a to-do's: that line's words join this one, its box
+ *  goes (never `[ ] beta` written as text under this line), and the items under it stay, now under this line. As
+ *  Backspace takes a to-do's box with it, so does Delete (QA R1). */
+const todoForward: Command = (state, dispatch) => {
+  const { $cursor } = state.selection as { $cursor?: import("prosemirror-model").ResolvedPos };
+  if (!$cursor || $cursor.parentOffset < $cursor.parent.content.size) return false;
+  if ($cursor.depth < 2 || $cursor.node(-1).type !== s.list_item) return false; // a line above a list: unbox (QA M6)
+  const after = state.doc.resolve($cursor.after());
+  const text = Selection.findFrom(after, 1, true),
+    any = Selection.findFrom(after, 1);
+  if (!(text instanceof TextSelection) || !(any instanceof TextSelection) || text.from !== any.from) return false;
+  const $next = text.$from;
+  if ($next.parentOffset > 0 || !inTodo($next)) return false;
+  if (dispatch) {
+    const tr = state.tr.delete($cursor.pos, $next.pos + wordsAt($next.parent));
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, $cursor.pos)).scrollIntoView());
+  }
+  return true;
+};
+
+/** Delete with the caret before a to-do's box: the box goes with its space (a plain item), never leaving ` words`. */
+const boxForward: Command = (state, dispatch) => {
+  const { $cursor } = state.selection as { $cursor?: import("prosemirror-model").ResolvedPos };
+  if (!$cursor || $cursor.parentOffset > 0 || !inTodo($cursor)) return false;
+  if (dispatch) dispatch(state.tr.delete($cursor.pos, $cursor.pos + wordsAt($cursor.parent)).scrollIntoView());
+  return true;
+};
+
+/** Backspace at the start of a paragraph outside any list, right after a to-do's line: its words join that line, as
+ *  they would join a paragraph's (it used to join the list as a plain bullet, `- Outro.`). */
+const joinToTodo: Command = (state, dispatch) => {
+  const { $cursor } = state.selection as { $cursor?: import("prosemirror-model").ResolvedPos };
+  if (!$cursor || $cursor.parentOffset > 0 || $cursor.parent.type !== s.paragraph) return false;
+  for (let d = $cursor.depth - 1; d > 0; d--) if ($cursor.node(d).type === s.list_item) return false;
+  const prev = lineBefore(state, $cursor.before());
+  if (prev === null || !inTodo(state.doc.resolve(prev))) return false;
+  if (dispatch) {
+    const tr = state.tr.delete(prev, $cursor.pos);
+    // the paragraph's words are on the to-do's line now: lists it stood between are one list again
+    const $gap = tr.doc.resolve(tr.mapping.map($cursor.after(), -1)),
+      [x, y] = [$gap.nodeBefore, $gap.nodeAfter];
+    if (x && y && x.type === y.type && (x.type === s.bullet_list || x.type === s.ordered_list)) tr.join($gap.pos);
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, prev)).scrollIntoView());
+  }
+  return true;
+};
+
+/** Tab: an item nested in a new list makes it as tight as the one it was in (a new list is loose by default, which
+ *  wrote a blank line between a to-do and the items under it). A list it joins is left as it is. */
+const sinkTight: Command = (state, dispatch) =>
+  sinkListItem(s.list_item)(
+    state,
+    dispatch &&
+      ((tr) => {
+        const { $from } = tr.selection;
+        for (let d = $from.depth; d > 0; d--) {
+          const list = $from.node(d);
+          if (list.type !== s.bullet_list && list.type !== s.ordered_list) continue;
+          const around = d > 2 ? $from.node(d - 2) : null;
+          if (around?.type === list.type && around.attrs.tight && !list.attrs.tight && list.childCount === 1)
+            tr.setNodeMarkup($from.before(d), null, { ...list.attrs, tight: true });
+          break;
+        }
+        dispatch(tr);
+      }),
+  );
 
 /** The end of the text in a block: its last line's end (a list: its last item's line). */
 const textEnd = (at: number, node: import("prosemirror-model").Node): number => {
@@ -243,7 +330,10 @@ const enter: Command = (state, dispatch) => {
     if (!dispatch) return true;
     const tr = state.tr.delete($from.start(), $from.end());
     tr.setSelection(TextSelection.create(tr.doc, $from.start()));
-    return thenDo(state, tr, reboxed(chainCommands(splitItem, liftEmptyBlock)), dispatch);
+    // a nested one is lifted as Shift-Tab lifts it, the items after it now under it (QA R2); a top-level one ends its list
+    const nested = $from.depth > 3 && $from.node(-3).type === s.list_item;
+    const out = nested ? liftListItem(s.list_item) : chainCommands(splitItem, liftEmptyBlock);
+    return thenDo(state, tr, reboxed(out), dispatch);
   }
   return splitItem(
     state,
@@ -272,8 +362,9 @@ const enter: Command = (state, dispatch) => {
   );
 };
 
-/** `command`, and the line it leaves the caret on, empty and still in a list item (a nested to-do lifted into the list
- *  around it), gets a box: a to-do it was, a to-do it stays (QA L1). */
+/** `command`, and the line it leaves the caret on, empty and still an item's own line (a nested to-do lifted into the
+ *  list around it), gets a box: a to-do it was, a to-do it stays (QA L1). A line that is not its item's first is a
+ *  paragraph under it, where a box would be written as text: it gets none (QA R2). */
 const reboxed =
   (command: Command): Command =>
   (state, dispatch) =>
@@ -282,8 +373,8 @@ const reboxed =
       dispatch &&
         ((tr) => {
           const { $from } = tr.selection;
-          if ($from.parent.content.size === 0 && $from.depth > 1 && $from.node(-1).type === s.list_item)
-            tr.insert($from.pos, [box(false), schema.text(" ")]);
+          const own = $from.depth > 1 && $from.node(-1).type === s.list_item && $from.index(-1) === 0;
+          if ($from.parent.content.size === 0 && own) tr.insert($from.pos, [box(false), schema.text(" ")]);
           dispatch(tr);
         }),
     );
@@ -343,13 +434,14 @@ export function plugins(): Plugin[] {
         dropEmptyItem,
         todoBack,
         toText,
+        joinToTodo,
         leaving(joinBackward),
         selectNodeBackward,
       ),
       // a to-do pulled out of its list by Delete at the end of the line before it keeps no box (QA M6)
-      Delete: chainCommands(deleteSelection, leaving(joinForward), selectNodeForward),
+      Delete: chainCommands(deleteSelection, boxForward, todoForward, leaving(joinForward), selectNodeForward),
       Enter: enter,
-      Tab: chainCommands(sinkListItem(s.list_item), stay),
+      Tab: chainCommands(sinkTight, stay),
       "Shift-Tab": chainCommands(leaving(liftListItem(s.list_item)), stay),
     }),
     keymap(baseKeymap),

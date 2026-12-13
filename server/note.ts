@@ -48,7 +48,7 @@ export function parse(text: string, name = ""): Note {
   for (const t of Array.isArray(ptags) ? ptags : ptags ? [ptags] : []) tags.add(t.replace(/^#/, ""));
   let title = typeof props.title === "string" ? props.title : "";
   const lines = body.split("\n"),
-    shown = unread();
+    shown = unread(lines);
   for (let i = 0; i < lines.length; i++) {
     const fence = fenceAt(lines, i);
     if (fence) {
@@ -68,7 +68,7 @@ export function parse(text: string, name = ""): Note {
       continue;
     }
     // inline code, an indented code block and an HTML comment are no links, tags or title (QA M3)
-    const hidden = shown.line(lines[i]);
+    const hidden = shown.line(i);
     if (hidden === true) continue;
     const line = blank(lines[i], hidden).replace(/`[^`]*`/g, "");
     if (!title) {
@@ -141,56 +141,92 @@ export function diagramLinks(text: string): string[] {
   return [...out];
 }
 
-/** The spans of a line a reader never shows as a link, tag or heading, line after line of a note's body (fences are
- *  the caller's: call `fence()` for each fenced block it skips). `line` says `true` for a line of an indented code
- *  block (four spaces or a tab, not in a paragraph or a list), else the `[from, to)` spans of HTML comments
- *  (`<!-- … -->`, across lines too) in it; one in inline code is none. Inline code is the caller's. */
-export function unread(): { line: (s: string) => true | [number, number][]; fence: () => void } {
+/** The spans of a line a reader never shows as a link, tag or heading, line after line of a note's body `lines` (fences
+ *  are the caller's: call `fence()` for each fenced block it skips). `line(i)` says `true` for a line of an indented
+ *  code block (four spaces or a tab, not in a paragraph or a list; in a quote, after its `>`), else the `[from, to)`
+ *  spans of HTML comments in it, as CommonMark reads them (QA R5): a line that opens with `<!--` starts an HTML block,
+ *  which runs, whole lines, to the line with `-->`; in running text, `<!--` is a comment only when its `-->` comes in
+ *  the same paragraph, and is text otherwise. One in inline code is none. Inline code is the caller's. */
+export function unread(lines: readonly string[]): {
+  line: (i: number) => true | [number, number][];
+  fence: () => void;
+} {
   let para = false, // a paragraph is open: an indented line goes on with it
     list = false, // in a list: an indented line is the item's
-    comment = false; // in an HTML comment that started on a line before
+    quote = 0, // how many quotes the line before was in
+    block = false, // in an HTML block opened by `<!--` on a line before
+    inline = false; // in a comment in running text that opened on a line before (its `-->` is further on)
+  /** Whether `-->` comes on a line after `i` before its paragraph ends (a blank line). */
+  const closes = (i: number) => {
+    for (let j = i + 1; j < lines.length && lines[j].trim() && !/^[\s>]*$/.test(lines[j]); j++)
+      if (lines[j].includes("-->")) return true;
+    return false;
+  };
   return {
     fence: () => {
       para = false;
     },
-    line: (s) => {
+    line: (i) => {
+      const s = lines[i];
       const spans: [number, number][] = [];
       let at = 0;
-      if (comment) {
+      if (block) {
+        // an HTML block's lines are all raw, the one with its `-->` too
+        if (s.includes("-->")) block = false;
+        return [[0, s.length]];
+      }
+      if (inline) {
         const e = s.indexOf("-->");
         if (e < 0) return [[0, s.length]];
         spans.push([0, e + 3]);
         at = e + 3;
-        comment = false;
+        inline = false;
       } else {
-        if (!s.trim()) {
+        // the line inside its quotes: `> ` once for each
+        const q = /^(?: {0,3}>[ ]?)*/.exec(s)![0],
+          depth = (q.match(/>/g) ?? []).length,
+          body = s.slice(q.length);
+        if (depth > quote) para = list = false; // a quote starts afresh (fewer `>` with a paragraph open goes on with it)
+        quote = depth;
+        if (!body.trim()) {
           para = false;
           return spans;
         }
-        const indent = /^[ \t]*/.exec(s)![0].replace(/\t/g, "    ").length;
+        const indent = /^[ \t]*/.exec(body)![0].replace(/\t/g, "    ").length;
         if (indent >= 4 && !para && !list) return true;
-        if (/^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(s)) list = true;
+        const item = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.exec(body);
+        if (item) list = true;
         else if (!indent && !para) list = false;
+        // `<!--` opening the line (after its quotes and list marker): an HTML block, to the line with `-->`
+        const rest = body.slice(item ? item[0].length : 0);
+        if ((indent < 4 || list) && /^[ \t]*<!--/.test(rest)) {
+          para = false;
+          if (!s.slice(s.indexOf("<!--") + 2).includes("-->")) block = true;
+          return [[0, s.length]];
+        }
         // a heading or a thematic break is a line of its own: an indented line after it is code
-        para = !/^ {0,3}(?:#{1,6}(?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/.test(s);
+        para = !/^ {0,3}(?:#{1,6}(?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/.test(body);
       }
-      // the comments outside inline code
+      // the comments in running text, outside inline code: each to its `-->`, if the paragraph has one
       const code: [number, number][] = [];
       for (const m of s.matchAll(/`[^`]*`/g)) if (m.index >= at) code.push([m.index, m.index + m[0].length]);
-      for (let i = s.indexOf("<!--", at); i >= 0; i = s.indexOf("<!--", at)) {
-        const c = code.find(([x, y]) => i >= x && i < y);
+      for (let o = s.indexOf("<!--", at); o >= 0; o = s.indexOf("<!--", at)) {
+        const c = code.find(([x, y]) => o >= x && o < y);
         if (c) {
           at = c[1];
           continue;
         }
-        const e = s.indexOf("-->", i + 4);
-        if (e < 0) {
-          spans.push([i, s.length]);
-          comment = true;
-          break;
+        const e = s.indexOf("-->", o + 2); // `<!-->` and `<!--->` are comments too
+        if (e >= 0) {
+          spans.push([o, e + 3]);
+          at = e + 3;
+          continue;
         }
-        spans.push([i, e + 3]);
-        at = e + 3;
+        if (closes(i)) {
+          spans.push([o, s.length]);
+          inline = true;
+        }
+        break; // no `-->` on in this paragraph: `<!--` is text, and so is any after it
       }
       return spans;
     },

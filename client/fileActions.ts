@@ -79,6 +79,8 @@ export type FileActionsOf = {
   showFiles: () => void;
   setTrashVersion: Dispatch<SetStateAction<number>>;
   show: ReturnType<typeof useToasts>["show"];
+  /** Takes a toast off the screen (it stays in the bell). */
+  dismiss: ReturnType<typeof useToasts>["dismiss"];
   strip: string[];
   tree: Entry[];
   ws: Workspace | null | undefined;
@@ -93,6 +95,7 @@ export function useFileActions(o: FileActionsOf) {
     copy,
     currentRef,
     dirty,
+    dismiss,
     docStates,
     draft,
     entries,
@@ -143,11 +146,20 @@ export function useFileActions(o: FileActionsOf) {
   };
   /** Folders a created file's undo removes after it, while empty (createFiles). */
   const prune = useRef(new Map<string, string[]>());
+  /** The "links left in a sealed note" toast a move showed, by the path it moved the file from (its links name it). */
+  const sealedShown = useRef(new Map<string, number>());
   const fileSteps = useFileHistory(fileOps(prune.current), {
     show,
     before: () => (draft.current ? flush.current() : undefined),
     follow: {
-      moved: movedTo,
+      moved: (from, to) => {
+        movedTo(from, to);
+        // an undo that puts the file back where the sealed notes' links name it: nothing is left behind (QA L-a)
+        const id = sealedShown.current.get(to);
+        if (id === undefined) return;
+        sealedShown.current.delete(to);
+        dismiss(id);
+      },
       trashed: trashedHere,
       restored: (p) => {
         setTrashVersion((n) => n + 1);
@@ -166,6 +178,7 @@ export function useFileActions(o: FileActionsOf) {
   };
   useEffect(() => {
     fileSteps.clear();
+    sealedShown.current.clear();
     wasOpen.current.clear();
     prune.current.clear();
   }, [wsId]); // another hub: its own steps
@@ -287,14 +300,15 @@ export function useFileActions(o: FileActionsOf) {
   }, [pathList, wsId]); // eslint-disable-line react-hooks/exhaustive-deps -- a file came or went, or another hub
   // only the links in the sealed notes, which stay as they were: "1 link left in 1 sealed note" (QA M4)
   const sealedLinks = (links: { sealed: string[]; sealedLinks: number }, path: string) => {
-    if (links.sealed.length)
-      show(
-        toast("malachite.msg.links-sealed", {
-          links: count(links.sealedLinks, "link"),
-          notes: count(links.sealed.length, "sealed note"),
-          path,
-        }),
-      );
+    if (!links.sealed.length) return;
+    const id = show(
+      toast("malachite.msg.links-sealed", {
+        links: count(links.sealedLinks, "link"),
+        notes: count(links.sealed.length, "sealed note"),
+        path,
+      }),
+    );
+    sealedShown.current.set(path, id);
   };
   /** A rename or a move (Rename…, a drag): one step, with what it carried (a note's diagrams) and the links it
    *  rewrote (those that named the file now name it where it is; undo takes both back). True once moved. */

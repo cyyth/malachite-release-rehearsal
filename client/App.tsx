@@ -502,6 +502,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     setRevealed,
     setTrashVersion,
     show,
+    dismiss,
     showFiles: () => fit.set("l", false),
     strip,
     tree,

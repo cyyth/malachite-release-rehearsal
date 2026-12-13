@@ -321,12 +321,12 @@ export function rewriteLinks(
     start = text.endsWith(body) ? text.length - body.length : 0,
     lines = (start ? body : text).split("\n");
   let count = 0;
-  const shown = unread();
+  const shown = unread(lines);
   /** One line: its links outside inline code (`…`) and HTML comments, each target a key of `map` replaced; none in a
    *  line of an indented code block. */
   const line = (i: number, toc = false) => {
     const src = lines[i],
-      hidden = toc ? [] : shown.line(src);
+      hidden = toc ? [] : shown.line(i);
     if (hidden === true) return src;
     const code: [number, number][] = [...hidden],
       edits: [number, number, string][] = [];

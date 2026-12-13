@@ -220,7 +220,7 @@ test("parse and rewriteLinks: an indented code block and an HTML comment hold no
     "<!-- ![](pic.png) [[pic.png]] -->",
     "<!--",
     "![](pic.png)",
-    "--> after ![](pic.png)",
+    "--> after ![](pic.png) (the block's last line: raw too)",
     "`<!--` ![](pic.png)",
     "#tagged",
     "",
@@ -231,16 +231,56 @@ test("parse and rewriteLinks: an indented code block and an HTML comment hold no
   assert.deepEqual(n.links, [], "no [[ ]] link outside code and comments");
   assert.deepEqual(n.tags, ["tagged"]);
   const r = rewriteLinks(text, new Map([["pic.png", "img/pic.png"]]), new Map([["pic.png", "img/pic.png"]]));
-  assert.equal(r.count, 5);
+  assert.equal(r.count, 4);
   assert.equal(
     r.text,
     text
       .replace("Text ![](pic.png)", "Text ![](img/pic.png)")
       .replace("    ![](pic.png) goes on", "    ![](img/pic.png) goes on")
       .replace("    ![](pic.png) the item's", "    ![](img/pic.png) the item's")
-      .replace("--> after ![](pic.png)", "--> after ![](img/pic.png)")
       .replace("`<!--` ![](pic.png)", "`<!--` ![](img/pic.png)"),
   );
+});
+
+test("parse and rewriteLinks: HTML comments as CommonMark reads them, and indented code in a quote (QA R5, R6)", () => {
+  const text = [
+    "Write <!-- to open a comment. Then [after](pic.png) is a real link.",
+    "",
+    "Next para [later](pic.png) too.",
+    "",
+    "A comment <!-- across",
+    "[inside](pic.png) lines --> and [outside](pic.png) it.",
+    "",
+    "Empty <!--> [short](pic.png) and <!---> [shorter](pic.png).",
+    "",
+    "A paragraph",
+    "<!-- opens a block that",
+    "[hides](pic.png)",
+    "--> [this line too](pic.png)",
+    "",
+    "- an item",
+    "  <!--",
+    "  [in the item's comment](pic.png)",
+    "  -->",
+    "  [the item's](pic.png)",
+    "",
+    ">     ![](pic.png) code in a quote",
+    "",
+    "> a quote",
+    "    ![lazy](pic.png) goes on with its paragraph",
+    "",
+    "> > ![](pic.png) quoted twice",
+  ].join("\n");
+  const n = parse(text);
+  assert.deepEqual(n.mdLinks, ["pic.png"]);
+  const r = rewriteLinks(text, new Map(), new Map([["pic.png", "my pic.png"]]));
+  const kept = ["inside", "hides", "this line too", "in the item's comment"];
+  const moved = ["after", "later", "outside", "short", "shorter", "the item's", "lazy"];
+  for (const t of kept) assert.ok(r.text.includes(`[${t}](pic.png)`), `${t}: in a comment, left as it is`);
+  for (const t of moved) assert.ok(r.text.includes(`[${t}](<my pic.png>)`), `${t}: a link, rewritten`);
+  assert.ok(r.text.includes(">     ![](pic.png) code in a quote"), "indented code in a quote is code");
+  assert.ok(r.text.includes("> > ![](<my pic.png>) quoted twice"));
+  assert.equal(r.count, moved.length + 1);
 });
 
 test("the graph: Markdown links and images are edges, by their path from the note's folder", () => {
@@ -603,7 +643,7 @@ test("a note moved outside Malachite: its own Markdown paths are offered too", a
   }
 });
 
-test("Files: dragging a picture into a folder keeps the note's ![](path) drawing it, and Ctrl Z takes it back", {
+test("Files: dragging a picture into a folder keeps the note's ![](path) drawing it, and Ctrl Z takes it back (and the sealed-note warning, QA L-a)", {
   skip,
   timeout: 120_000,
 }, async () => {
@@ -616,6 +656,7 @@ test("Files: dragging a picture into a folder keeps the note's ![](path) drawing
   fs.writeFileSync(path.join(dir, "photo.png"), png);
   const note = '# Trip\n\n![The sea](photo.png)\n\n[Full size](<photo.png> "Open it")\n';
   fs.writeFileSync(path.join(dir, "trip.md"), note);
+  fs.writeFileSync(path.join(dir, "kept.md"), "# Kept\n\n![](photo.png)\n");
   const { browser, url, close } = await startApp(dir, { tmp: tmpDir });
   const read = () => fs.readFileSync(path.join(dir, "trip.md"), "utf8");
   try {
@@ -624,6 +665,15 @@ test("Files: dragging a picture into a folder keeps the note's ![](path) drawing
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(`${url}?open=trip.md&mode=blocks`);
     await page.locator(".pm-doc .pm-media img").waitFor();
+    const sealed = await page.evaluate(() =>
+      fetch("/api/seal", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: '{"path":"kept.md"}',
+      }).then((r) => r.status),
+    );
+    assert.equal(sealed, 200);
+    const kept = fs.readFileSync(path.join(dir, "kept.md"), "utf8");
 
     const row = (name: string) => page.locator(`.file-row[title="${name}"]`);
     // the Rename dialog counts the Markdown paths with the [[ ]] links
@@ -648,13 +698,19 @@ test("Files: dragging a picture into a folder keeps the note's ![](path) drawing
       return !!i && i.complete && i.naturalWidth > 0 && decodeURIComponent(i.src).includes("path=media/photo.png");
     });
     await page.locator(".toast", { hasText: /link/i }).first().waitFor();
+    const warning = page.locator(".toast", { hasText: "left in 1 sealed note" });
+    await warning.waitFor();
     await shoot(page, "md-links-moved");
 
-    // Ctrl Z in Files: the picture and the note's paths go back
+    // Ctrl Z in Files: the picture and the note's paths go back, and the sealed note's links name it again: the
+    // warning that they don't leaves with the undo (QA L-a)
     await row("media").focus();
     await page.keyboard.press("Control+z");
     await waitForFile(path.join(dir, "trip.md"), note);
     assert.ok(fs.existsSync(path.join(dir, "photo.png")));
+    await page.locator(".toast", { hasText: "back" }).first().waitFor();
+    await warning.waitFor({ state: "detached" });
+    assert.equal(fs.readFileSync(path.join(dir, "kept.md"), "utf8"), kept);
     assert.deepEqual(errors, []);
   } finally {
     await close();

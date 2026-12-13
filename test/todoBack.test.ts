@@ -108,3 +108,82 @@ test("Blocks: Backspace, Delete and typing at a to-do's box never leave a ghost 
     await close();
   }
 });
+
+test("Blocks: what a to-do list shows is what is saved: Enter, Delete and Backspace in a nested list (QA R1-R3)", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const tmp = tempDir("malachite-todonest-");
+  const hub = path.join(tmp, "hub"),
+    file = path.join(hub, "notes", "t.md");
+  makeHub(hub, { id: "h_todonesttest", name: "todonest" });
+  fs.mkdirSync(path.join(hub, "notes"));
+  const NOTE = "- [ ] alpha\n- [ ] beta\n  - [ ] nested\n  - [x] nested2\n    - [ ] deep\n- [x] gamma\n\nOutro.\n";
+  fs.writeFileSync(file, NOTE);
+  const { browser, url, close } = await startApp(hub, { tmp });
+  const saved = (want: string) => waitForFile(file, want);
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    const doc = page.locator(".pm-doc"),
+      line = (words: string) => doc.locator("li > p", { hasText: new RegExp(`^\\s*${words}$`) }).first();
+    const reopen = async () => {
+      await page.goto(`${url}?open=notes/t.md&mode=blocks`);
+      await doc.locator("p", { hasText: "Outro." }).waitFor();
+    };
+    /** Every box drawn is a to-do in the file, now and after the note is opened again. */
+    const same = async () => {
+      const text = fs.readFileSync(file, "utf8"),
+        todos = (text.match(/^ *- \[[ x]\] /gm) ?? []).length;
+      assert.equal(await doc.locator("input.pm-check").count(), todos, text);
+      await reopen();
+      assert.equal(await doc.locator("input.pm-check").count(), todos, `reopened: ${text}`);
+    };
+    const reset = async () => {
+      fs.writeFileSync(file, NOTE);
+      await reopen();
+    };
+    await reopen();
+
+    // R2: Enter twice on an empty nested to-do with a sibling after it: a to-do, the sibling under it
+    await line("nested").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("X");
+    await saved(NOTE.replace("  - [ ] nested\n", "  - [ ] nested\n- [ ] X\n"));
+    await same();
+
+    // R1: Delete at the end of a to-do before a to-do: the words join, no box in the text
+    await reset();
+    await line("alpha").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("X");
+    await saved(NOTE.replace("- [ ] alpha\n- [ ] beta", "- [ ] alphaXbeta"));
+    await page.keyboard.press("Delete");
+    await saved(NOTE.replace("- [ ] alpha\n- [ ] beta", "- [ ] alphaXeta"));
+    await same();
+    await reset();
+    await line("deep").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Delete");
+    await saved(NOTE.replace("deep\n- [x] gamma", "deepgamma"));
+    await same();
+
+    // R3: Enter then one Backspace on a to-do with children: the new to-do goes, the caret back at nested2's end
+    await reset();
+    await line("nested2").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await saved(NOTE.replace("  - [x] nested2\n", "  - [x] nested2\n  - [ ] \n"));
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("X");
+    await saved(NOTE.replace("nested2", "nested2X"));
+    await same();
+    assert.deepEqual(errors, []);
+  } finally {
+    await close();
+  }
+});
