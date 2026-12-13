@@ -46,6 +46,12 @@ item still nests with :kbd:`Tab` and lifts with :kbd:`Shift-Tab`, and in a table
 the caret at the end of the line before it, so the next :kbd:`Backspace` edits that line instead of bringing the
 empty item back. A list that would leave the note with nothing is lifted to a plain line instead.
 
+**Pasting Markdown.** Pasted Markdown becomes blocks: ``## Plan`` a heading, ``- [ ] milk`` a to-do, ``**bold**`` bold.
+From 0.6.2 this holds when the text comes from a code editor such as VS Code, a text page or a chat, which put it on the
+clipboard as coloured HTML as well: the text is what was copied, so it is read as Markdown. A copy of a rendered page (its
+headings, lists, links and code) is still read as the page it is, and code that VS Code says is in another language is
+not read as Markdown. :kbd:`Ctrl Shift V` pastes the text as it is.
+
 Undo and redo
 -------------
 

@@ -759,6 +759,20 @@ export function sliceText(content: Fragment): string {
     return content.textBetween(0, content.size, "\n\n", "\ufffc");
   } // a slice that isn't whole blocks (list items)
 }
+/** HTML that says more than its text does: headings, lists, links, emphasis, a table, a picture, code. */
+const STRUCTURE =
+  /<(?:h[1-6]|[uo]l|li|blockquote|table|img|a|strong|b|em|i|del|s|strike|sub|sup|hr|input|code|details|dl)[\s/>]/i;
+/** Lines that open with Markdown (a heading, a list item, a quote, a fence, a table row, a rule), or Markdown inside
+ *  a line (bold, a code span, a link, a [[link]]): prose with none of them is left to the HTML that came with it. */
+const MARKDOWN =
+  /^ {0,3}(?:#{1,6}[ \t]+\S|[-*+][ \t]+\S|\d{1,9}[.)][ \t]+\S|>[ \t]?\S|```|~~~|\|.+\|[ \t]*$|[-*_]{3,}[ \t]*$)|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|\[\[[^\]\n]+\]\]/m;
+/** Whether a paste that brings HTML as well as text is Markdown as text: another app's copy of Markdown source (a code
+ *  editor's coloured lines, a terminal's or a text page's `<pre>`, a chat's plain `<p>`s) carries HTML that only
+ *  styles its characters, so the text, written as Markdown, is what was copied. HTML with a structure of its own (a
+ *  heading, a list, a link, emphasis, code) is a rendered copy and is read as HTML. `mode`: the language a code editor
+ *  says the text is in, when it says (VS Code's `vscode-editor-data`): another language's code is not Markdown. */
+export const pastedMarkdown = (html: string, text: string, mode = ""): boolean =>
+  !!html && !STRUCTURE.test(html) && MARKDOWN.test(text) && (!mode || mode === "markdown" || mode === "plaintext");
 /** Whole blocks as Markdown, each with the blank lines it had after it. */
 export function blocksText(blocks: readonly Node[]): string {
   return blocks

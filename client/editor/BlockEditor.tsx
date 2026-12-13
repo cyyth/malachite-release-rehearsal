@@ -43,6 +43,7 @@ import {
   litWords,
   mathSrc,
   parse,
+  pastedMarkdown,
   schema,
   serialize,
   sliceText,
@@ -846,12 +847,25 @@ export function BlockEditor({
         if (drop(v, [...(e.clipboardData?.files ?? [])], null)) return true;
         // a Malachite copy: its Markdown. This page's own (by its nonce) comes back byte for byte; another tab's (or one
         // only claiming to be) is read as anyone's text, written afresh, so its [[links]] survive and nothing unsafe
-        // does. Anyone else's HTML is read by the schema, which keeps no literal and no unsafe link from it
+        // does. Anyone else's HTML is read by the schema, which keeps no literal and no unsafe link from it, unless it
+        // only colours Markdown source (below)
         const html = e.clipboardData?.getData("text/html") ?? "",
           text = e.clipboardData?.getData("text/plain") ?? "";
-        if (!text || !html.includes("data-malachite-copy=") || v.state.selection.$from.parent.type.spec.code)
-          return false;
-        v.dispatch(v.state.tr.replaceSelection(textSlice(text, isOwnCopy(html))).scrollIntoView());
+        if (!text || v.state.selection.$from.parent.type.spec.code) return false;
+        if (html.includes("data-malachite-copy=")) {
+          v.dispatch(v.state.tr.replaceSelection(textSlice(text, isOwnCopy(html))).scrollIntoView());
+          return true;
+        }
+        // Markdown copied from a code editor, a text page or a terminal comes with HTML that only colours it: the text
+        // is what was copied, read as Markdown, as it is when the clipboard has the text alone
+        let mode = "";
+        try {
+          mode = String(JSON.parse(e.clipboardData?.getData("vscode-editor-data") || "{}").mode ?? "");
+        } catch {
+          /* not VS Code's, or not JSON: no language said */
+        }
+        if (!pastedMarkdown(html, text, mode)) return false;
+        v.dispatch(v.state.tr.replaceSelection(textSlice(text)).scrollIntoView());
         return true;
       },
       handleDrop: (v, e) =>
