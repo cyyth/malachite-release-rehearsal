@@ -301,7 +301,7 @@ export function blockLinks(env: BlockLinksEnv) {
         ? [
             {
               id: "rewrite",
-              label: "Rewrite links to this note",
+              label: note ? "Rewrite links to this note" : "Rewrite links to this file",
               icon: "references" as IconName,
               meta: `${stale.reduce((n, x) => n + x.links, 0)} in ${stale.reduce((n, x) => n + x.notes, 0)}`,
               run: () => a.rewriteLinks?.(p),

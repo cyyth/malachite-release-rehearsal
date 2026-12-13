@@ -27,6 +27,7 @@ export type Item = {
   props: Props;
   tags: string[];
   links: string[]; // as written: [[name]]
+  mdLinks?: string[]; // a note's Markdown link and image paths, decoded, from its folder (`mdTarget` finds the file)
   cells: number;
   mtime: number;
   size: number; // bytes
@@ -35,7 +36,7 @@ export type Item = {
   labels?: string[]; // a .diagram.svg's: the text of its shapes and arrows
 };
 
-/** What a rename or move rewrote: the notes whose `[[…]]`, `![[…]]` and toctree links now name the file where it
+/** What a rename or move rewrote: the notes whose `[[…]]`, `![[…]]`, toctree and Markdown links now name the file where it
  *  is, how many links that was, and the sealed notes left as they are (their links still name the old place). */
 export type LinksRewritten = { notes: string[]; links: number; sealed: string[] };
 

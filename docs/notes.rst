@@ -184,13 +184,24 @@ links across 4 notes*), and the toast after it counts what it did. It is the sam
 :kbd:`Ctrl Z` in Files) moves the file back and puts every link back with it. A sealed note can't be written, so
 its links keep the old name and show as *not written yet*; the toast says how many.
 
+**Markdown links and pictures follow too** (from 0.6.2). A ``[text](path)``, an ``![](path)`` and a reference line
+``[label]: path`` name a file by its path from the note's folder, so they are in the index as well: they show in
+Backlinks, in the note's Links and in the graph, and a rename or a move rewrites them with the ``[[ ]]`` links, in the
+same step and in the **Rename** dialog's count. A path is written back the way it was written: ``<my pic.png>`` stays
+in angle brackets, ``my%20pic.png`` stays encoded, an escaped ``\(`` stays escaped, and the title (``"The sea"``) and a
+``#heading`` after the path stay. A moved note's own paths to files that stayed are rewritten from its new folder; a
+folder moved with its notes and pictures changes nothing inside it. A web address (``https://…``), an absolute path
+(``/pic.png``) and code are left alone, and a sealed note is never written (the toast says so). Moved outside
+Malachite, a picture gets the same **Rewrite links** offer as a note.
+
 **Move to trash** leaves the links as they are: they name nothing until the file comes back (Undo, or the trash),
 and then they find it again.
 
 **Renamed outside Malachite** (in a file manager, a terminal or another app): the links that still name the file by
 its old name are left as they are, and show as *not written yet*. Once the hub's history knows the rename, the
-file's menu in Files and the ⋯ of a link to it offer **Rewrite links to this note**, with how many links in how
-many notes it would rewrite; it rewrites them to name the file where it is, as one step that Undo takes back.
+file's menu in Files and the ⋯ of a link to it offer **Rewrite links to this note** (**to this file** for a picture
+or any other file), with how many links in how many notes it would rewrite; it rewrites them to name the file where
+it is, as one step that Undo takes back.
 
 Simplicial flows in a note
 --------------------------

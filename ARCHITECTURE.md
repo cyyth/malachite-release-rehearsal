@@ -69,13 +69,13 @@ session and streams the output back as events.
 | `responses.ts` | Writing a response: JSON, a refusal, a file's bytes with ranges |
 | `hub.ts` | `Hub`: one hub's settings (`.malachite/hub.toml`), `resolve` (every path from the page), read and write, create, rename and move, trash, seal, the activity log (`.malachite/log/<machine>/YYYY-MM.jsonl`), important files (`NOT_IMPORTANT`), and examples opened read-only (`exampleAt`, `detach`) |
 | `knownHubs.ts` | The hubs this machine knows (`$PAPERBOAT_HOME/hubs.toml`), `recent.json` and `settings.json` shared with the other apps, `malachite.toml` (editor settings), synced-folder detection (`placeOf`, `conflictsIn`) |
-| `noteIndex.ts` | `Index`: titles, tags, links and backlinks, built at start and then patched per changed path (`apply`) |
+| `noteIndex.ts` | `Index`: titles, tags, links and backlinks (`[[ ]]` links by name or path, Markdown paths only by their path from the note's folder), built at start and then patched per changed path (`apply`); `rewriteLinks`, what a move writes |
 | `history.ts` | `History`: versions with Git, its folder outside the hub (`$PAPERBOAT_HOME/hubs/<id>/git`); per-machine bundles in `.malachite/history/` |
 | `sessions.ts` | `Sessions`: one session lease per language, the cell queue, Run all, interrupt and restart, outputs in `.malachite/out/`, and what a cell may write (`sessionAccess`) |
 | `control.ts`, `runtime.ts` | `Control`: the connection to `paperboatd`, which owns the leases. `Runtime`: the framed client of one session's socket |
 | `juliaPackages.ts` | Installs the Julia packages a hub's `Manifest.toml` records before its first Julia session |
 | `changes.ts` | Turns `paperboatd`'s package changes into the page's toast |
-| `note.ts` | A note's parts: title, tags, links (a `toctree` block's lines and a `reference` block's file among them), cells and run cards, and its front matter (`shared/frontmatter.ts`) |
+| `note.ts` | A note's parts: title, tags, links (a `toctree` block's lines and a `reference` block's file among them), Markdown link and image paths (`mdDests`, and `destText` to write one back in its form), cells and run cards, and its front matter (`shared/frontmatter.ts`) |
 | `station.ts` | Reads a Simplicial station package (`.pst`, a zip) for its embed |
 | `trust.ts`, `hubPackages.ts`, `hubToml.ts` | Trusted hubs; a hub's packages as it opens; `hub.toml [packages]` edited as text |
 | `readerConf.ts` | How Malachite reader shows the hub, `.malachite/reader.toml`: its four keys read with their defaults and why one is wrong (a picture's size for the icon), a key changed in its place |

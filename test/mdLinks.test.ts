@@ -1,0 +1,476 @@
+// Markdown link and image paths in the index (the owner's choice B in "Moved media links", 2026-12-13): `parse()`
+// records `[t](p)`, `![](p)` and `[label]: p` paths from the note's folder; a rename or move rewrites them along with
+// the `[[ ]]` links, in the form they were written in (escapes, `<…>`, `%20`, a title, a `#part`), as one undo; a
+// move made outside Malachite gets "Rewrite links to this file"; Backlinks and the graph see them. URLs, absolute
+// paths and code are left alone, and a sealed note is never written. The last test drives a move in a browser.
+// Needs the built page (npm run build) and a Chrome or Chromium for the last test: set CHROME.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import zlib from "node:zlib";
+import { hubLinks } from "../client/graphLinks.ts";
+import { Control } from "../server/control.ts";
+import { serve } from "../server/main.ts";
+import { destText, mdDests, parse } from "../server/note.ts";
+import { rewriteLinks } from "../server/noteIndex.ts";
+import type { Item } from "../shared/types.ts";
+import { makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+import { shoot } from "./shots.ts";
+
+const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+const bin = path.join(tmp("mdlinks-bin-"), "paperboat");
+fs.writeFileSync(bin, '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+process.env.PAPERBOAT_BIN = bin;
+process.env.PAPERBOAT_HOME = tmp("mdlinks-pb-");
+process.env.HOME = tmp("mdlinks-home-");
+process.env.XDG_CONFIG_HOME = tmp("mdlinks-cfg-");
+
+const paths = (line: string) => mdDests(line).map((d) => d.path);
+
+test("mdDests: the forms of a destination, decoded as the renderer decodes them", () => {
+  assert.deepEqual(paths("![](pic.png) and [t](notes/a.md)"), ["pic.png", "notes/a.md"]);
+  assert.deepEqual(paths("![a](pic.png \"A title\") [b](<my pic.png> 't') [c](x.md (t))"), [
+    "pic.png",
+    "my pic.png",
+    "x.md",
+  ]);
+  assert.deepEqual(paths("![](my%20pic.png) ![](50%.csv) ![](a\\(1\\).png) ![](f(1).png)"), [
+    "my pic.png",
+    "50%.csv",
+    "a(1).png",
+    "f(1).png",
+  ]);
+  assert.deepEqual(paths("[t](guide.md#setup) [u](data.csv?raw) [v](#only-a-heading)"), ["guide.md", "data.csv"]);
+  assert.deepEqual(paths("[![shot](shot.png)](big.png)"), ["shot.png", "big.png"], "an image in a link's text");
+  assert.deepEqual(
+    paths("[w](https://x.org/a.png) ![](http://x/b.png) [m](mailto:a@b) ![](/abs/c.png) [f](file:///d.png)"),
+    [],
+    "URLs and absolute paths are no file in the hub",
+  );
+  assert.deepEqual(paths("\\[not](a.png) [a](b c) [x]() [y](<>)"), [], "escaped, a space, empty");
+  assert.deepEqual(paths("[ref]: assets/pic.png"), ["assets/pic.png"], "a reference definition");
+  assert.deepEqual(paths('[ref]: <assets/my pic.png> "Title"'), ["assets/my pic.png"]);
+  assert.deepEqual(paths("[^1]: footnote.md is a footnote"), [], "a footnote");
+  assert.deepEqual(paths("[[wiki]] and ![[pic.png]]"), [], "wikilinks are the other kind");
+});
+
+test("destText: any name round-trips, in the form it was written in", () => {
+  const names = [
+    "pic.png",
+    "my pic.png",
+    "a(1).png",
+    "un)balanced.png",
+    "50%.csv",
+    "a%20b.png",
+    "hash#tag.png",
+    "what?.png",
+    "back\\slash.png",
+    "<angle>.png",
+    "ünïcødé 图.png",
+    "../up/x.png",
+    "./here.png",
+  ];
+  for (const n of names)
+    for (const was of [
+      { raw: "plain.png", angle: false },
+      { raw: "my pic.png", angle: true },
+      { raw: "my%20pic.png", angle: false },
+    ]) {
+      const t = destText(n, was),
+        line = was.angle && t.startsWith("<") ? `![](${t} "t")` : `![](${t} "t")`;
+      assert.deepEqual(paths(line), [n], `${n} written as ${t} (${JSON.stringify(was)})`);
+    }
+  assert.equal(destText("img/pic.png", { raw: "pic.png", angle: false }), "img/pic.png");
+  assert.equal(destText("img/my pic.png", { raw: "pic.png", angle: false }), "<img/my pic.png>", "a space: <…>");
+  assert.equal(destText("img/my pic.png", { raw: "my pic.png", angle: true }), "<img/my pic.png>");
+  assert.equal(destText("img/my pic.png", { raw: "my%20pic.png", angle: false }), "img/my%20pic.png");
+  assert.equal(destText("f(1).png", { raw: "x.png", angle: false }), "f\\(1\\).png");
+});
+
+test("parse: a note's Markdown paths, not in code or the front matter", () => {
+  const n = parse(
+    [
+      "---",
+      "cover: '![](front.png)'",
+      "---",
+      "# N",
+      "![](pic.png) ![again](pic.png) [doc](other.md#part)",
+      "`![](code.png)` and [web](https://x.org/y.png)",
+      "```python",
+      "s = '![](fence.png)'",
+      "```",
+      "[ref]: refs/r.png",
+    ].join("\n"),
+  );
+  assert.deepEqual(n.mdLinks, ["pic.png", "other.md", "refs/r.png"]);
+  assert.deepEqual(n.links, [], "they are not [[ ]] links");
+});
+
+test("rewriteLinks: Markdown paths keep their form, title and #part; code, URLs and the front matter stay", () => {
+  const text = [
+    "---",
+    "image: ![](pic.png)",
+    "---",
+    "![](pic.png) ![A](<pic.png> \"Title\") [see](pic.png#zoom 'T') ![](./pic.png)",
+    "`![](pic.png)` and [web](https://x.org/pic.png) and ![](/pic.png) and [[pic.png]]",
+    "```",
+    "![](pic.png)",
+    "```",
+    "[ref]: pic.png (Ref)",
+    "![](my%20pic.png) ![](<my pic.png>)",
+  ].join("\n");
+  const r = rewriteLinks(
+    text,
+    new Map([["pic.png", "media/pic.png"]]),
+    new Map([
+      ["pic.png", "../media/pic.png"],
+      ["./pic.png", "../media/pic.png"],
+      ["my pic.png", "../media/my pic(1).png"],
+    ]),
+  );
+  assert.equal(
+    r.text,
+    [
+      "---",
+      "image: ![](pic.png)",
+      "---",
+      "![](../media/pic.png) ![A](<../media/pic.png> \"Title\") [see](../media/pic.png#zoom 'T') ![](../media/pic.png)",
+      "`![](pic.png)` and [web](https://x.org/pic.png) and ![](/pic.png) and [[media/pic.png]]",
+      "```",
+      "![](pic.png)",
+      "```",
+      "[ref]: ../media/pic.png (Ref)",
+      "![](../media/my%20pic\\(1\\).png) ![](<../media/my pic(1).png>)",
+    ].join("\n"),
+  );
+  assert.equal(r.count, 8);
+  assert.deepEqual(rewriteLinks(text, new Map(), new Map()), { text, count: 0 });
+});
+
+test("the graph: Markdown links and images are edges, by their path from the note's folder", () => {
+  const item = (p: string, mdLinks: string[] = []): Item => ({
+    path: p,
+    name: path.basename(p, ".md"),
+    type: path.extname(p).slice(1),
+    title: p,
+    props: {},
+    tags: [],
+    links: [],
+    cells: 0,
+    mtime: 0,
+    size: 0,
+    ...(mdLinks.length ? { mdLinks } : {}),
+  });
+  const items = [
+    item("notes/n.md", ["pic.png", "../other", "gone.png"]),
+    item("notes/pic.png"),
+    item("other.md"),
+    item("pic.png"),
+  ];
+  assert.deepEqual(
+    hubLinks(items, () => null),
+    [
+      { from: "notes/n.md", to: "notes/pic.png" },
+      { from: "notes/n.md", to: "other.md" },
+    ],
+  );
+});
+
+/** A PNG of `w` × `h`: a sea under a sky, for a test to draw. */
+function seaPng(w: number, h: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const t = Buffer.concat([Buffer.from(type), data]),
+      out = Buffer.alloc(t.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    t.copy(out, 4);
+    out.writeUInt32BE(crc(t), t.length + 4);
+    return out;
+  };
+  const rows: number[] = [];
+  for (let y = 0; y < h; y++) {
+    rows.push(0);
+    for (let x = 0; x < w; x++) {
+      const sea = y > h * 0.55,
+        t = y / h;
+      rows.push(sea ? 20 : 150 + 80 * t, sea ? 90 + 60 * (1 - t) : 190 + 40 * t, sea ? 140 + 40 * (1 - t) : 235);
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(Buffer.from(rows.map(Math.round)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** The server on a hub of its own, and a way to ask it. */
+async function open(dir: string) {
+  const { server } = serve(dir, 0, new Control(path.join(dir, "none.sock"), false));
+  await new Promise((r) => server.once("listening", r));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+  const ask = (method: string, url: string, body?: object) =>
+    fetch(`http://127.0.0.1:${port}${url}`, {
+      method,
+      headers: { "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
+      body: body && JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, json: await r.json() }));
+  return { ask, close: () => server.close() };
+}
+
+const NOTE = [
+  "# Trip",
+  "",
+  '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](./pic.png#top)',
+  "",
+  "[Guide](../guide.md) · [web](https://example.org/pic.png) · ![](/pic.png) · `![](pic.png)`",
+  "",
+].join("\n");
+const ROOT = "# Home\n\n![](notes/pic.png) and [[notes/pic.png]]\n";
+function hubFiles(dir: string) {
+  fs.mkdirSync(path.join(dir, "notes"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "notes", "trip.md"), NOTE);
+  fs.writeFileSync(path.join(dir, "notes", "pic.png"), "png");
+  fs.writeFileSync(path.join(dir, "index.md"), ROOT);
+  fs.writeFileSync(path.join(dir, "guide.md"), "# Guide\n");
+}
+
+test("a move rewrites Markdown paths to the file, and from a moved note; one undo takes them back", async () => {
+  const dir = makeHub(tmp("mdlinks-move-"), { id: "h_mdlinks_move", name: "md" });
+  hubFiles(dir);
+  const { ask, close } = await open(dir);
+  const read = (p: string) => fs.readFileSync(path.join(dir, p), "utf8");
+  try {
+    // the index knows them: links, backlinks with their line, and the Rename dialog's count
+    const links = await ask("GET", "/api/links?path=notes/trip.md");
+    assert.deepEqual(links.json.links, [
+      { link: "pic.png", path: "notes/pic.png" },
+      { link: "./pic.png", path: "notes/pic.png" },
+      { link: "../guide.md", path: "guide.md" },
+    ]);
+    const back = await ask("GET", "/api/links?path=notes/pic.png");
+    assert.deepEqual(
+      back.json.backlinks.map((b: { path: string }) => b.path),
+      ["index.md", "notes/trip.md"],
+    );
+    const impact = await ask("GET", "/api/link-impact?path=notes/pic.png");
+    assert.deepEqual(impact.json, { links: 5, notes: 2, sealed: [], stale: [] }, "4 Markdown and 1 [[ ]]");
+
+    // the picture moves: every path to it follows, in the form it was written in
+    const moved = await ask("POST", "/api/move", { from: "notes/pic.png", to: "media/pic.png" });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json.links, { notes: ["index.md", "notes/trip.md"], links: 5, sealed: [] });
+    assert.equal(
+      read("notes/trip.md"),
+      NOTE.replace(
+        '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](./pic.png#top)',
+        '![](../media/pic.png) and ![Sea](<../media/pic.png> "The sea") and [the photo](../media/pic.png#top)',
+      ),
+    );
+    assert.equal(read("index.md"), "# Home\n\n![](media/pic.png) and [[media/pic.png]]\n");
+
+    // undo: the file and every path back, byte for byte
+    const undo = await ask("POST", "/api/move", { from: "media/pic.png", to: "notes/pic.png", undone: true });
+    assert.equal(undo.status, 200, JSON.stringify(undo.json));
+    // (a `./` went with the `../` that took its place: the path is the same file, written plainly)
+    const plain = NOTE.replace("(./pic.png#top)", "(pic.png#top)");
+    assert.equal(read("notes/trip.md"), plain);
+    assert.equal(read("index.md"), ROOT);
+
+    // the note moves deeper: its own paths to what stayed follow it
+    const note = await ask("POST", "/api/move", { from: "notes/trip.md", to: "notes/2026/trip.md" });
+    assert.equal(note.status, 200, JSON.stringify(note.json));
+    assert.equal(
+      read("notes/2026/trip.md"),
+      plain
+        .replace(
+          '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](pic.png#top)',
+          '![](../pic.png) and ![Sea](<../pic.png> "The sea") and [the photo](../pic.png#top)',
+        )
+        .replace("[Guide](../guide.md)", "[Guide](../../guide.md)"),
+    );
+    const undoNote = await ask("POST", "/api/move", {
+      from: "notes/2026/trip.md",
+      to: "notes/trip.md",
+      undone: true,
+    });
+    assert.equal(undoNote.status, 200, JSON.stringify(undoNote.json));
+    assert.equal(read("notes/trip.md"), plain);
+
+    // the folder with the note and the picture: the paths inside it still hold; only the root's change
+    const folder = await ask("POST", "/api/move", { from: "notes", to: "journal" });
+    assert.equal(folder.status, 200, JSON.stringify(folder.json));
+    assert.equal(read("journal/trip.md"), plain, "nothing inside the folder changed");
+    assert.equal(read("index.md"), "# Home\n\n![](journal/pic.png) and [[journal/pic.png]]\n");
+  } finally {
+    close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a sealed note keeps its Markdown paths, and the move says so", async () => {
+  const dir = makeHub(tmp("mdlinks-sealed-"), { id: "h_mdlinks_sealed", name: "md" });
+  hubFiles(dir);
+  const { ask, close } = await open(dir);
+  const read = (p: string) => fs.readFileSync(path.join(dir, p), "utf8");
+  try {
+    assert.equal((await ask("POST", "/api/seal", { path: "notes/trip.md" })).status, 200);
+    const sealed = read("notes/trip.md");
+    const impact = await ask("GET", "/api/link-impact?path=notes/pic.png");
+    assert.deepEqual(impact.json.sealed, ["notes/trip.md"]);
+    const moved = await ask("POST", "/api/move", { from: "notes/pic.png", to: "media/pic.png" });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json.links, { notes: ["index.md"], links: 2, sealed: ["notes/trip.md"] });
+    assert.equal(read("notes/trip.md"), sealed);
+  } finally {
+    close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("moved outside Malachite: Rewrite links to this file covers Markdown paths, and its undo", async () => {
+  const dir = makeHub(tmp("mdlinks-outside-"), { id: "h_mdlinks_outside", name: "md" });
+  hubFiles(dir);
+  const { ask, close } = await open(dir);
+  const read = (p: string) => fs.readFileSync(path.join(dir, p), "utf8");
+  try {
+    await ask("POST", "/api/versions/checkpoint", {});
+    fs.mkdirSync(path.join(dir, "notes", "assets"));
+    fs.renameSync(path.join(dir, "notes", "pic.png"), path.join(dir, "notes", "assets", "pic.png"));
+    const indexed = async () =>
+      (await ask("GET", "/api/index")).json.some((i: { path: string }) => i.path === "notes/assets/pic.png");
+    for (let n = 0; n < 100 && !(await indexed()); n++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(await indexed(), "the index follows the file");
+    assert.ok((await ask("POST", "/api/versions/checkpoint", {})).json.id, "a version with the move");
+
+    const impact = await ask("GET", "/api/link-impact?path=notes/assets/pic.png");
+    assert.deepEqual(impact.json.stale, [{ path: "notes/assets/pic.png", from: "notes/pic.png", links: 5, notes: 2 }]);
+
+    const done = await ask("POST", "/api/rewrite-links", { from: "notes/pic.png", to: "notes/assets/pic.png" });
+    assert.equal(done.status, 200, JSON.stringify(done.json));
+    assert.deepEqual(done.json.links, { notes: ["index.md", "notes/trip.md"], links: 5, sealed: [] });
+    assert.equal(
+      read("notes/trip.md"),
+      NOTE.replace(
+        '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](./pic.png#top)',
+        '![](assets/pic.png) and ![Sea](<assets/pic.png> "The sea") and [the photo](./assets/pic.png#top)',
+      ),
+    );
+    assert.equal(read("index.md"), "# Home\n\n![](notes/assets/pic.png) and [[notes/assets/pic.png]]\n");
+    assert.deepEqual((await ask("GET", "/api/link-impact?path=notes/assets/pic.png")).json.stale, []);
+
+    const undone = await ask("POST", "/api/rewrite-links", {
+      from: "notes/pic.png",
+      to: "notes/assets/pic.png",
+      undo: true,
+    });
+    assert.equal(undone.status, 200, JSON.stringify(undone.json));
+    assert.equal(read("notes/trip.md"), NOTE);
+    assert.equal(read("index.md"), ROOT);
+  } finally {
+    close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a note moved outside Malachite: its own Markdown paths are offered too", async () => {
+  const dir = makeHub(tmp("mdlinks-own-"), { id: "h_mdlinks_own", name: "md" });
+  hubFiles(dir);
+  const { ask, close } = await open(dir);
+  const read = (p: string) => fs.readFileSync(path.join(dir, p), "utf8");
+  try {
+    await ask("POST", "/api/versions/checkpoint", {});
+    fs.renameSync(path.join(dir, "notes", "trip.md"), path.join(dir, "trip.md"));
+    const indexed = async () =>
+      (await ask("GET", "/api/index")).json.some((i: { path: string }) => i.path === "trip.md");
+    for (let n = 0; n < 100 && !(await indexed()); n++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok((await ask("POST", "/api/versions/checkpoint", {})).json.id);
+    const stale = (await ask("GET", "/api/link-impact?path=trip.md")).json.stale;
+    assert.deepEqual(stale, [{ path: "trip.md", from: "notes/trip.md", links: 4, notes: 1 }]);
+    const done = await ask("POST", "/api/rewrite-links", { from: "notes/trip.md", to: "trip.md" });
+    assert.equal(done.status, 200, JSON.stringify(done.json));
+    assert.equal(
+      read("trip.md"),
+      NOTE.replace(
+        '![](pic.png) and ![Sea](<pic.png> "The sea") and [the photo](./pic.png#top)',
+        '![](notes/pic.png) and ![Sea](<notes/pic.png> "The sea") and [the photo](./notes/pic.png#top)',
+      ).replace("[Guide](../guide.md)", "[Guide](guide.md)"),
+    );
+  } finally {
+    close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Files: dragging a picture into a folder keeps the note's ![](path) drawing it, and Ctrl Z takes it back", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmpDir = tempDir("malachite-mdlinks-ui-");
+  const dir = path.join(tmpDir, "hub");
+  makeHub(dir, { id: "h_mdlinks_ui", name: "md" });
+  fs.mkdirSync(path.join(dir, "media"));
+  fs.writeFileSync(path.join(dir, "media", ".keep"), "");
+  const png = seaPng(320, 140); // a real picture, so the note draws it
+  fs.writeFileSync(path.join(dir, "photo.png"), png);
+  const note = '# Trip\n\n![The sea](photo.png)\n\n[Full size](<photo.png> "Open it")\n';
+  fs.writeFileSync(path.join(dir, "trip.md"), note);
+  const { browser, url, close } = await startApp(dir, { tmp: tmpDir });
+  const read = () => fs.readFileSync(path.join(dir, "trip.md"), "utf8");
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.goto(`${url}?open=trip.md&mode=blocks`);
+    await page.locator(".pm-doc .pm-media img").waitFor();
+
+    const row = (name: string) => page.locator(`.file-row[title="${name}"]`);
+    // the Rename dialog counts the Markdown paths with the [[ ]] links
+    await row("photo.png").click();
+    await row("photo.png").focus();
+    await page.keyboard.press("F2");
+    const dialog = page.getByRole("dialog", { name: "Rename" });
+    await dialog.getByText("Rewrites 2 links across 1 note").waitFor();
+    await shoot(page, "md-links-rename");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.goto(`${url}?open=trip.md&mode=blocks`);
+    await page.locator(".pm-doc .pm-media img").waitFor();
+
+    await row("photo.png").dragTo(row("media"));
+    await waitForFile(path.join(dir, "trip.md"), (t) => t.includes("media/photo.png"));
+    assert.equal(read(), '# Trip\n\n![The sea](media/photo.png)\n\n[Full size](<media/photo.png> "Open it")\n');
+    assert.ok(fs.existsSync(path.join(dir, "media", "photo.png")));
+    // the note still draws the picture, from where it is now
+    await page.waitForFunction(() => {
+      const i = document.querySelector<HTMLImageElement>(".pm-doc .pm-media img");
+      return !!i && i.complete && i.naturalWidth > 0 && decodeURIComponent(i.src).includes("path=media/photo.png");
+    });
+    await page.locator(".toast", { hasText: /link/i }).first().waitFor();
+    await shoot(page, "md-links-moved");
+
+    // Ctrl Z in Files: the picture and the note's paths go back
+    await row("media").focus();
+    await page.keyboard.press("Control+z");
+    await waitForFile(path.join(dir, "trip.md"), note);
+    assert.ok(fs.existsSync(path.join(dir, "photo.png")));
+    assert.deepEqual(errors, []);
+  } finally {
+    await close();
+  }
+});

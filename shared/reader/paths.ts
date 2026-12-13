@@ -16,6 +16,8 @@ export const normal = (p: string) =>
     .split("/")
     .reduce<string[]>((o, s) => (s === ".." ? o.slice(0, -1) : s && s !== "." ? [...o, s] : o), [])
     .join("/");
+/** The hub path a Markdown link's or image's path (decoded) names from the note `here`, as the renderer reads it. */
+export const mdTarget = (here: string, p: string) => normal(dirOf(here) + p);
 /** The folder of a hub path, with its trailing `/`; "" at the root. */
 export const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "");
 

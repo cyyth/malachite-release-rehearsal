@@ -7,7 +7,8 @@ import { HubError, type Hub } from "../hub.ts";
 import { type StationInfo, flowStation, stationInfo } from "../station.ts";
 import { TYPES, stream } from "../responses.ts";
 import { bodyHash, parse } from "../note.ts";
-import { type Index, linkResolver, rewriteLinks } from "../noteIndex.ts";
+import { type Index, linkResolver, mdResolver, rewriteLinks } from "../noteIndex.ts";
+import { mdTarget } from "../../shared/reader/paths.ts";
 import { copyFolder, paperboat, registryApps } from "../paperboatCli.ts";
 import { reveal } from "@paperboatlab/ui/app-server";
 import { split } from "../../shared/frontmatter.ts";
@@ -49,7 +50,15 @@ function newTarget(
   return cands.find((c) => post(c, note) === np && !others.has(`${note}\n${c}`));
 }
 
-/** The notes whose `[[…]]`, `![[…]]` and toctree links a move `from` → `to` rewrites. `ahead`: the move is still to
+/** How a Markdown link's path (decoded), which found `was` from the note at `note` before the move, names `np` from
+ *  the note's place after it (`now`): the path from its folder, `./` and a left-off `.md` kept as written. */
+function newMdTarget(l: string, was: string, np: string, note: string, now: string): string {
+  let rel = path.posix.relative(path.posix.dirname(now), np);
+  if (mdTarget(note, l) !== was) rel = rel.replace(/\.md$/i, ""); // it found that path's note
+  return l.startsWith("./") && !rel.startsWith(".") ? `./${rel}` : rel;
+}
+
+/** The notes whose `[[…]]`, `![[…]]`, toctree and Markdown links a move `from` → `to` rewrites. `ahead`: the move is still to
  *  come, so links are found as they resolve now and written to name the file where it will be; otherwise it has
  *  happened, so links that still name the old place (as if it were there) are written to name the file where it is.
  *  `dry`: only count them, as renaming `from` would (nothing is written anywhere). */
@@ -61,6 +70,11 @@ function planLinks(hub: Hub, index: Index, from: string, to: string, ahead: bool
     post = linkResolver(ahead ? real.map(swap) : real),
     notePre = (p: string) => (ahead ? p : swap(p)),
     notePost = (p: string) => (ahead ? swap(p) : p);
+  // a Markdown path finds a file by its path only: from the note's folder before the move, and after it
+  const preHas = new Set(ahead ? real : real.map(swap)),
+    postHas = new Set(ahead ? real.map(swap) : real),
+    mdPre = mdResolver((p) => preHas.has(p)),
+    mdPost = mdResolver((p) => postHas.has(p));
   // the texts that name another file in a note: a rewritten link never takes one of them for the moved file
   const others = new Set<string>();
   for (const it of index.items.values())
@@ -72,8 +86,11 @@ function planLinks(hub: Hub, index: Index, from: string, to: string, ahead: bool
     sealed: string[] = [];
   let links = 0;
   for (const it of index.items.values()) {
-    if (it.type !== "md" || !it.links.length) continue;
-    const map = new Map<string, string>();
+    if (it.type !== "md" || (!it.links.length && !it.mdLinks?.length)) continue;
+    const map = new Map<string, string>(),
+      md = new Map<string, string>(),
+      was = notePre(it.path),
+      now = notePost(it.path);
     for (const l of it.links) {
       const p = pre(l, notePre(it.path));
       if (p === null || !under(p, from)) continue;
@@ -81,14 +98,28 @@ function planLinks(hub: Hub, index: Index, from: string, to: string, ahead: bool
         next = dry ? l : newTarget(l, np, notePost(it.path), post, others);
       if (next !== undefined && (dry || next !== l)) map.set(l, next);
     }
-    if (!map.size) continue;
+    // Markdown paths: to the moved file from elsewhere, and from a moved note to a file that stays (a path from the
+    // note's folder breaks when either moves alone); a count only names the first
+    for (const l of it.mdLinks ?? []) {
+      const p = mdPre(l, was);
+      if (p === null) continue;
+      if (dry) {
+        if (under(p, from) && !under(was, from)) md.set(l, l);
+        continue;
+      }
+      const np = under(p, from) ? (p === from ? to : to + p.slice(from.length)) : p;
+      // it still finds it, without climbing above the hub's root (`../x` from the root reads as `x`)
+      if (mdPost(l, now) === np && !path.posix.join(path.posix.dirname(now), l).startsWith("..")) continue;
+      md.set(l, newMdTarget(l, p, np, was, now));
+    }
+    if (!map.size && !md.size) continue;
     let text: string;
     try {
       text = hub.read(it.path);
     } catch {
       continue; // gone from the disk before the index knew
     }
-    const r = rewriteLinks(text, map);
+    const r = rewriteLinks(text, map, md);
     if (!r.count) continue;
     if (split(text).props.sealed) {
       sealed.push(notePost(it.path));
@@ -131,14 +162,19 @@ function writeLinks(hub: Hub, plan: Plan): Rewritten[] {
  *  renamed, where the old path is gone and the new one is there, and a link that names nothing now could name it. */
 function staleLinks(hub: Hub, index: Index, renames: ReadonlyMap<string, string>): StaleLinks[] {
   const broken = new Set<string>();
-  for (const it of index.items.values())
+  for (const it of index.items.values()) {
     for (const l of it.links)
       if (index.resolve(l, it.path) === null) broken.add(l.replace(/\\/g, "/").toLowerCase().split("/").pop()!);
+    for (const l of it.mdLinks ?? [])
+      if (index.resolveMd(l, it.path) === null) broken.add(l.replace(/\.md$/i, "").toLowerCase().split("/").pop()!);
+  }
   const out: StaleLinks[] = [];
   for (const [from, to] of renames) {
     if (index.items.has(from) || !index.items.has(to)) continue;
     const base = path.posix.basename(from).toLowerCase();
-    if (!broken.has(base) && !broken.has(base.replace(/\.md$/i, ""))) continue;
+    // a link to it that names nothing now, or a moved note's own Markdown path that does
+    const own = index.items.get(to)?.mdLinks?.some((l) => index.resolveMd(l, to) === null);
+    if (!own && !broken.has(base) && !broken.has(base.replace(/\.md$/i, ""))) continue;
     const plan = planLinks(hub, index, from, to, false);
     if (plan.links) out.push({ path: to, from, links: plan.links, notes: plan.files.length });
   }

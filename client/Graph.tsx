@@ -5,19 +5,9 @@ import { fileIconFor } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { useMemo } from "react";
 import type { Item } from "./api.ts";
+import { type Link, hubLinks } from "./graphLinks.ts";
 
-export type Link = { from: string; to: string };
-
-/** Every resolved link in the hub, as edges. */
-export function hubLinks(items: Item[], resolve: (l: string) => string | null): Link[] {
-  const out: Link[] = [];
-  for (const it of items)
-    for (const l of it.links) {
-      const p = resolve(l);
-      if (p && p !== it.path) out.push({ from: it.path, to: p });
-    }
-  return out;
-}
+export { type Link, hubLinks };
 
 /** The notes one link from `from`, either way, and the links among them: the local graph. */
 export function around(from: string, links: Link[]) {

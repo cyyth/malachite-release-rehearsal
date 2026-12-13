@@ -105,7 +105,7 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
       notes = stale.reduce((n, x) => n + x.notes, 0);
     items.push({
       id: "rewrite",
-      label: "Rewrite links to this note",
+      label: /\.md$/i.test(e.path) ? "Rewrite links to this note" : "Rewrite links to this file",
       icon: "references",
       meta: `${links} in ${notes}`,
       run: () => a.rewriteLinks?.(e.path),

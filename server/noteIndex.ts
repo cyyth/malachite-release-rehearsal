@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fenceAt } from "../shared/cells.ts";
 import { split } from "../shared/frontmatter.ts";
-import { diagramLinks, parse } from "./note.ts";
+import { destText, diagramLinks, mdDests, parse } from "./note.ts";
+import { mdTarget } from "../shared/reader/paths.ts";
 import type { Hub } from "./hub.ts";
 import type { Item } from "../shared/types.ts";
 
@@ -39,6 +40,7 @@ export class Index {
   private all = new Map<string, Item>();
   /** The paths by a lower-cased name and file name: what `[[x]]` finds without walking every item. */
   private named = new Map<string, Set<string>>();
+  private md = mdResolver((p) => this.all.has(p));
   private came = false; // a file came or went since the last `apply`: the page's tree is out of date
   private hub: Hub;
   constructor(hub: Hub) {
@@ -142,6 +144,7 @@ export class Index {
       const text = fs.readFileSync(abs, "utf8"),
         n = parse(text, name);
       it = { ...base, title: n.title, props: n.props, tags: n.tags, links: n.links, cells: n.cells.length };
+      if (n.mdLinks.length) it.mdLinks = n.mdLinks;
       const ds = diagramLinks(text).map((l) => path.posix.join(path.posix.dirname(rel), l));
       if (ds.length) it.diagrams = [...new Set(ds)];
     }
@@ -176,8 +179,18 @@ export class Index {
     return resolveIn((p) => this.items.has(p), this.named, link, from);
   }
 
+  /** A Markdown link's or image's path (decoded) from the note `from` to a file: that path from the note's folder,
+   *  or that path's note; never by name, as the renderer finds it. */
+  resolveMd(p: string, from: string): string | null {
+    return this.md(p, from);
+  }
+
   links(rel: string): Resolved[] {
-    return (this.items.get(rel)?.links ?? []).map((link) => ({ link, path: this.resolve(link, rel) }));
+    const it = this.items.get(rel);
+    return [
+      ...(it?.links ?? []).map((link) => ({ link, path: this.resolve(link, rel) })),
+      ...(it?.mdLinks ?? []).map((link) => ({ link, path: this.resolveMd(link, rel) })),
+    ];
   }
 
   backlinks(rel: string): string[] {
@@ -191,7 +204,12 @@ export class Index {
       return names.has(last) || last === "" || last === "." || last === "..";
     };
     for (const it of this.all.values())
-      if (it.path !== rel && it.links.some((l) => may(l) && this.resolve(l, it.path) === rel)) out.push(it.path);
+      if (
+        it.path !== rel &&
+        (it.links.some((l) => may(l) && this.resolve(l, it.path) === rel) ||
+          it.mdLinks?.some((l) => this.resolveMd(l, it.path) === rel))
+      )
+        out.push(it.path);
     return out.sort();
   }
 
@@ -204,6 +222,8 @@ export class Index {
       for (const m of line.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
         if (this.resolve(m[1].trim(), from) === to) return line.trim().slice(0, 240);
       }
+      if (it.mdLinks && line.includes("]("))
+        for (const d of mdDests(line)) if (this.resolveMd(d.path, from) === to) return line.trim().slice(0, 240);
     }
     return "";
   }
@@ -272,32 +292,66 @@ export function linkResolver(paths: Iterable<string>): (link: string, from?: str
   return (link, from = "") => resolveIn((p) => all.has(p), named, link, from);
 }
 
+/** How a Markdown path (decoded) from a note finds a file among the paths `has` holds: that path from the note's
+ *  folder, or that path's note (`[t](other)` for `other.md`), as the renderer finds it; never by name. */
+export function mdResolver(has: (p: string) => boolean): (p: string, from: string) => string | null {
+  return (p, from) => {
+    const t = mdTarget(from, p);
+    return t && has(t) ? t : t && has(`${t}.md`) ? `${t}.md` : null;
+  };
+}
+
 /** `text` with every `[[x]]` and `![[x]]` whose target is a key of `map` written with the mapped target: the display
- *  words (`|alias`) and the `#part` stay. Links in the front matter, in code fences and in inline code are left as
- *  they are; a toctree block's lines are links. Returns the new text and how many links it rewrote. */
-export function rewriteLinks(text: string, map: ReadonlyMap<string, string>): { text: string; count: number } {
-  if (!map.size) return { text, count: 0 };
+ *  words (`|alias`) and the `#part` stay. With `md`, every Markdown link and image (`[t](p)`, `![](p)`, `[label]: p`)
+ *  whose path (decoded) is a key of `md` is written with the mapped path, in the form it was written in (`<…>`, `%20`,
+ *  escapes); its title and its `#part` stay. Links in the front matter, in code fences and in inline code are left as
+ *  they are; a toctree block's lines are `[[ ]]` links. Returns the new text and how many links it rewrote. */
+export function rewriteLinks(
+  text: string,
+  map: ReadonlyMap<string, string>,
+  md: ReadonlyMap<string, string> = new Map(),
+): { text: string; count: number } {
+  if (!map.size && !md.size) return { text, count: 0 };
   const body = split(text).body,
     start = text.endsWith(body) ? text.length - body.length : 0,
     lines = (start ? body : text).split("\n");
   let count = 0;
   /** One line: its links outside inline code (`…`), each target a key of `map` replaced. */
-  const line = (i: number) => {
+  const line = (i: number, toc = false) => {
     const src = lines[i],
-      code: [number, number][] = [];
+      code: [number, number][] = [],
+      edits: [number, number, string][] = [];
     for (const m of src.matchAll(/`[^`]*`/g)) code.push([m.index, m.index + m[0].length]);
+    const inCode = (a: number, b: number) => code.some(([x, y]) => a < y && b > x);
+    if (map.size)
+      for (const m of src.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
+        if (inCode(m.index, m.index + m[0].length)) continue;
+        const raw = m[1],
+          core = raw.trim(),
+          next = map.get(core);
+        if (next === undefined) continue;
+        const lead = raw.length - raw.trimStart().length,
+          trail = raw.length - raw.trimEnd().length,
+          s = m.index + (m[0].startsWith("!") ? 3 : 2) + lead; // past the `!` and the two brackets
+        edits.push([s, s + raw.length - lead - trail, next]);
+      }
+    if (md.size && !toc && src.includes("]"))
+      for (const d of mdDests(src)) {
+        const next = md.get(d.path);
+        if (next === undefined || inCode(d.at, d.end)) continue;
+        const raw = src.slice(d.at, d.end),
+          text = destText(next, { raw: raw.slice(0, raw.length - d.rest.length), angle: d.angle });
+        // `<…>` is replaced whole (the form can change), its `#part` kept inside it
+        if (d.angle)
+          edits.push([d.at - 1, d.end + 1, text.startsWith("<") ? `${text.slice(0, -1)}${d.rest}>` : text + d.rest]);
+        else edits.push([d.at, d.end, text + d.rest]);
+      }
+    if (!edits.length) return src;
+    edits.sort((a, b) => a[0] - b[0]);
     let out = "",
       at = 0;
-    for (const m of src.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
-      if (code.some(([a, b]) => m.index < b && m.index + m[0].length > a)) continue;
-      const raw = m[1],
-        core = raw.trim(),
-        next = map.get(core);
-      if (next === undefined) continue;
-      const lead = raw.length - raw.trimStart().length,
-        trail = raw.length - raw.trimEnd().length,
-        s = m.index + (m[0].startsWith("!") ? 3 : 2) + lead, // past the `!` and the two brackets
-        e = s + raw.length - lead - trail;
+    for (const [s, e, next] of edits) {
+      if (s < at) continue;
       out += src.slice(at, s) + next;
       at = e;
       count++;
@@ -313,7 +367,7 @@ export function rewriteLinks(text: string, map: ReadonlyMap<string, string>): { 
     }
     out.push(lines[i]);
     const toc = fence.info.toLowerCase() === "toctree"; // the reader's contents: its lines are links
-    for (let j = i + 1; j < fence.close; j++) out.push(toc ? line(j) : lines[j]);
+    for (let j = i + 1; j < fence.close; j++) out.push(toc ? line(j, true) : lines[j]);
     if (fence.close < lines.length) out.push(lines[fence.close]);
     i = fence.close;
   }
