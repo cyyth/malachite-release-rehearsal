@@ -2,7 +2,9 @@ name: nightly
 
 # Each night, main as the pre-release tagged `nightly`: what Paperboat's dev channel installs (the owner, 2026-12-13;
 # paperboat's src/cli/channel.hpp). One nightly at a time, replaced each night; its title is its version,
-# <the patch after the newest release>-nightly.<yyyymmddhhmm>.g<commit>, above the release before it and below the next,
+# <X.Y.Z>-nightly.<yyyymmddhhmm>.g<commit>, numbered from the newest tag: the patch after it when it is a release,
+# its own X.Y.Z when it is a beta or rc of X.Y.Z, so that dev follows main (a nightly sorts above every beta and rc of
+# X.Y.Z and below X.Y.Z itself, as paperboat's channel.cpp orders versions),
 # and the tarball is malachite-<that version>.tar.gz, as a release's. A night when main hasn't changed since the
 # nightly is skipped (Run workflow with force builds it again). The beta channel never takes it: it is told by its tag
 # and version. Linux x86_64 only, as the releases; no journeys, they gate the releases.
@@ -33,7 +35,7 @@ jobs:
       skip: ${{ steps.v.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }  # the tags: the newest release
+        with: { fetch-depth: 0 }  # the tags: the newest one
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,10 +48,15 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          release=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -1)
-          IFS=. read -r major minor patch <<< "${release#v}"
-          version="${major:-0}.${minor:-0}.$(( ${patch:-0} + 1 ))-nightly.$(date -u +%Y%m%d%H%M).g${commit:0:7}"
-          echo "nightly $version, of main at $commit (the newest release: ${release:-none})"
+          # the newest tag, betas and rcs included (versionsort.suffix puts X.Y.Z-beta.N below X.Y.Z): a release is
+          # followed by the patch after it, a beta or rc of X.Y.Z by X.Y.Z itself, so dev follows main
+          tag=$(git -c versionsort.suffix=- tag --list 'v[0-9]*' --sort=-v:refname | head -1)
+          core=${tag#v}; core=${core%%+*}
+          IFS=. read -r major minor patch <<< "${core%%-*}"
+          patch=${patch:-0}
+          [[ $core == *-* ]] || patch=$(( patch + 1 ))
+          version="${major:-0}.${minor:-0}.${patch}-nightly.$(date -u +%Y%m%d%H%M).g${commit:0:7}"
+          echo "nightly $version, of main at $commit (the newest tag: ${tag:-none})"
           { echo "version=$version"; echo "commit=$commit"; echo "skip=false"; } >> "$GITHUB_OUTPUT"
 
   tarball:
