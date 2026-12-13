@@ -1,0 +1,94 @@
+name: nightly
+
+# Each night, main as the pre-release tagged `nightly`: what Paperboat's dev channel installs (the owner, 2026-12-13;
+# paperboat's src/cli/channel.hpp). One nightly at a time, replaced each night; its title is its version,
+# <the patch after the newest release>-nightly.<yyyymmddhhmm>.g<commit>, above the release before it and below the next,
+# and the tarball is malachite-<that version>.tar.gz, as a release's. A night when main hasn't changed since the
+# nightly is skipped (Run workflow with force builds it again). The beta channel never takes it: it is told by its tag
+# and version. Linux x86_64 only, as the releases; no journeys, they gate the releases.
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force: { description: "Build even if main hasn't changed", type: boolean, default: false }
+  pull_request:  # a change to this file builds the nightly's tarball, never publishes it
+    paths: [.github/workflows/nightly.yml]
+
+concurrency:  # one nightly at a time, never cancelled half published; a pull request's run is its own
+  group: nightly-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read  # publish alone writes (the release)
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      commit: ${{ steps.v.outputs.commit }}
+      skip: ${{ steps.v.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # the tags: the newest release
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || github.event_name == 'pull_request' }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          last=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || true)
+          if [ "${last##*.g}" = "${commit:0:7}" ] && [ "$FORCE" != true ]; then
+            echo "main is still at ${commit:0:7}, as nightly $last: skipped"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          release=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -1)
+          IFS=. read -r major minor patch <<< "${release#v}"
+          version="${major:-0}.${minor:-0}.$(( ${patch:-0} + 1 ))-nightly.$(date -u +%Y%m%d%H%M).g${commit:0:7}"
+          echo "nightly $version, of main at $commit (the newest release: ${release:-none})"
+          { echo "version=$version"; echo "commit=$commit"; echo "skip=false"; } >> "$GITHUB_OUTPUT"
+
+  tarball:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.version.outputs.commit }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # the nightly's version, so that the build and the tarball's name carry it
+      - run: npm version --no-git-tag-version --allow-same-version "${{ needs.version.outputs.version }}"
+      - run: npm run build
+      - name: Pack
+        run: |
+          t=$(scripts/pack.sh .)
+          scripts/sandbox.sh -- scripts/pack-check.sh "$t"
+          echo "TARBALL=$(basename "$t")" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with: { name: nightly, path: "${{ env.TARBALL }}", if-no-files-found: error }
+
+  publish:
+    needs: [version, tarball]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: nightly }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create nightly malachite-*.tar.gz --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$COMMIT" --title "$VERSION" \
+            --notes "Main at $COMMIT, built $(date -u '+%Y-%m-%d %H:%M') UTC: what the dev channel installs. Replaced each night."
