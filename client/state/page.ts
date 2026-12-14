@@ -40,6 +40,7 @@ export function pageReducer(s: PageState, a: PageAction): PageState {
       const tabs = tabsReducer(s.tabs, a);
       return tabs === s.tabs ? s : { ...s, tabs };
     }
+    case "views/reset":
     case "views/loaded":
     case "views/pick":
     case "views/whole":

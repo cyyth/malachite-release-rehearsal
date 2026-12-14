@@ -188,3 +188,19 @@ test("counts are singular for one", () => {
   );
   assert.equal(count(1, "link"), "1 link");
 });
+
+test("another hub starts over: no view of the old hub's current, no way back, no loss to report", () => {
+  let s = loaded([board], ["views/work.toml", "views/bad.toml"]);
+  s = viewsReducer(s, { type: "views/pick", at: "views/work.toml" });
+  s = viewsReducer(s, { type: "views/whole" });
+  s = viewsReducer(s, { type: "views/pick", at: "views/gone.toml" });
+  assert.ok(lostView(s));
+  s = viewsReducer(s, { type: "views/reset" });
+  assert.deepEqual(s, firstViews());
+  assert.equal(lostView(s), null);
+  assert.equal(viewParam(s), null, "the old hub's ?view= is dropped");
+  // the new hub's files, read: its first view
+  const other = readView("views/other.toml", { name: "Other", filter: { kind: "note" } });
+  assert.equal(currentView(viewsReducer(s, { type: "views/loaded", views: [other], files: [other.path!] })), other);
+  assert.equal(pageReducer(firstPage({ view: "views/work.toml" }), { type: "views/reset" }).views.at, "");
+});

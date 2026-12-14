@@ -106,6 +106,11 @@ test("at 420 px the Graph's head wraps: a long name is cut short, and the counts
     assert.ok(sizes.head[0]! <= sizes.head[1]!, `the head does not scroll sideways: ${sizes.head}`);
     assert.ok((sizes.name[0] as number) > (sizes.name[1] as number), "the long name is cut short");
     assert.equal(sizes.name[2], LONG, "and is whole in its tooltip");
+    assert.equal(
+      await page.locator(".gname").getAttribute("dir"),
+      "auto",
+      "a right-to-left name reads and cuts from its own side",
+    );
     // Whole hub works from where it wrapped to
     await page.getByRole("button", { name: "Whole hub" }).click();
     await headHas(page, /All notes · 3 notes · 4 links/);
@@ -230,6 +235,44 @@ test("a view that matches nothing says so", { skip, timeout: 90_000 }, async () 
     await viewsMenu(page).click();
     await page.getByRole("menuitemcheckbox", { name: "Work board", exact: true }).click();
     await page.getByRole("img", { name: /^Hub graph: 2 notes/ }).waitFor();
+  } finally {
+    await close();
+  }
+});
+
+test("switching hubs starts from the new hub's first view and drops the old ?view=", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { tmp, hub } = fixture("mlc-gve-hubs-");
+  const two = makeHub(path.join(tmp, "two"), { id: "h_graphedges2", name: "second" });
+  fs.mkdirSync(path.join(two, "views"));
+  fs.writeFileSync(path.join(two, "x.md"), note("X", "idea", "open", ["y"]));
+  fs.writeFileSync(path.join(two, "y.md"), note("Y", "task", "open", []));
+  fs.writeFileSync(path.join(two, "views", "other.toml"), view("Other", 'kind = "idea"'));
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    // this machine knows both hubs: open the second, then the first again
+    const call = (body: object) =>
+      fetch(`${url}api/workspace`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: url.replace(/\/$/, "") },
+        body: JSON.stringify(body),
+      });
+    assert.equal((await call({ path: two })).status, 200);
+    assert.equal((await call({ path: hub })).status, 200);
+    const page = await graphPage(browser, url, "views/solo.toml");
+    await headHas(page, /Solo · 1 note/);
+    assert.match(page.url(), /view=views(%2F|\/)solo\.toml/);
+    await page.getByRole("button", { name: "lab" }).first().click();
+    await page.getByText("second", { exact: true }).click();
+    // the new hub's first view, no notice, and the old address dropped
+    await headHas(page, /Other · 1 note · 0 links/);
+    assert.equal(await page.getByRole("status").filter({ hasText: "isn't there" }).count(), 0);
+    await page.waitForFunction(() => !location.search.includes("view="));
+    await page.reload();
+    await page.getByRole("button", { name: "Graph", exact: true }).first().click();
+    await headHas(page, /Other · 1 note · 0 links/);
   } finally {
     await close();
   }

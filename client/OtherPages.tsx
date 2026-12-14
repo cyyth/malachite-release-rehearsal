@@ -112,7 +112,7 @@ export function OtherPages(o: OtherPagesProps) {
 function GraphCount({ name, notes, links }: { name: string; notes: number; links: number }) {
   return (
     <span className="gcount">
-      <span className="gname" title={name}>
+      <span className="gname" title={name} dir="auto">
         {name}
       </span>
       <span className="gnum">

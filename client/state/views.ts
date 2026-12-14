@@ -2,7 +2,7 @@
 // either shows on both. `views` are the view files read (views/<name>.toml), `at` which one is current ("": the first;
 // null: the unsaved `draft`, All notes before it is saved), `back` where the Graph's Whole hub toggle goes back to
 // (and `backDraft`, the unsaved view it left). `files` are every view file there is, a broken one too, and `ready`
-// says they have been read. A current view that is not there is said so (`lostView`), never swapped for another.
+// says they have been read; another hub starts over (`views/reset`). A current view that is not there is said so (`lostView`), never swapped for another.
 // Pure; test/viewState.test.ts runs it.
 import { DEFAULT, isFiltered, type View } from "../viewFiles.ts";
 
@@ -21,6 +21,7 @@ export type ViewsView = {
 export const ALL_NOTES = "all";
 
 export type ViewsAction =
+  | { type: "views/reset" }
   | { type: "views/loaded"; views: View[]; files: string[] }
   | { type: "views/pick"; at: string | null; draft?: View }
   | { type: "views/whole" }
@@ -57,6 +58,8 @@ export const isAllNotes = (v: View) => !v.path && v.name === DEFAULT.name && !is
 
 export function viewsReducer(s: ViewsView, a: ViewsAction): ViewsView {
   switch (a.type) {
+    case "views/reset":
+      return firstViews();
     case "views/loaded":
       return { ...s, views: a.views, files: a.files, ready: true };
     case "views/pick":

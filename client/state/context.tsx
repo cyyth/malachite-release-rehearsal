@@ -79,6 +79,7 @@ export function useViews() {
   const view = useMemo(() => currentView(v), [v]);
   const set = useMemo(
     () => ({
+      reset: () => dispatch({ type: "views/reset" }),
       loaded: (views: View[], files: string[]) => dispatch({ type: "views/loaded", views, files }),
       pick: (at: string | null, draft?: View) => dispatch({ type: "views/pick", at, draft }),
       showWhole: () => dispatch({ type: "views/whole" }),
