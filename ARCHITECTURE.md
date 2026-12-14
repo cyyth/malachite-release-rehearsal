@@ -56,7 +56,7 @@ session and streams the output back as events.
 | `bin/malachite` | The command: starts the server, or runs `server/cli.ts` for `hub` and `template` |
 | `scripts/` | Build, packaging, the docs export and the test sandbox ([scripts/README.md](scripts/README.md)) |
 | `test/` | `node --test` tests, one file per area; `test/roundtrip/` holds Markdown that must save byte for byte, `test/hubs/` the fixture docs hubs CI exports with the docs action |
-| `docs/` | The user docs (reStructuredText); `docs/export/` is generated from the code |
+| `docs/` | The user docs: a Malachite hub (Markdown notes, `toctree` blocks for the contents, help ids in their front matter), exported by `malachite hub site` for the [site](https://github.com/paperboatlab/paperboatlab.github.io) and read in Malachite reader; `docs/export/` is generated from the code |
 | `commands.toml`, `addons.toml` | What Malachite adds to the `paperboat` CLI (`paperboat hub …`) and the add-on kind `template` |
 
 ## Server modules
@@ -236,7 +236,7 @@ the same file (`test/roundtrip.test.ts`).
 | An API route | its area's table in `server/routes/`, its type in `shared/types.ts` or `client/api.ts`, its call in the hook or component that uses it |
 | A menu item, a Ctrl K command or a shortcut | `client/commands.ts`, then `npm run docs:export` |
 | A toast or a server refusal's words | `shared/messages.ts`, then `npm run docs:export` |
-| A new panel or dialog | Give it a help id in `client/help.ts` (`INTERFACE`), then `npm run docs:export` |
+| A new panel or dialog | Give it a help id in `client/help.ts` (`INTERFACE`), then `npm run docs:export`, and put the id in the `help:` front matter of the docs page about it (`id#heading` for a section); the docs check fails without it |
 | How a note's Markdown is read or written | `client/editor/noteDocument.ts`; add a case to `test/roundtrip/` |
 | A block kind in the editor | Its own module in `client/editor/`, registered in `blocks.ts` |
 | What an embed draws | `client/editor/embedBlock.ts` (where it sits), then `EmbedCards.tsx`, `FlowCard.tsx`, `Diagram.tsx` or `Media.tsx` (the page), and its static form in `shared/reader/embeds.ts` (the reader) |
@@ -246,7 +246,7 @@ the same file (`test/roundtrip.test.ts`).
 | How cells run | `server/sessions.ts`; the daemon side in `control.ts` and `runtime.ts` |
 | Versions and Restore | `server/history.ts` |
 | A `paperboat hub …` command | `server/cli.ts`, and `commands.toml` |
-| The user docs | `docs/*.rst`; `docs/export/` is generated, never edited by hand |
+| The user docs | `docs/*.md`, a Malachite hub (how one is checked and exported: `docs/malachite-reader.md`); `docs/export/` is generated, never edited by hand |
 
 ## Making a change
 
@@ -264,8 +264,9 @@ Build, run and test commands are in the [README](README.md). A few more things t
   the network), and its `close()` waits for the CLI calls still running (`cliIdle` in `paperboatCli.ts`) before it
   deletes the folder.
 - CI (`.github/workflows/ci.yml`) runs the typecheck, `npm run docs:export -- --check`, the build, the tests, and
-  packs and starts the release tarball; its `hub-site` job runs the docs action the apps use
-  (`.github/actions/hub-site`, `docs/reader.rst`) at the pull request's build on the fixture hubs `test/hubs/docs`
+  packs and starts the release tarball; its `docs` job exports `docs/` with the pinned Malachite release, as every
+  app's does, `--check` on, and checks the export reads offline (`scripts/docs-offline.ts`); its `hub-site` job runs
+  the docs action the apps use (`.github/actions/hub-site`, `docs/malachite-reader.md`) at the pull request's build on the fixture hubs `test/hubs/docs`
   (clean, its `pb:` link checked against `test/hubs/paperboat`'s export) and `test/hubs/docs-broken` (must fail). A change to commands, messages or help ids fails CI until
   `npm run docs:export` is run and its output committed.
 - The page opens a file from a link: `/?open=<path in the hub>`, with `&mode=source` for its Markdown.

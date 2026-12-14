@@ -3,6 +3,7 @@ dist/
 *.tmp
 **/.malachite/*
 !**/.malachite/hub.toml
+!**/.malachite/reader.toml
 .examples/
 .shots/
 

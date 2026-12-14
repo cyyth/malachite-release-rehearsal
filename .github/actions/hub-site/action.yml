@@ -2,7 +2,7 @@ name: Malachite hub site
 description: >-
   Export a docs hub (a repository's docs/) as a site with `malachite hub site <hub> <out> --check`, failing on what the
   check finds, and upload the export as an artifact. The app's CI swaps its Sphinx docs job for it; its release exports
-  its docs hub with it (docs/reader.rst, In CI and releases).
+  its docs hub with it (docs/malachite-reader.md, In CI and releases).
 
 inputs:
   malachite:

@@ -1,0 +1,4 @@
+# How Malachite reader shows this hub. Set from Settings › Hub › Reader or `paperboat hub config`.
+title = "Malachite docs"
+icon = "icon.png"
+margin = "fill"

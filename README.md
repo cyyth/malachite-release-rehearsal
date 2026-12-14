@@ -9,7 +9,7 @@ Malachite is the hub of your work: notes, models, flows, scripts and results in 
 opens, with Julia and Python cells run by Paperboat's runtimes. Part of
 [Paperboat](https://github.com/paperboatlab/paperboat).
 
-- **User docs:** <https://paperboatlab.org/apps/malachite/> (sources in [`docs/`](docs/))
+- **User docs:** <https://paperboatlab.org/apps/malachite/> (sources in [`docs/`](docs/), a Malachite hub read in Malachite reader)
 - **The code:** [ARCHITECTURE.md](ARCHITECTURE.md): folders, modules, data flow, where to change what, and how to
   make a change
 - **Scripts and CI:** [scripts/README.md](scripts/README.md)
