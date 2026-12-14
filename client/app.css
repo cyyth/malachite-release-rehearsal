@@ -306,6 +306,10 @@ table.t tbody tr:hover { background: var(--row-hover); }
 
 /* the hub's trash (Trash.tsx): the kit's list, filling the Files panel */
 .notes-page .trash { height: 100%; overflow: auto; }
+/* Files' body a flex column: the kit's tree (flex: 1; min-height: 0) is bound to it and scrolls itself, so its band
+   shows (paperboat-ui#361) */
+.mfiles .panel-body { display: flex; flex-direction: column; overflow: hidden; }
+.mfiles .panel-body > .trash { flex: 1; min-height: 0; height: auto; }
 
 /* media (Media.tsx): a picture with its keys on hover, a video or a sound in the kit's player */
 .media-slot { display: block; }

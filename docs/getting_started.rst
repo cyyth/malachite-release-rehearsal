@@ -97,7 +97,8 @@ enough for the full bar nothing changes. From 0.4.0 the bar fits at every interf
    * - Del, F2
      - In Files: Move to trash (no question: Ctrl Z brings it back), Rename…
    * - Left, Backspace
-     - In Files: up to the folder above (Left closes an open folder first); Backspace never deletes, only Del does
+     - In Files: up to the folder above (Left closes an open folder first); Backspace never deletes, only Del does.
+       From 0.6.3
    * - Ctrl Enter
      - Run the cell the caret is in (Cells › Running cells), as Ctrl Enter runs the cell in Julix
    * - Ctrl Shift Enter

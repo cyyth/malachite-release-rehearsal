@@ -26,8 +26,23 @@ files, made again from the hub, so its files stay on disk but out of the history
 *.tmp"``). To keep one result in the history, put it beside ``out/`` instead of in it. A hub made before
 keeps the ``ignore`` it has.
 
-``.malachite/`` holds ``hub.toml``, ``reader.toml`` and ``history/``; the rest of it (``out/``, ``trash/``) can be
+``.malachite/`` holds ``hub.toml``, ``reader.toml``, ``icons.toml`` and ``history/``; the rest of it (``out/``, ``trash/``) can be
 deleted while no Malachite has the hub open (``serving.pid`` tells ``hub move`` that one does).
+
+Folder icons
+------------
+
+From 0.6.3, ``.malachite/icons.toml`` holds the emoji a folder shows in Files in place of its folder icon, set from
+the folder's **Set icon…** (:doc:`notes`). One line a folder: its path from the hub's root, then its emoji::
+
+   # This hub's folder icons: a folder's path from the hub's root, then its emoji. Set from Files › Set icon….
+   "Literature" = "📚"
+   "projects/heat-exchanger" = "🧪"
+
+It belongs to the hub: it travels with it, syncs and is versioned. Malachite draws the icons (the other apps'
+trees don't yet) and rewrites the file when an icon is set, reset, or follows a folder you rename or move; a folder deleted for
+good loses its line (one in the trash keeps it, so Undo and Restore bring the icon back). A value that is not an
+emoji is passed over. The file goes when the last icon does.
 
 How Malachite reader shows the hub
 ----------------------------------

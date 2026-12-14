@@ -34,6 +34,8 @@ export type FileTreeOf = {
   reload: () => void;
   revealed: { path: string } | null;
   ro: boolean;
+  /** The kit's tree, shared with the file actions (a rename keeps its open folders open). */
+  tree: React.RefObject<FileTreeHandle | null>;
 };
 
 export function useFileTree(o: FileTreeOf) {
@@ -83,7 +85,7 @@ export function useFileTree(o: FileTreeOf) {
     if (own((e.target as HTMLElement).closest?.(".file-row")?.getAttribute("data-path"))) e.preventDefault();
   };
   // Set icon…: the kit's emoji picker under the folder's row; the head's Collapse all
-  const tree = useRef<FileTreeHandle>(null);
+  const { tree } = o;
   const pickIcon = (e: FileEntry) => tree.current?.pickIcon(e);
   const collapseAll = useCallback(() => tree.current?.collapseAll(), []);
   const fileTree = useMemo(

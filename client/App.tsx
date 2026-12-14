@@ -22,7 +22,7 @@ import {
 } from "@paperboatlab/ui";
 import { DocStates, editorOf, editorPatch, type EditorSettings, orderTabs } from "@paperboatlab/ui/editor";
 import { normalizeReaderMargin, READER_MARGINS } from "@paperboatlab/ui/reader";
-import type { FileEntry } from "@paperboatlab/ui/files";
+import type { FileEntry, FileTreeHandle } from "@paperboatlab/ui/files";
 import {
   baseName,
   type LoadedSettings,
@@ -143,6 +143,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const [home, setHome] = useState<string>();
   const [recent, setRecent] = useState<RecentEntry[]>([]); // $PAPERBOAT_HOME/recent.json, every app's
   const [hub, setHub] = useState<HubConf | null>(null);
+  // the kit's file tree: Files' head (Collapse all), its menu (Set icon…) and the file actions (a rename) reach it
+  const treeView = useRef<FileTreeHandle>(null);
   const [hubs, setHubs] = useState<KnownHub[]>([]);
   const [restored, setRestored] = useState(0);
   const [apps, setApps] = useState<RegistryApp[]>([]); // installed beside Malachite: they open their own files
@@ -479,6 +481,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     tabItems,
     undoWords,
   } = useFileActions({
+    treeView,
     allLinks,
     apps,
     closeTabs,
@@ -747,6 +750,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     [listed, saveWithVersion],
   );
   const { collapseAll, describe, fileTree } = useFileTree({
+    tree: treeView,
     actions,
     contentsOrder: treeRows.ghosts !== NO_GHOSTS,
     current,

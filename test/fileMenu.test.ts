@@ -74,6 +74,7 @@ test("a folder's Set icon…: the kit's picker, a search, a pick; drawn, in .mal
     await page.keyboard.press("Enter");
     await until(() => icons().includes('"Literature" = "📚"'), `icons.toml: ${icons()}`);
     await folder.locator(".file-emoji", { hasText: "📚" }).waitFor({ timeout: 5000 });
+    await page.getByText("Set the icon of Literature").first().waitFor({ timeout: 5000 });
     // one step of undo in Files
     await folder.focus();
     await page.keyboard.press("Control+z");

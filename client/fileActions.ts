@@ -1,7 +1,14 @@
 // The file tree's actions: undo in Files (a move, the trash and a new file as the window's steps), New note and From template, rename, move, trash, copy path, Open in, and a tab's menu.
 import { holdKeys, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, tabMenu } from "@paperboatlab/ui/editor";
-import { editUndoLabels, type FileEntry, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
+import {
+  editUndoLabels,
+  type FileEntry,
+  type FileStep,
+  type FileTreeHandle,
+  undoFocus,
+  useFileHistory,
+} from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
 import { baseName, openInItem } from "@paperboatlab/ui/workspace";
 import {
@@ -83,6 +90,8 @@ export type FileActionsOf = {
   dismiss: ReturnType<typeof useToasts>["dismiss"];
   strip: string[];
   tree: Entry[];
+  /** The kit's tree: a rename or move (and their undo) keeps its open folders open where they went. */
+  treeView: RefObject<FileTreeHandle | null>;
   ws: Workspace | null | undefined;
   wsId: string | null;
 };
@@ -117,6 +126,7 @@ export function useFileActions(o: FileActionsOf) {
     showFiles,
     strip,
     tree,
+    treeView,
     ws,
     wsId,
   } = o;
@@ -130,6 +140,7 @@ export function useFileActions(o: FileActionsOf) {
   const moveIn = (x: string, from: string, to: string) => (under(x, from) ? to + x.slice(from.length) : x);
   /** What follows a move: tabs, pinned tabs, the shown file and the kept editor states. */
   const movedTo = (from: string, to: string) => {
+    treeView.current?.moved(from, to);
     docStates.rename(from, to);
     setTabs((t) => t.map((x) => moveIn(x, from, to)));
     setPinned((s) => new Set([...s].map((x) => moveIn(x, from, to))));
@@ -348,6 +359,8 @@ export function useFileActions(o: FileActionsOf) {
           step({
             kind: "custom",
             label: `icon of ${baseName(p)}`,
+            done: icon ? `Set the icon of ${baseName(p)}` : `Reset the icon of ${baseName(p)}`,
+            undone: was ? `Put back the icon of ${baseName(p)}` : `Took the icon off ${baseName(p)}`,
             undo: () => iconTo(p, was),
             redo: () => iconTo(p, icon),
           }),
