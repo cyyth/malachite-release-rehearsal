@@ -1,6 +1,17 @@
 // A note's parts around its text: the properties table (the front matter, time and author set by the app) and a
 // cell's run card and output, which Blocks draws under a snippet and for a run card's embed.
-import { formatBytes, Icon, Key, MenuKey, RemoveKey, Spinner, type IconName, type MenuEntry } from "@paperboatlab/ui";
+import {
+  clockTime,
+  formatBytes,
+  shortWhen,
+  Icon,
+  Key,
+  MenuKey,
+  RemoveKey,
+  Spinner,
+  type IconName,
+  type MenuEntry,
+} from "@paperboatlab/ui";
 import { Editor, julia, python, type EditorSettings } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { useEffect, useState } from "react";
@@ -285,7 +296,6 @@ export function CellView({
   );
 }
 
-const hhmm = (iso?: string) => (iso ? new Date(iso).toTimeString().slice(0, 5) : "");
 export type CardActs = {
   run: (c: Cell) => void;
   stop: (c: Cell) => void;
@@ -293,12 +303,7 @@ export type CardActs = {
   clear: (c: Cell) => void;
 };
 const took = (r: Run) => (r.ms === undefined ? "" : r.ms < 1000 ? `${r.ms} ms` : `${(r.ms / 1000).toFixed(1)} s`);
-const day = (t?: number | string) =>
-  t === undefined
-    ? ""
-    : new Date(t).toDateString() === new Date().toDateString()
-      ? hhmm(new Date(t).toISOString())
-      : new Date(t).toISOString().slice(0, 16).replace("T", " ");
+const day = (t?: number | string) => (t === undefined ? "" : shortWhen(t, { date: "iso", time: true }));
 
 /** A `.jl` or `.py` file the note embeds: its path (Open), its language, its source folded, Run
  *  (Ctrl Enter, Note › Run all too), and its output below, kept against the file's text: fresh, stale once the
@@ -330,7 +335,7 @@ export function RunCard({
     if (!sealed && !cell.big) acts.run(cell);
   };
   const pill = {
-    fresh: <>cached · {hhmm(run?.ran)}</>,
+    fresh: <>cached · {clockTime(run?.ran)}</>,
     stale: (
       <>
         <Icon name="warning" size={12} />
@@ -341,7 +346,7 @@ export function RunCard({
     error: (
       <>
         <Icon name="error" size={12} />
-        failed · {hhmm(run?.ran)}
+        failed · {clockTime(run?.ran)}
       </>
     ),
     busy: (

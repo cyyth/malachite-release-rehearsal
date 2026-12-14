@@ -10,6 +10,7 @@ import {
   sessionRuntime,
   useRuntimesPeek,
   type Runtime,
+  shortWhen,
 } from "@paperboatlab/ui";
 import { DiffView } from "@paperboatlab/ui/diff";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -397,12 +398,9 @@ export function Ev({ e, path }: { e: LogEvent; path?: boolean }) {
         <span className="bad">damaged line · {e.damaged}</span>
       </>
     );
-  const t = new Date(e.time);
   return (
     <>
-      <time title={e.time}>
-        {t.toDateString() === new Date().toDateString() ? t.toTimeString().slice(0, 5) : t.toISOString().slice(5, 10)}
-      </time>
+      <time title={e.time}>{shortWhen(e.time, { date: "month-day" })}</time>
       <span>
         {e.action}
         {path && e.target ? <> · {e.target}</> : null} <em>{e.actor}</em>

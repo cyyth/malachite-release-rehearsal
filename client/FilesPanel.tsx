@@ -64,6 +64,7 @@ export function FilesPanel(o: FilesPanelProps) {
       {...fit.panel("l")}
       icon="a-notes"
       className="mfiles"
+      fill
       width={FILES_W}
       tools={
         <>
