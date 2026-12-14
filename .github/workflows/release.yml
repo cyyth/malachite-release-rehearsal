@@ -36,12 +36,12 @@ jobs:
 
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
   # pass (paperboat-examples journeys/), so a failure stops the release here
-  # (pinned at the journeys that take Malachite 0.5.1's multi-line diagram textarea, paperboat-examples#96's merge: malachite#395)
+  # (pinned at paperboat-examples dev 942b81e, after #101 and #102: the journeys the 0.5.0 apps take)
   journeys:
     needs: tarball
     permissions: { contents: read }
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@48583589a3503d5cf3d8040eb9556586ea380bc1
-    with: { app: malachite, artifacts: release, ref: 48583589a3503d5cf3d8040eb9556586ea380bc1 }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@942b81eab9ff00a57fb843769d197b5dff02442f
+    with: { app: malachite, artifacts: release, ref: 942b81eab9ff00a57fb843769d197b5dff02442f }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: journeys
