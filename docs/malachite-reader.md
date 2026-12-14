@@ -8,7 +8,7 @@ From 0.4.0, Malachite reader shows a hub as a book: its notes in the order its c
 
 ## Opening it
 
-In a hub, **{menu}`Ctrl K > Open in reader`** opens the reader in a window of its own, at the note shown (or at the start of the contents when the note shown isn't one). It reads the hub live: a note changed in Malachite, or by anyone, shows in the reader as soon as it is saved, and the reader takes your theme from {menu}`Settings > General`.
+In a hub, pressing {kbd}`Ctrl K` and choosing "Open in reader" opens the reader in a window of its own, at the note shown (or at the start of the contents when the note shown isn't one). It reads the hub live: a note changed in Malachite, or by anyone, shows in the reader as soon as it is saved, and the reader takes your theme from {menu}`Settings > General`.
 
 ## The contents
 
@@ -30,7 +30,7 @@ The notes in no `toctree` are the **Other pages**: listed apart at the end of th
 
 ## Exporting the hub as a site
 
-In a hub, {menu}`Ctrl K > Export hub as a site…` writes the hub as a folder of pages that any static server shows, from any path. The first time, it asks for the folder (outside the hub); the next export of this hub on this computer goes to the same folder, replacing the last one. Its toast says how many pages it wrote and where, with **Open in browser** (Malachite shows the last export at `/site/`, read-only, as a static server would) and **Show folder**. In 0.5.0, Open in browser shows the pages as they read without script, with no reader drawn over them ([paperboat-ui#347](https://github.com/paperboatlab/paperboat-ui/issues/347)). `paperboat hub site <hub> <folder>` does the same without a window, for a release build or a docs site. The folder holds:
+In a hub, press {kbd}`Ctrl K`, then choose "Export hub as a site…": it writes the hub as a folder of pages that any static server shows, from any path. The first time, it asks for the folder (outside the hub); the next export of this hub on this computer goes to the same folder, replacing the last one. Its toast says how many pages it wrote and where, with **Open in browser** (Malachite shows the last export at `/site/`, read-only, as a static server would) and **Show folder**. In 0.5.0, Open in browser shows the pages as they read without script, with no reader drawn over them ([paperboat-ui#347](https://github.com/paperboatlab/paperboat-ui/issues/347)). `paperboat hub site <hub> <folder>` does the same without a window, for a release build or a docs site. The folder holds:
 
 ```text
 <folder>/
@@ -190,13 +190,13 @@ The site's list of versions (`malachite-reader-versions/1`) names each guide and
 
 ## Exporting a note as HTML
 
-{menu}`Ctrl K > Export note as HTML…` saves the note shown as one HTML file with everything inside it: a report is a note exported this way. Its pictures, video, sound and quick diagrams are in the file, its plots and flows are drawn as pictures, a cell shows its code and its saved output, and the note reads in Malachite's type, its fonts in the file too. It has no script, and nothing it needs is beside it: it opens in any browser, offline, and a mail or a chat takes it as it is. A link to another note of the hub is its text only (the other note doesn't go with it); a link to the web stays a link. A file over 25 MB (a long video) is left out of the page.
+Press {kbd}`Ctrl K`, then choose "Export note as HTML…": it saves the note shown as one HTML file with everything inside it: a report is a note exported this way. Its pictures, video, sound and quick diagrams are in the file, its plots and flows are drawn as pictures, a cell shows its code and its saved output, and the note reads in Malachite's type, its fonts in the file too. It has no script, and nothing it needs is beside it: it opens in any browser, offline, and a mail or a chat takes it as it is. A link to another note of the hub is its text only (the other note doesn't go with it); a link to the web stays a link. A file over 25 MB (a long video) is left out of the page.
 
 In a Paperboat window it asks where to save the page; in a browser it downloads it.
 
 ## On a website
 
-A hub exported as a site ({menu}`Ctrl K > Export hub as a site`) is a folder of pages that read without script, and its `reader.js` draws the reader over them: the contents, search, the narrow fit, and moving between pages without a reload. The hub's Margin (The window, above) is written into each page, so the exported pages have the same column without script as with it. To show the reader inside a page of your own website, load `reader.js` from the export's folder and put a `<malachite-reader>` element where it goes:
+A hub exported as a site (press {kbd}`Ctrl K`, then choose "Export hub as a site…") is a folder of pages that read without script, and its `reader.js` draws the reader over them: the contents, search, the narrow fit, and moving between pages without a reload. The hub's Margin (The window, above) is written into each page, so the exported pages have the same column without script as with it. To show the reader inside a page of your own website, load `reader.js` from the export's folder and put a `<malachite-reader>` element where it goes:
 
 ```html
 <script type="module" src="/simplicial/guide/reader.js"></script>

@@ -28,7 +28,7 @@ It belongs to the hub: it travels with it, syncs and is versioned. Malachite dra
 
 ## How Malachite reader shows the hub
 
-From 0.4.0, `.malachite/reader.toml` says how Malachite reader shows the hub, as a book: in the reader's window ({menu}`Ctrl K > Open in reader`), in a site exported from it and in an embed of that site ([Malachite reader](malachite-reader.md)). It belongs to the hub as `hub.toml` does: it travels with the hub, is versioned, is kept when you copy an example, and All files shows it. Every key is optional, and a hub without the file reads with the defaults:
+From 0.4.0, `.malachite/reader.toml` says how Malachite reader shows the hub, as a book: in the reader's window (press {kbd}`Ctrl K`, then choose "Open in reader"), in a site exported from it and in an embed of that site ([Malachite reader](malachite-reader.md)). It belongs to the hub as `hub.toml` does: it travels with the hub, is versioned, is kept when you copy an example, and All files shows it. Every key is optional, and a hub without the file reads with the defaults:
 
 | Key | Takes | Default |
 | --- | --- | --- |
