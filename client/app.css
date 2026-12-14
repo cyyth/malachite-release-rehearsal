@@ -259,7 +259,7 @@ a.wl.miss, .wl.miss { color: var(--text-muted); text-decoration-style: dashed; }
 .graphpage .panel-head { height: auto; min-height: var(--panel-head-height); flex-wrap: wrap; row-gap: 4px; padding-block: 3px; }
 .graphpage .panel-head > small { min-width: 0; flex: 0 1 auto; max-width: 100%; }
 .gcount { display: flex; min-width: 0; }
-.gname { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gname { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text); }  /* the kit's head title (b), not the count's muted mono */
 .gnum { flex: none; white-space: pre; }
 .graphpage .panel-head > .tools { margin-left: auto; }
 .vbar { display: flex; align-items: center; gap: var(--space-2); padding: 10px var(--panel-pad); border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }

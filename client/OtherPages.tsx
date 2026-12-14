@@ -108,13 +108,13 @@ export function OtherPages(o: OtherPagesProps) {
   );
 }
 
-/** The Graph's head: the view it follows (long names are cut short, the whole name in the tooltip), then its counts. */
+/** The Graph's head: the view it follows, in the kit's head title (`.panel-head b`, as the Views page's name; long names are cut short, the whole name in the tooltip), then its counts. */
 function GraphCount({ name, notes, links }: { name: string; notes: number; links: number }) {
   return (
     <span className="gcount">
-      <span className="gname" title={name} dir="auto">
+      <b className="gname" title={name} dir="auto">
         {name}
-      </span>
+      </b>
       <span className="gnum">
         {" · "}
         {count(notes, "note")}

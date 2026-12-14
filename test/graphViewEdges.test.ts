@@ -119,6 +119,34 @@ test("at 420 px the Graph's head wraps: a long name is cut short, and the counts
   }
 });
 
+test("the Graph and Views heads draw the view name in the same face, size and weight", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { tmp, hub } = fixture("mlc-gve-font-");
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const page = await graphPage(browser, url, "views/work.toml");
+    const style = (sel: string) =>
+      page
+        .locator(sel, { hasText: /^Work board$/ })
+        .first()
+        .evaluate((n) => {
+          const c = getComputedStyle(n);
+          return { family: c.fontFamily, size: c.fontSize, weight: c.fontWeight, color: c.color };
+        });
+    await page.locator(".graphpage .gname").waitFor();
+    const graph = await style(".graphpage .panel-head .gname");
+    await page.getByRole("button", { name: "Views", exact: true }).first().click();
+    await page.locator(".views .panel-head > b").waitFor();
+    const views = await style(".views .panel-head > b");
+    assert.deepEqual(graph, views);
+    assert.match(graph.family, /^"?Schibsted Grotesk/);
+  } finally {
+    await close();
+  }
+});
+
 test("one note and one link are singular in the head", { skip, timeout: 90_000 }, async () => {
   const { tmp, hub } = fixture("mlc-gve-one-");
   fs.writeFileSync(path.join(hub, "e.md"), note("E", "pair", "open", ["f"]));
