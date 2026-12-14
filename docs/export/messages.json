@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "malachite",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "messages": [
     {
       "id": "malachite.msg.hub-not-opened",

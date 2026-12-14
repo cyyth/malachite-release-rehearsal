@@ -179,9 +179,9 @@ artifact:
      runs-on: ubuntu-24.04
      steps:
        - uses: actions/checkout@v4
-       - uses: paperboatlab/malachite/.github/actions/hub-site@v0.6.2
+       - uses: paperboatlab/malachite/.github/actions/hub-site@v0.7.0
          with:
-           malachite: v0.6.2       # the Malachite release that exports
+           malachite: v0.7.0       # the Malachite release that exports
            hub: docs               # the default
            version: next           # this build's version
            unreleased: true        # main's build
