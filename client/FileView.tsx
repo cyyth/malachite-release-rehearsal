@@ -1,5 +1,5 @@
-// A file that isn't a note, shown in its tab: another app's (open it there or copy it out), a picture, a video or a
-// sound, a CSV's plot, and its text in the kit's editor.
+// A file that isn't a note, shown in its tab: another app's (open it there; in an example, or copy it out), a picture,
+// a video or a sound, a CSV's plot, and its text in the kit's editor.
 import { isWebPage, Key, WebPageBar } from "@paperboatlab/ui";
 import { type DocStates, Editor, languageFor, type Session } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -29,6 +29,7 @@ export function FileView({
   media,
   apps,
   onApp,
+  example = false,
   states,
   onView,
 }: {
@@ -43,6 +44,9 @@ export function FileView({
   media: (p: string, alt: string) => ReactNode;
   apps: { name: string; label: string }[];
   onApp: (app: string, copy: boolean) => void;
+  /** An example: its app's Copy to as well, as an embed's card has (a hub's file only opens there: opening never
+   *  makes a file, and a copy beside Open in took a click meant for it). */
+  example?: boolean;
 }) {
   const t = extOf(path),
     o = ownerOf(path),
@@ -59,7 +63,9 @@ export function FileView({
           <b>{baseName(path)}</b>
           <small>
             {app
-              ? `${owner}'s file: open it there on this hub, or copy it out to work on it alone.`
+              ? example
+                ? `${owner}'s file: open it there as the example, or copy it out to work on it alone.`
+                : `${owner}'s file: open it there on this hub.`
               : owner
                 ? `${owner} draws this once it is installed (paperboat app install ${owner.toLowerCase()}); until then Malachite shows its text.`
                 : mediaOf(path)
@@ -72,18 +78,24 @@ export function FileView({
                 size="sm"
                 icon="link-external"
                 onClick={() => onApp(app.name, false)}
-                title={`${owner} opens this hub and this file; what you change is in the hub`}
+                title={
+                  example
+                    ? `${owner} opens this example and this file`
+                    : `${owner} opens this hub and this file; what you change is in the hub`
+                }
               >
                 Open in {owner}
               </Key>
-              <Key
-                size="sm"
-                icon="copy"
-                onClick={() => onApp(app.name, true)}
-                title={`A copy in ${owner}'s own folder, outside the hub; the hub's file stays as it is`}
-              >
-                Copy to {owner}
-              </Key>
+              {example && (
+                <Key
+                  size="sm"
+                  icon="copy"
+                  onClick={() => onApp(app.name, true)}
+                  title={`A copy in ${owner}'s own folder, outside the example`}
+                >
+                  Copy to {owner}
+                </Key>
+              )}
             </span>
           )}
         </div>

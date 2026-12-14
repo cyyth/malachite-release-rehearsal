@@ -453,6 +453,7 @@ export function NoteBay(o: NoteBayProps) {
               media={mediaFor}
               apps={apps}
               onApp={(app, copy) => openApp(app, current, copy)}
+              example={ro}
             />
           )}
         </div>
