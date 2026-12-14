@@ -1,5 +1,5 @@
-// End to end in a browser: the Files panel's Important / All toggle. Important is the default and
-// leaves the settings and what a build writes out of the tree and Search; All shows them; the choice is kept in
+// End to end in a browser: the Files panel's Important files only filter, in its ⋯ menu. All is the default; Important
+// (a mark on ⋯ and a chip under the head that clears it) leaves the settings and what a build writes out of the tree and Search; All shows them; the choice is kept in
 // malachite.toml, so another window has it; Ctrl K and the View menu switch it too; a minor file open in Important
 // stays in the tree, marked hidden; an example (read-only) does the same. Needs the built page and a Chrome, as
 // keys.test.ts. PB_SHOTS=<dir> keeps a screenshot of each mode, light and dark.
@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { standInCli } from "./standIn.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { filesMore, skip, startApp, tempDir } from "./browser.ts";
 
 const write = (root: string, files: Record<string, string>) => {
   for (const [f, text] of Object.entries(files)) {
@@ -67,7 +67,9 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       (await page.getByRole("tree", { name: "Hub" }).getByRole("treeitem").allInnerTexts()).map((t) =>
         t.split("\n")[0].trim(),
       );
-    const toggle = (page: Page) => page.getByRole("button", { name: /^Important files only/ }); // pressed: Important
+    // Important files only: a check in the head's ⋯, a mark on ⋯ and a chip under the head while it is on (Important)
+    const toggle = (page: Page) => ({ click: () => filesMore(page, "Important files only") });
+    const important = async (page: Page) => (await page.locator(".files-chip").count()) === 1;
     const shoot = async (page: Page, name: string) => {
       if (!shots) return;
       for (const scheme of ["light", "dark"] as const) {
@@ -97,18 +99,10 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       return got.join("\n");
     };
 
-    // Important: the user's own files; not the hub's settings, the Julia environment, the build, the view
+    // All is the default: every file, no chip, ⋯ not marked
     const one = await open();
-    assert.equal(await toggle(one).getAttribute("aria-pressed"), "true");
-    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
-    let shown = await rows(one);
-    for (const r of ["Project.toml", ".malachite", "build", "views"])
-      assert.ok(!shown.includes(r), `${r} hidden in Important: ${shown}`);
-    assert.doesNotMatch(await searched(one, "Project"), /Project\.toml/, "Search follows the mode");
-    await shoot(one, "important");
-
-    // All: every file, kept in settings.json (every Malachite window's)
-    await toggle(one).click();
+    assert.equal(await important(one), false, "All: no chip under the head");
+    assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     // each row waited for (the tree may draw them over more than one paint), not one snapshot
     for (const r of ["Project.toml", ".malachite", "sim", "views"])
       await one
@@ -116,10 +110,31 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
         .first()
         .waitFor();
     assert.match(await searched(one, "Project"), /Project\.toml/);
-    await waitFor(() => shownIn() === "all");
     // sim/, of a build only, shows with it: one row, a folder holding one folder (compact folders)
     await one.getByRole("treeitem", { name: /^sim\/build/ }).waitFor();
     await shoot(one, "all");
+
+    // Important files only, from ⋯: the user's own files; not the hub's settings, the Julia environment, the build, the
+    // view. ⋯ is marked and the chip under the head says so; it is kept in settings.json (every Malachite window's)
+    await toggle(one).click();
+    await waitFor(() => shownIn() === "important");
+    assert.equal(await important(one), true, "Important: the chip is under the head");
+    assert.equal(await one.locator(".files-more-key[data-marked]").count(), 1, "and ⋯ is marked");
+    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
+    let shown = await rows(one);
+    for (const r of ["Project.toml", ".malachite", "build", "views"])
+      assert.ok(!shown.includes(r), `${r} hidden in Important: ${shown}`);
+    assert.doesNotMatch(await searched(one, "Project"), /Project\.toml/, "Search follows the mode");
+    await shoot(one, "important");
+
+    // the chip's key clears the filter: All again
+    await one.locator(".files-chip").getByRole("button").click();
+    await waitFor(() => shownIn() === "all");
+    assert.equal(await important(one), false, "the chip is gone");
+    await one
+      .getByRole("treeitem", { name: /^Project\.toml/ })
+      .first()
+      .waitFor();
 
     // this window's next paint has All: the page reads the settings before it draws
     await one.reload();
@@ -155,7 +170,7 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
     // another window reads it from the file; there Ctrl K › Show important files switches back
     const two = await open();
     await two.getByRole("treeitem", { name: /^Project\.toml/ }).waitFor();
-    assert.equal(await toggle(two).getAttribute("aria-pressed"), "false");
+    assert.equal(await important(two), false, "All: no chip");
     await two.getByRole("treeitem", { name: /^Project\.toml/ }).click(); // open while shown
     await two.keyboard.press("Control+k");
     await two.keyboard.type("Show important files");

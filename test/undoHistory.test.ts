@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { shoot } from "./shots.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { filesMore, skip, startApp, tempDir } from "./browser.ts";
 
 const write = (root: string, files: Record<string, string>) => {
   for (const [f, text] of Object.entries(files)) {
@@ -113,14 +113,14 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     if (await page.getByRole("dialog").count())
       await page.getByRole("dialog").getByRole("button", { name: "Move to trash" }).click();
     await waitFor(() => !fs.existsSync(path.join(hub, "c.md")));
-    await page.getByRole("button", { name: "Trash", exact: true }).click();
+    await filesMore(page, "Trash");
     const trashed = page.locator(".trow, .trash-row", { hasText: "c.md" });
     await trashed.waitFor();
     await shoot(page, "trash");
     await trashed.hover(); // its keys show on hover
     await trashed.getByRole("button", { name: "Restore" }).click();
     await waitFor(() => fs.existsSync(path.join(hub, "c.md")));
-    await page.getByRole("button", { name: "Back to the hub" }).click();
+    await filesMore(page, "Back to the hub");
     await show("c.md", ".pm-doc h1:text('Beta')");
     await doc.getByText("other again").click();
     await page.keyboard.press("Control+z");

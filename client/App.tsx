@@ -119,8 +119,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   );
   const look: CodeLook = useMemo(() => ({ settings: editor, appTheme: shown }), [editor, shown]);
   const shownFiles = shared["malachite.files"],
-    setShownFiles = (v: "important" | "all") => set("malachite.files", v); // Important files (the default) or All files
-  const allFiles = shownFiles === "all";
+    setShownFiles = (v: "important" | "all") => set("malachite.files", v); // All files (the default) or Important files only
+  const allFiles = shownFiles !== "important";
   // Files' order (malachite#378): the hub's contents (index.md's toctree), or by name
   const filesOrder: FilesOrder = shared["malachite.files.order"] === "name" ? "name" : "contents",
     setFilesOrder = (v: FilesOrder) => set("malachite.files.order", v);

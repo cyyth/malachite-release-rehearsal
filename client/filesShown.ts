@@ -2,11 +2,11 @@
 // it, `[files] show` in malachite.toml, read here once to move it.
 import { parseToml, type TomlTable } from "@paperboatlab/ui";
 
-/** What `[files] show` said: "all", else Important files (no file, no key, an unreadable file). */
+/** What `[files] show` said: "important", else All files (no file, no key, an unreadable file). */
 export function shownIn(text: string | null): "important" | "all" {
   try {
-    return (parseToml(text ?? "").files as TomlTable | undefined)?.show === "all" ? "all" : "important";
+    return (parseToml(text ?? "").files as TomlTable | undefined)?.show === "important" ? "important" : "all";
   } catch {
-    return "important";
+    return "all";
   }
 }

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+import { filesMore, makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
 import { standInCli } from "./standIn.ts";
 
 const toc = (title: string, lines: string[]) =>
@@ -54,6 +54,9 @@ test("Files in contents order: the order, a dashed row's fixes with Undo, the ca
         .locator(".file-row .nm")
         .evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label") ?? (n as HTMLElement).innerText));
     await tree.locator(".file-row.ghost").first().waitFor({ timeout: 8000 });
+    // Important files only: the hub's own files (.malachite) stay out of the walk
+    await filesMore(page, "Important files only");
+    await page.locator(".files-chip").waitFor();
     // folders start closed but the open note's: open the others
     for (let shut = tree.locator('.file-row[aria-expanded="false"]'); await shut.count(); ) {
       await shut.first().click();
@@ -143,7 +146,7 @@ test("Files in contents order: the order, a dashed row's fixes with Undo, the ca
     );
 
     // By name: no dashed rows, folders then files
-    await page.getByRole("button", { name: /^Order/ }).click();
+    await filesMore(page, /^Order/); // Files' ⋯ › Order ›
     await page.getByRole("menuitemcheckbox", { name: "By name" }).click();
     // the pick written (the stand-in's settings.json), so it stays: a write that failed would put contents order back
     await waitForFile(path.join(tmp, "home", "settings.json"), (t) => t.includes('"malachite.files.order":"name"'));

@@ -149,7 +149,7 @@ The Files tree follows the hub's contents, the same walk the reader makes: the s
 
 **Dragging in contents order.** A drop between two rows (a line shows where) moves the note's toctree line there: the contents read in the new order, and the toast's **Undo** puts it back. A note in no toctree dropped between rows gets a line there, as Add here does; one from another folder moves into that folder first. Dropped **onto** a folder (the middle of its row), the file moves as before and its line follows: to the end of that folder's index note's toctree, or, when the folder has none in the contents, the line names the note where it is now. By name, a drag only moves files.
 
-The sort key at the head of Files, beside the filter key, switches the order: **Contents order** or **By name** (folders, then files). It is pressed while the tree follows the contents. A hub whose start note has no toctree is drawn by name, and Contents order is greyed there, with why. By name has no dashed rows. The choice is kept in `settings.json` (`"malachite.files.order": "contents"` or `"name"`), also in {menu}`Settings > Malachite > Files`.
+The Order item in the ⋯ menu at the head of Files switches the order: **Contents order** or **By name** (folders, then files); the current one is checked. A hub whose start note has no toctree is drawn by name, and Contents order is greyed there, with why. By name has no dashed rows. The choice is kept in `settings.json` (`"malachite.files.order": "contents"` or `"name"`), also in {menu}`Settings > Malachite > Files`.
 
 ## An app's reference: the reference block
 

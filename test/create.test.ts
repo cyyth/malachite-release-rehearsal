@@ -346,7 +346,7 @@ test("in the page: New file lets you pick a type, Malachite's or an installed ap
     await apps;
     await page.getByRole("treeitem", { name: /^a\.md/ }).waitFor();
     const make = async (name: string, type: string) => {
-      await page.getByRole("button", { name: "New file (Ctrl N)" }).click();
+      await page.getByRole("button", { name: "New note (Ctrl N)" }).click();
       await page.getByRole("dialog", { name: "New file" }).waitFor();
       await page.getByRole("textbox", { name: "Name" }).fill(name);
       await page.locator('button.select[aria-label="Type"]').click();

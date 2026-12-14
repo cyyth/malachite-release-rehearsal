@@ -1,7 +1,8 @@
-// The notes page's left panel: the hub's files as a tree, or the trash. Its head: the order (contents or by name,
-// malachite#378), Important files, New file and New folder, and the trash.
-import { Key, MenuKey, Panel, type usePanelFit, type useToasts } from "@paperboatlab/ui";
-import { CollapseAllKey } from "@paperboatlab/ui/files";
+// The notes page's left panel: the hub's files as a tree, or the trash. Its head is the kit's Files head (paperboat-ui#381):
+// New note and New folder, and ⋯ with Important files only, Collapse all, the order (contents or by name, malachite#378)
+// and the trash. Important files only, while it is on, marks ⋯ and shows a chip under the head.
+import type { usePanelFit, useToasts } from "@paperboatlab/ui";
+import { FilesPanel as Files } from "@paperboatlab/ui/files";
 import type { JSX } from "react";
 import type { HubConf, Item } from "./api.ts";
 import type { FileActions } from "./fileMenu.ts";
@@ -56,7 +57,7 @@ export function FilesPanel(o: FilesPanelProps) {
   const { trashOpen, setTrashOpen } = useDialogs();
   const contents = filesOrder === "contents" && !!contentsStart;
   return (
-    <Panel
+    <Files
       help={trashOpen ? HELP.trash : HELP.files}
       name={trashOpen ? "Trash" : "Files"}
       count={trashOpen ? (hub ? kept(hub.keep) : undefined) : `${shownItems.length}`}
@@ -66,72 +67,53 @@ export function FilesPanel(o: FilesPanelProps) {
       className="mfiles"
       fill
       width={FILES_W}
-      tools={
-        <>
-          {!trashOpen && (
-            // the order: pressed while the tree follows the contents; Contents order is greyed, with why, in a hub
-            // whose start note has no toctree (the tree is then by name)
-            <MenuKey
-              menu="Order"
-              size="sm"
-              kind="quiet"
-              round
-              icon="sort-precedence"
-              label={`Order: ${contents ? `contents (${contentsStart})` : "by name"}`}
-              aria-pressed={contents}
-              items={[
-                { group: "Order" },
-                {
-                  id: "contents",
-                  label: "Contents order",
-                  checked: filesOrder === "contents",
-                  ...(contentsStart
-                    ? { meta: `from ${contentsStart}` }
-                    : { disabled: true, why: "The hub's start note has no toctree" }),
-                  run: () => setFilesOrder("contents"),
-                },
-                { id: "name", label: "By name", checked: filesOrder === "name", run: () => setFilesOrder("name") },
-              ]}
-            />
-          )}
-          {!trashOpen && (
-            <Key
-              size="sm"
-              kind="quiet"
-              round
-              icon="filter"
-              label="Important files only"
-              aria-pressed={!allFiles}
-              onClick={() => setShownFiles(allFiles ? "important" : "all")}
-            />
-          )}
-          {!trashOpen && !ro && (
-            <>
-              <Key size="sm" kind="quiet" round icon="new-file" label="New file (Ctrl N)" onClick={() => newNote("")} />
-              <Key
-                size="sm"
-                kind="quiet"
-                round
-                icon="new-folder"
-                label="New folder"
-                onClick={() => actions.newFolder("")}
-              />
-            </>
-          )}
-          {!trashOpen && <CollapseAllKey onClick={collapseAll} />}
-          {!ro && (
-            <Key
-              size="sm"
-              kind="quiet"
-              round
-              icon="trash"
-              label={trashOpen ? "Back to the hub" : "Trash"}
-              aria-pressed={trashOpen}
-              onClick={() => setTrashOpen((o) => !o)}
-            />
-          )}
-        </>
+      actions={
+        trashOpen
+          ? ro
+            ? []
+            : [{ id: "trash", label: "Back to the hub", icon: "trash", run: () => setTrashOpen(false) }]
+          : [
+              ...(ro
+                ? []
+                : [
+                    { id: "new-file", label: "New note", shortcut: "Ctrl N", run: () => newNote("") },
+                    { id: "new-folder", label: "New folder", run: () => actions.newFolder("") },
+                  ]),
+              // the order: Contents order is greyed, with why, in a hub whose start note has no toctree (the tree is
+              // then by name)
+              {
+                id: "order",
+                label: "Order",
+                icon: "sort-precedence",
+                meta: contents ? `contents (${contentsStart})` : "by name",
+                run: () => {},
+                sub: [
+                  { group: "Order" },
+                  {
+                    id: "contents",
+                    label: "Contents order",
+                    checked: filesOrder === "contents",
+                    ...(contentsStart
+                      ? { meta: `from ${contentsStart}` }
+                      : { disabled: true, why: "The hub's start note has no toctree" }),
+                    run: () => setFilesOrder("contents"),
+                  },
+                  { id: "name", label: "By name", checked: filesOrder === "name", run: () => setFilesOrder("name") },
+                ],
+              },
+              ...(ro ? [] : [{ id: "trash", label: "Trash", icon: "trash" as const, run: () => setTrashOpen(true) }]),
+            ]
       }
+      filter={
+        trashOpen
+          ? undefined
+          : {
+              label: "Important files only",
+              on: !allFiles,
+              toggle: () => setShownFiles(allFiles ? "important" : "all"),
+            }
+      }
+      collapseAll={trashOpen ? undefined : collapseAll}
     >
       {trashOpen && !ro ? (
         <HubTrash
@@ -145,6 +127,6 @@ export function FilesPanel(o: FilesPanelProps) {
       ) : (
         fileTree
       )}
-    </Panel>
+    </Files>
   );
 }

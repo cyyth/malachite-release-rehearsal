@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { filesMore, skip, startApp, tempDir } from "./browser.ts";
 import { standInCli } from "./standIn.ts";
 
 const DEEP = "Research/Projects/2026/calibration-north/data/raw/sensors/batch-07";
@@ -63,7 +63,7 @@ test("a deep hub's Files: the band, a note opened from search revealed, a rename
     await band.waitFor({ state: "detached", timeout: 5000 });
 
     // Collapse all, then the note opened from search: its folders open and its row is in view
-    await page.getByRole("button", { name: "Collapse all" }).click();
+    await filesMore(page, "Collapse all");
     await row(`${DEEP}/thermocouple-readings-south.md`).waitFor({ state: "detached" });
     await row("top.md").click();
     await page.locator(".pm-doc", { hasText: "Top" }).first().waitFor();

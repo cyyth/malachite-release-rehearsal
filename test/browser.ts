@@ -7,7 +7,7 @@ import fs from "node:fs";
 import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { type Browser, chromium } from "playwright-core";
+import { type Browser, chromium, type Page } from "playwright-core";
 import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
@@ -100,4 +100,14 @@ export async function waitForFile(file: string, want: string | ((text: string) =
   while (!ok(read()) && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
   if (typeof want === "string") assert.equal(read(), want);
   else assert.ok(ok(read()), read());
+}
+
+/** An item of the Files head's ⋯ menu (paperboat-ui#381): opens it, clicks the item named `name` (Trash, Collapse all, Important files only…). */
+export async function filesMore(page: Page, name: string | RegExp) {
+  await page.getByRole("button", { name: /^More in Files/ }).click();
+  await page
+    .getByRole("menu", { name: "Files" })
+    .getByRole("menuitem", { name })
+    .or(page.getByRole("menu", { name: "Files" }).getByRole("menuitemcheckbox", { name }))
+    .click();
 }

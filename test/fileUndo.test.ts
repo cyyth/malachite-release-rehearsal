@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { filesMore, skip, startApp, tempDir } from "./browser.ts";
 
 const write = (root: string, files: Record<string, string>) => {
   for (const [f, text] of Object.entries(files)) {
@@ -104,7 +104,7 @@ test("undo in Files: rename and move, Move to trash with no question, Ctrl Z and
     assert.ok(there("c.md") && fs.readFileSync(path.join(hub, "a.md"), "utf8") === "# Another\n", "nothing changed");
 
     // the trash is the kit's list: b.md is in it, with where it was
-    await page.getByRole("button", { name: "Trash", exact: true }).click();
+    await filesMore(page, "Trash");
     await page.locator(".trash-row", { hasText: "b.md" }).waitFor({ timeout: 4000 });
     await page.locator(":text('kept until emptied'):visible").waitFor({ timeout: 4000 }); // the hub's keep, beside the panel's name
     if (shots) await page.screenshot({ path: path.join(shots, "file-undo.png") });

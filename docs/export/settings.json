@@ -285,7 +285,7 @@
     {
       "key": "malachite.files",
       "type": "string",
-      "default": "important",
+      "default": "all",
       "values": [
         "important",
         "all"
@@ -298,7 +298,7 @@
       "page": "Malachite",
       "section": "Files",
       "label": "Files shows",
-      "hint": "Important: the hub's notes and what they use; All: every file in the hub",
+      "hint": "All: every file in the hub; Important: the hub's notes and what they use (the Files head's filter)",
       "applies": "now"
     },
     {
