@@ -11,10 +11,6 @@ import { CsvPlot } from "./EmbedCards.tsx";
 import { FileGlyph, extOf, mediaOf, ownerOf } from "./files.tsx";
 import type { CodeLook } from "./Note.tsx";
 
-// a read-only editor (an example, a sealed note) the kit leaves unfocusable; this one takes the focus and its
-// state stays read-only, so Vim's and Helix's keys move about it and `:w` reaches Malachite's Save, which says why
-// not (the kit's Editor puts `extra` ahead of its read-only: the first editable value wins)
-export const FOCUSABLE = EditorView.editable.of(true);
 // the editor asks the hub's running session (lint, complete): /api/ask answers only while one runs
 const SESSIONS: Record<Lang, Session> = {
   julia: { request: (op, args) => api.ask("julia", op, args) },
@@ -110,7 +106,6 @@ export function FileView({
             ariaLabel={`${baseName(path)}, ${language.label}`}
             readOnly={readOnly}
             keys={keys}
-            extra={readOnly ? FOCUSABLE : undefined}
             onChange={onChange}
           />
         </div>

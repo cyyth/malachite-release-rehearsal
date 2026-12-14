@@ -15,7 +15,6 @@ import type { Mode } from "./commands.ts";
 import type { BlockApi } from "./editor/BlockEditor.tsx";
 import { embedViews } from "./embedViews.tsx";
 import { mediaOf, type RegistryApp } from "./files.tsx";
-import { FOCUSABLE } from "./FileView.tsx";
 import { toast } from "./help.ts";
 import { renderer } from "../shared/reader/render.ts";
 import type { CardActs, CodeLook } from "./Note.tsx";
@@ -317,7 +316,7 @@ export function useNoteEditing(o: NoteEditingOf) {
     fail,
   });
   const editExt = useMemo(() => [editTables, dropExt], [editTables, dropExt]);
-  const noteExt = useMemo(() => [editExt, fixed ? FOCUSABLE : []], [editExt, fixed]);
+  const noteExt = editExt;
   /** The properties table's change, made in the editor (so it undoes, and saves like typing). */
   const blocksApi = useRef<BlockApi | null>(null);
   // a toctree block's Contents card: its notes, titles and checks (tocLook.ts)
