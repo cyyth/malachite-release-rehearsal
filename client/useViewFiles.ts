@@ -26,7 +26,15 @@ export function useViewFiles(items: Item[], show: (t: ToastNews) => void, fail: 
           }
         }),
       ),
-    ).then((vs) => !gone && loaded(vs.filter((v): v is View => !!v)), fail);
+    ).then(
+      (vs) =>
+        !gone &&
+        loaded(
+          vs.filter((v): v is View => !!v),
+          files.map((f) => f.path),
+        ),
+      fail,
+    );
     return () => {
       gone = true;
     };

@@ -44,14 +44,14 @@ test("the Graph draws the current view's notes and their links; Whole hub and a 
     // the view's filter: three tasks (A, B, D) and the one link between A and B each way
     await rail("Graph");
     await drawn("3 notes, 2 links");
-    assert.match(await head().innerText(), /Work board · 3 notes · 2 links/);
+    assert.match((await head().textContent())!, /Work board · 3 notes · 2 links/);
 
     // Whole hub: every note again; pressed while it is whole, and pressing it again goes back to the view
     const whole = page.getByRole("button", { name: "Whole hub" });
     assert.equal(await whole.getAttribute("aria-pressed"), "false");
     await whole.click();
     await drawn("4 notes, 5 links");
-    assert.match(await head().innerText(), /All notes · 4 notes · 5 links/);
+    assert.match((await head().textContent())!, /All notes · 4 notes · 5 links/);
     assert.equal(await whole.getAttribute("aria-pressed"), "true");
     await whole.click();
     await drawn("3 notes, 2 links");

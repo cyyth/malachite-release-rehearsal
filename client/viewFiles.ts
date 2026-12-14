@@ -95,6 +95,9 @@ export const matches = (it: Item, filter: Record<string, string>) =>
     ([k, want]) => !want || valuesOf(it, k).some((x) => x.toLowerCase() === want.toLowerCase()),
   );
 
+/** A count and its noun: "1 note", "2 notes". */
+export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
 /** Whether a view's filter has anything set: an empty one shows every note. */
 export const isFiltered = (v: View) => Object.values(v.filter).some(Boolean);
 

@@ -5,8 +5,8 @@ import { test } from "node:test";
 import type { Item } from "../client/api.ts";
 import { hubLinks, viewGraph } from "../client/graphLinks.ts";
 import { firstPage, pageReducer } from "../client/state/page.ts";
-import { currentView, firstViews, isAllNotes, viewsReducer } from "../client/state/views.ts";
-import { DEFAULT, itemsOf, readView } from "../client/viewFiles.ts";
+import { currentView, firstViews, isAllNotes, lostView, viewParam, viewsReducer } from "../client/state/views.ts";
+import { DEFAULT, count, itemsOf, readView, type View } from "../client/viewFiles.ts";
 
 const item = (path: string, props: Record<string, string>, links: string[] = [], type = "md"): Item => ({
   path,
@@ -67,19 +67,27 @@ test("All notes (or a view with an empty filter) draws the whole hub: every note
 
 test("the current view is the one picked, else the first saved one, else All notes", () => {
   const other = readView("views/other.toml", { name: "Other", filter: { kind: "note" } });
-  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board, other] });
+  let s = viewsReducer(firstViews(), {
+    type: "views/loaded",
+    views: [board, other],
+    files: [board, other].map((v) => v.path!),
+  });
   assert.equal(currentView(s), board);
   s = viewsReducer(s, { type: "views/pick", at: "views/other.toml" });
   assert.equal(currentView(s), other);
   s = viewsReducer(s, { type: "views/pick", at: "views/gone.toml" });
-  assert.equal(currentView(s), board, "a view that is not there falls back to the first");
-  assert.equal(currentView(firstViews("views/other.toml")).name, "All notes");
+  assert.ok(isAllNotes(currentView(s)), "a view that is not there is All notes (and says so), not another view");
+  assert.equal(currentView(firstViews("views/other.toml")).name, "All notes", "before the files are read");
   assert.equal(currentView(viewsReducer(firstViews(), { type: "views/pick", at: null })).name, "All notes");
 });
 
 test("Whole hub: All notes from any view, and back to the view it came from", () => {
   const other = readView("views/other.toml", { name: "Other", filter: { kind: "note" } });
-  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board, other] });
+  let s = viewsReducer(firstViews(), {
+    type: "views/loaded",
+    views: [board, other],
+    files: [board, other].map((v) => v.path!),
+  });
   s = viewsReducer(s, { type: "views/pick", at: "views/other.toml" });
   s = viewsReducer(s, { type: "views/whole" });
   assert.ok(isAllNotes(currentView(s)));
@@ -95,7 +103,7 @@ test("Whole hub: All notes from any view, and back to the view it came from", ()
 });
 
 test("a change to the current view is the same on both pages: a saved view in its place, an unsaved one in the draft", () => {
-  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board] });
+  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board], files: [board].map((v) => v.path!) });
   s = viewsReducer(s, { type: "views/patch", patch: { filter: { kind: "task", status: "open" } } });
   assert.deepEqual(currentView(s).filter, { kind: "task", status: "open" });
   assert.deepEqual(s.views[0]!.filter, { kind: "task", status: "open" });
@@ -111,8 +119,72 @@ test("a change to the current view is the same on both pages: a saved view in it
 test("the page's reducer routes the views' actions to them and leaves the layout be", () => {
   const first = firstPage({ view: "views/work.toml" });
   assert.equal(first.views.at, "views/work.toml");
-  const s = pageReducer(first, { type: "views/loaded", views: [board] });
+  const s = pageReducer(first, { type: "views/loaded", views: [board], files: [board].map((v) => v.path!) });
   assert.equal(currentView(s.views), board);
   assert.equal(s.layout, first.layout);
   assert.equal(pageReducer(s, { type: "views/back" }), s);
+});
+
+const loaded = (views: View[], files = views.map((v) => v.path!)) =>
+  viewsReducer(firstViews(), { type: "views/loaded", views, files });
+
+test("Whole hub off returns to the unsaved filtered draft it left", () => {
+  let s = loaded([board]);
+  s = viewsReducer(s, { type: "views/pick", at: null });
+  s = viewsReducer(s, { type: "views/patch", patch: { filter: { kind: "idea" } } });
+  const draft = currentView(s);
+  assert.equal(draft.name, "All notes");
+  assert.deepEqual(draft.filter, { kind: "idea" });
+  s = viewsReducer(s, { type: "views/whole" });
+  assert.ok(isAllNotes(currentView(s)));
+  s = viewsReducer(s, { type: "views/back" });
+  assert.equal(currentView(s), draft);
+  assert.equal(s.back, undefined);
+});
+
+test("a current view that is missing or broken is said so, and shows All notes, not another view", () => {
+  const s = loaded([board], ["views/work.toml", "views/bad.toml"]);
+  assert.equal(lostView(s), null);
+  assert.equal(lostView(firstViews("views/work.toml")), null, "nothing is lost before the files are read");
+  const gone = viewsReducer(s, { type: "views/pick", at: "views/gone.toml" });
+  assert.deepEqual(lostView(gone), { path: "views/gone.toml", why: "missing" });
+  assert.ok(isAllNotes(currentView(gone)));
+  const bad = viewsReducer(s, { type: "views/pick", at: "views/bad.toml" });
+  assert.deepEqual(lostView(bad), { path: "views/bad.toml", why: "broken" });
+  assert.ok(isAllNotes(currentView(bad)));
+  // the first saved view, when none is asked for, is not a loss
+  assert.equal(lostView(viewsReducer(s, { type: "views/pick", at: "" })), null);
+  // the file comes back (an edit, an undo): the view with it
+  assert.equal(
+    currentView(
+      viewsReducer(bad, {
+        type: "views/loaded",
+        views: [board, { ...board, path: "views/bad.toml" }],
+        files: ["views/bad.toml"],
+      }),
+    ).path,
+    "views/bad.toml",
+  );
+});
+
+test("the current view is kept in the address: a saved view's path, All notes, or nothing for the first", () => {
+  const s = loaded([board]);
+  assert.equal(viewParam(s), null);
+  assert.equal(viewParam(viewsReducer(s, { type: "views/pick", at: "views/work.toml" })), "views/work.toml");
+  assert.equal(viewParam(viewsReducer(s, { type: "views/whole" })), "all");
+  assert.equal(firstViews("all").at, null, "a reload on All notes opens All notes");
+  assert.equal(firstViews("views/work.toml").at, "views/work.toml");
+});
+
+test("a saved view's file joins the files, so the next new view does not take its name", () => {
+  const s = viewsReducer(loaded([board]), { type: "views/saved", view: { ...board, path: "views/new.toml" } });
+  assert.deepEqual(s.files, ["views/work.toml", "views/new.toml"]);
+});
+
+test("counts are singular for one", () => {
+  assert.deepEqual(
+    [0, 1, 2].map((n) => count(n, "note")),
+    ["0 notes", "1 note", "2 notes"],
+  );
+  assert.equal(count(1, "link"), "1 link");
 });

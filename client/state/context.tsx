@@ -1,11 +1,11 @@
 // The page's state given to the window's pieces: `PageProvider` around the window, `usePage()` and the parts' hooks
 // inside (client/state/page.ts has the reducer).
-import { createContext, type Dispatch, type ReactNode, useContext, useMemo, useReducer } from "react";
+import { createContext, type Dispatch, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
 import { dialogSetters } from "./dialogs.ts";
 import { layoutSetters } from "./layout.ts";
 import { tabsSetters } from "./tabs.ts";
 import { isFiltered, type View } from "../viewFiles.ts";
-import { currentView, isAllNotes } from "./views.ts";
+import { currentView, isAllNotes, lostView, viewParam } from "./views.ts";
 import { firstPage, type PageAction, type PageState, pageReducer } from "./page.ts";
 
 const Page = createContext<{ state: PageState; dispatch: Dispatch<PageAction> } | null>(null);
@@ -26,6 +26,19 @@ export function PageProvider({
     }),
   );
   const value = useMemo(() => ({ state, dispatch }), [state]);
+  // the current view kept in the address (?view=), so a reload opens on it; the Views page and the Graph both read it
+  const param = viewParam(state.views);
+  useEffect(() => {
+    try {
+      const u = new URL(location.href);
+      if ((u.searchParams.get("view") ?? null) === param) return;
+      if (param === null) u.searchParams.delete("view");
+      else u.searchParams.set("view", param);
+      history.replaceState(history.state, "", u);
+    } catch {
+      // no address to keep it in (a test, a sandboxed frame)
+    }
+  }, [param]);
   return <Page value={value}>{children}</Page>;
 }
 
@@ -66,7 +79,7 @@ export function useViews() {
   const view = useMemo(() => currentView(v), [v]);
   const set = useMemo(
     () => ({
-      loaded: (views: View[]) => dispatch({ type: "views/loaded", views }),
+      loaded: (views: View[], files: string[]) => dispatch({ type: "views/loaded", views, files }),
       pick: (at: string | null, draft?: View) => dispatch({ type: "views/pick", at, draft }),
       showWhole: () => dispatch({ type: "views/whole" }),
       goBack: () => dispatch({ type: "views/back" }),
@@ -75,5 +88,6 @@ export function useViews() {
     }),
     [dispatch],
   );
-  return { ...v, view, isWhole: isAllNotes(view), isFiltered: isFiltered(view), ...set };
+  const lost = lostView(v);
+  return { ...v, view, lost, isWhole: isAllNotes(view), isFiltered: isFiltered(view), ...set };
 }

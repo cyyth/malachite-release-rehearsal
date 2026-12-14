@@ -251,7 +251,17 @@ a.wl.miss, .wl.miss { color: var(--text-muted); text-decoration-style: dashed; }
 
 /* Views: the bar of chips, the board's columns and cards, the list, the timeline */
 .views > :last-child, .graphpage > :last-child { display: flex; flex-direction: column; min-height: 0; }
-.gbody { flex: 1; min-height: 0; }
+.gbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.gbody > .note-graph { flex: 1; }
+.vnote { margin: 0; padding: 8px var(--panel-pad); border-bottom: 1px solid var(--line); flex: none; font-size: var(--size-2xs); color: var(--danger-text); overflow-wrap: anywhere; }
+/* the Graph's head: the view's name is cut short (the whole of it in the tooltip) before the counts, and when the tools
+   don't fit beside them they go to a line of their own, so the counts, Whole hub and Views stay reachable when narrow */
+.graphpage .panel-head { height: auto; min-height: var(--panel-head-height); flex-wrap: wrap; row-gap: 4px; padding-block: 3px; }
+.graphpage .panel-head > small { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+.gcount { display: flex; min-width: 0; }
+.gname { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gnum { flex: none; white-space: pre; }
+.graphpage .panel-head > .tools { margin-left: auto; }
 .vbar { display: flex; align-items: center; gap: var(--space-2); padding: 10px var(--panel-pad); border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
 .chip { all: unset; box-sizing: border-box; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--surface-raised); font: var(--size-2xs) var(--font-sans); color: var(--text); cursor: pointer; white-space: nowrap; }
 .chip:hover { border-color: var(--line-ink); }

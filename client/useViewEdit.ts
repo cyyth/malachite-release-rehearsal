@@ -1,12 +1,12 @@
 // Changing the current view, from either page: a saved view is rewritten in its file, an unsaved one only changes in
-// the page; a filter set or removed shows on the Views page and the Graph alike. `readOnly` (an example): never saved.
+// the page (a new view never takes the name of a view file there is, a broken one too); a filter set or removed shows on the Views page and the Graph alike. `readOnly` (an example): never saved.
 import { api } from "./api.ts";
 import { useViews } from "./state/context.tsx";
 import { DEFAULT, type View, viewPath, viewToml } from "./viewFiles.ts";
 
 export function useViewEdit(o: { readOnly?: boolean; fail: (e: Error) => void }) {
   const v = useViews();
-  const { view, views, patch } = v;
+  const { view, files, patch } = v;
   const update = (change: Partial<View>) => {
     patch(change);
     if (view.path && !o.readOnly) api.save(view.path, viewToml({ ...view, ...change })).catch(o.fail);
@@ -18,7 +18,7 @@ export function useViewEdit(o: { readOnly?: boolean; fail: (e: Error) => void })
     update({ filter: f });
   };
   const save = (name: string) => {
-    const path = viewPath(name, (p) => views.some((x) => x.path === p)),
+    const path = viewPath(name, (p) => files.includes(p)),
       next = { ...view, name, path };
     api.save(path, viewToml(next)).then(() => v.saved(next), o.fail);
   };

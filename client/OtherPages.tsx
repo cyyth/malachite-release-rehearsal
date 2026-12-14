@@ -8,7 +8,8 @@ import { HELP } from "./help.ts";
 import { Ev } from "./Side.tsx";
 import { useDialogs, useLayout, useViews } from "./state/context.tsx";
 import { useViewEdit } from "./useViewEdit.ts";
-import { ViewFilters, ViewMenu } from "./ViewFilters.tsx";
+import { count } from "./viewFiles.ts";
+import { LostView, ViewFilters, ViewMenu } from "./ViewFilters.tsx";
 import { ViewsPage } from "./ViewsPage.tsx";
 
 export type OtherPagesProps = {
@@ -27,7 +28,7 @@ export function OtherPages(o: OtherPagesProps) {
   const { allLinks, current, fail, glance, items, log, mdCount, ro, wsId } = o;
   const { page, setPage } = useLayout();
   const { setAsk } = useDialogs();
-  const { view, isFiltered, isWhole, back, showWhole, goBack } = useViews();
+  const { view, lost, isFiltered, isWhole, back, showWhole, goBack } = useViews();
   const { setFilter } = useViewEdit({ readOnly: ro, fail: (e) => fail(e) });
   // the Graph follows the current view: the notes its filter matches and the links among them
   const drawn = useMemo(() => viewGraph(items, allLinks, view), [items, allLinks, view]);
@@ -40,7 +41,7 @@ export function OtherPages(o: OtherPagesProps) {
           name="Graph"
           showName={false}
           className="graphpage"
-          count={`${view.name} · ${notes} notes · ${drawn.links.length} links`}
+          count={<GraphCount name={view.name} notes={notes} links={drawn.links.length} />}
           tools={
             <>
               {(isFiltered || (isWhole && back !== undefined)) && (
@@ -52,21 +53,26 @@ export function OtherPages(o: OtherPagesProps) {
             </>
           }
         >
+          <LostView lost={lost} />
           <div className="vbar">
             <ViewFilters items={items} view={view} setFilter={setFilter} />
           </div>
           <div className="gbody">
-            <HubGraph
-              focus={current}
-              links={allLinks}
-              items={items}
-              view={view}
-              hub={wsId ?? undefined}
-              onOpen={(p) => {
-                glance(p);
-                setPage("notes");
-              }}
-            />
+            {isFiltered && drawn.nodes.length === 0 ? (
+              <p className="empty-state">No note matches this view.</p>
+            ) : (
+              <HubGraph
+                focus={current}
+                links={allLinks}
+                items={items}
+                view={view}
+                hub={wsId ?? undefined}
+                onOpen={(p) => {
+                  glance(p);
+                  setPage("notes");
+                }}
+              />
+            )}
           </div>
         </Panel>
       )}
@@ -99,5 +105,22 @@ export function OtherPages(o: OtherPagesProps) {
         />
       )}
     </div>
+  );
+}
+
+/** The Graph's head: the view it follows (long names are cut short, the whole name in the tooltip), then its counts. */
+function GraphCount({ name, notes, links }: { name: string; notes: number; links: number }) {
+  return (
+    <span className="gcount">
+      <span className="gname" title={name}>
+        {name}
+      </span>
+      <span className="gnum">
+        {" · "}
+        {count(notes, "note")}
+        {" · "}
+        {count(links, "link")}
+      </span>
+    </span>
   );
 }

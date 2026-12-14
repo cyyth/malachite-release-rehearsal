@@ -87,3 +87,15 @@ export function ViewFilters({
     </>
   );
 }
+
+/** Said when the view that was current is gone or can't be read: the page shows All notes meanwhile, never another view. */
+export function LostView({ lost }: { lost: { path: string; why: "missing" | "broken" } | null }) {
+  if (!lost) return null;
+  return (
+    <p className="vnote" role="status">
+      {lost.why === "broken"
+        ? `${lost.path} can't be read, so All notes is shown. Pick a view from Views.`
+        : `${lost.path} isn't there, so All notes is shown. Pick a view from Views.`}
+    </p>
+  );
+}

@@ -7,8 +7,20 @@ import { api, type Item } from "./api.ts";
 import { FileGlyph } from "./files.tsx";
 import { useViews } from "./state/context.tsx";
 import { useViewEdit } from "./useViewEdit.ts";
-import { ViewFilters, ViewMenu } from "./ViewFilters.tsx";
-import { DAY, DEFAULT, NONE, columnsOf, dayOf, first, itemsOf, keysIn, type Show, type View } from "./viewFiles.ts";
+import { LostView, ViewFilters, ViewMenu } from "./ViewFilters.tsx";
+import {
+  DAY,
+  DEFAULT,
+  NONE,
+  count,
+  columnsOf,
+  dayOf,
+  first,
+  itemsOf,
+  keysIn,
+  type Show,
+  type View,
+} from "./viewFiles.ts";
 
 type Ask = (title: string, value: string, ok: string, run: (v: string) => void) => void;
 
@@ -42,7 +54,7 @@ export function ViewsPage({
   readOnly?: boolean;
   help?: string;
 }) {
-  const { view, views } = useViews();
+  const { view, views, lost } = useViews();
   const { update, setFilter, save, startNew } = useViewEdit({ readOnly, fail });
   const shown = useMemo(() => itemsOf(items, view), [items, view]);
   const notes = useMemo(() => items.filter((i) => i.type === "md"), [items]);
@@ -52,7 +64,7 @@ export function ViewsPage({
     <Panel
       help={help}
       name={view.name}
-      count={`${shown.length} notes · ${view.path ?? "not saved"}`}
+      count={`${count(shown.length, "note")} · ${view.path ?? "not saved"}`}
       className="views"
       tools={
         <>
@@ -70,6 +82,7 @@ export function ViewsPage({
         </>
       }
     >
+      <LostView lost={lost} />
       <div className="vbar">
         <ViewFilters items={items} view={view} setFilter={setFilter} />
         <span className="row-end">
