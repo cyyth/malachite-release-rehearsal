@@ -4,6 +4,8 @@ import { createContext, type Dispatch, type ReactNode, useContext, useMemo, useR
 import { dialogSetters } from "./dialogs.ts";
 import { layoutSetters } from "./layout.ts";
 import { tabsSetters } from "./tabs.ts";
+import { isFiltered, type View } from "../viewFiles.ts";
+import { currentView, isAllNotes } from "./views.ts";
 import { firstPage, type PageAction, type PageState, pageReducer } from "./page.ts";
 
 const Page = createContext<{ state: PageState; dispatch: Dispatch<PageAction> } | null>(null);
@@ -16,7 +18,13 @@ export function PageProvider({
   children: ReactNode;
   kept?: () => Parameters<typeof firstPage>[0];
 }) {
-  const [state, dispatch] = useReducer(pageReducer, undefined, () => firstPage(kept?.()));
+  const [state, dispatch] = useReducer(pageReducer, undefined, () =>
+    firstPage({
+      ...kept?.(),
+      view:
+        typeof location === "undefined" ? undefined : (new URLSearchParams(location.search).get("view") ?? undefined),
+    }),
+  );
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return <Page value={value}>{children}</Page>;
 }
@@ -47,4 +55,25 @@ export function useTabs() {
   const { state, dispatch } = usePage();
   const setters = useMemo(() => tabsSetters(dispatch), [dispatch]);
   return { ...state.tabs, ...setters };
+}
+
+/** The current view and the view files read, shared by the Views page and the Graph: `view` is the current one, and
+ *  `pick` (a view by its path, or null for the unsaved one), `showWhole` and `goBack` (the Graph's Whole hub toggle),
+ *  `patch` (the current view changed, in the state only) and `saved` (a new view written) change it. */
+export function useViews() {
+  const { state, dispatch } = usePage();
+  const v = state.views;
+  const view = useMemo(() => currentView(v), [v]);
+  const set = useMemo(
+    () => ({
+      loaded: (views: View[]) => dispatch({ type: "views/loaded", views }),
+      pick: (at: string | null, draft?: View) => dispatch({ type: "views/pick", at, draft }),
+      showWhole: () => dispatch({ type: "views/whole" }),
+      goBack: () => dispatch({ type: "views/back" }),
+      patch: (patch: Partial<View>) => dispatch({ type: "views/patch", patch }),
+      saved: (view: View) => dispatch({ type: "views/saved", view }),
+    }),
+    [dispatch],
+  );
+  return { ...v, view, isWhole: isAllNotes(view), isFiltered: isFiltered(view), ...set };
 }

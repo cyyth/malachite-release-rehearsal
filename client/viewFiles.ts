@@ -15,6 +15,9 @@ export type View = {
   filter: Record<string, string>;
 };
 
+/** Whether a path is a view file: views/<name>.toml. */
+export const isViewFile = (p: string) => /^views\/[^/]+\.toml$/.test(p);
+
 export const NONE = "none";
 export const DEFAULT: View = {
   path: null,
@@ -91,6 +94,9 @@ export const matches = (it: Item, filter: Record<string, string>) =>
   Object.entries(filter).every(
     ([k, want]) => !want || valuesOf(it, k).some((x) => x.toLowerCase() === want.toLowerCase()),
   );
+
+/** Whether a view's filter has anything set: an empty one shows every note. */
+export const isFiltered = (v: View) => Object.values(v.filter).some(Boolean);
 
 /** The notes a view shows. */
 export const itemsOf = (items: Item[], v: View) => items.filter((i) => i.type === "md" && matches(i, v.filter));

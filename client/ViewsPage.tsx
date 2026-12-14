@@ -1,28 +1,14 @@
 // The Views page: the hub's notes by their front matter, as Board, List or Timeline. A view
 // is a file (views/<name>.toml, client/viewFiles.ts); changing a saved one rewrites it, and moving a card to
 // another column sets that property on the note.
-import type { ToastNews } from "@paperboatlab/ui";
-import { toast } from "./help.ts";
-import { Icon, Key, MenuKey, Panel, Segmented, parseToml, type MenuEntry } from "@paperboatlab/ui";
-import { useEffect, useMemo, useState } from "react";
+import { Icon, Key, MenuKey, Panel, Segmented, type MenuEntry } from "@paperboatlab/ui";
+import { useMemo, useState } from "react";
 import { api, type Item } from "./api.ts";
 import { FileGlyph } from "./files.tsx";
-import {
-  DAY,
-  DEFAULT,
-  NONE,
-  columnsOf,
-  dayOf,
-  first,
-  itemsOf,
-  keysIn,
-  readView,
-  valuesIn,
-  viewPath,
-  viewToml,
-  type Show,
-  type View,
-} from "./viewFiles.ts";
+import { useViews } from "./state/context.tsx";
+import { useViewEdit } from "./useViewEdit.ts";
+import { ViewFilters, ViewMenu } from "./ViewFilters.tsx";
+import { DAY, DEFAULT, NONE, columnsOf, dayOf, first, itemsOf, keysIn, type Show, type View } from "./viewFiles.ts";
 
 type Ask = (title: string, value: string, ok: string, run: (v: string) => void) => void;
 
@@ -31,7 +17,6 @@ const SHOWS: { value: Show; label: string }[] = [
   { value: "list", label: "List" },
   { value: "timeline", label: "Timeline" },
 ];
-const isView = (p: string) => /^views\/[^/]+\.toml$/.test(p);
 const short = (d: number) => new Date(d).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" });
 const initials = (s: string) =>
   s
@@ -47,7 +32,6 @@ export function ViewsPage({
   onOpen,
   ask,
   fail,
-  show,
   readOnly,
   help,
 }: {
@@ -55,78 +39,14 @@ export function ViewsPage({
   onOpen: (p: string) => void;
   ask: Ask;
   fail: (e: Error) => void;
-  show: (t: ToastNews) => void;
   readOnly?: boolean;
   help?: string;
 }) {
-  const files = items.filter((i) => isView(i.path));
-  const [views, setViews] = useState<View[]>([]);
-  // a view file read again when it changes (anyone's edit); a broken one says where and is left out
-  const stamp = files.map((f) => `${f.path}@${f.mtime}`).join("|");
-  useEffect(() => {
-    Promise.all(
-      files.map((f) =>
-        api.text(f.path).then((t) => {
-          try {
-            return readView(f.path, parseToml(t));
-          } catch (e) {
-            show(toast("malachite.msg.view-unreadable", { path: f.path, error: (e as Error).message }));
-            return null;
-          }
-        }),
-      ),
-    ).then((vs) => setViews(vs.filter((v): v is View => !!v)), fail);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stamp]);
-
-  // "" : the first saved view (or All notes when none is); null : the unsaved one
-  const [at, setAt] = useState<string | null>(() => new URLSearchParams(location.search).get("view") ?? "");
-  const [draft, setDraft] = useState<View>(DEFAULT);
-  const view = at === null ? draft : (views.find((v) => v.path === at) ?? views[0] ?? draft);
-
-  const update = (patch: Partial<View>) => {
-    const next = { ...view, ...patch };
-    if (!next.path) return setDraft(next);
-    setViews((vs) => vs.map((v) => (v.path === next.path ? next : v)));
-    if (!readOnly) api.save(next.path, viewToml(next)).catch(fail);
-  };
-  const save = (name: string) => {
-    const path = viewPath(name, (p) => files.some((f) => f.path === p)),
-      next = { ...view, name, path };
-    api.save(path, viewToml(next)).then(() => {
-      setViews((vs) => [...vs, next]);
-      setAt(path);
-    }, fail);
-  };
-
-  const notes = useMemo(() => items.filter((i) => i.type === "md"), [items]);
+  const { view, views } = useViews();
+  const { update, setFilter, save, startNew } = useViewEdit({ readOnly, fail });
   const shown = useMemo(() => itemsOf(items, view), [items, view]);
+  const notes = useMemo(() => items.filter((i) => i.type === "md"), [items]);
   const keys = useMemo(() => keysIn(notes), [notes]);
-  const setFilter = (k: string, v: string) => {
-    const f = { ...view.filter };
-    if (v) f[k] = v;
-    else delete f[k];
-    update({ filter: f });
-  };
-
-  const picker: MenuEntry[] = [
-    ...views.map(
-      (v): MenuEntry => ({ id: v.path!, label: v.name, checked: v.path === view.path, run: () => setAt(v.path) }),
-    ),
-    ...(views.length
-      ? []
-      : [{ id: "all", label: DEFAULT.name, checked: !view.path, run: () => setAt(null) } as MenuEntry]),
-    "-",
-    {
-      id: "new",
-      label: "New view…",
-      run: () =>
-        ask("New view", "", "Create", (n) => {
-          setDraft({ ...DEFAULT, name: n });
-          setAt(null);
-        }),
-    },
-  ];
 
   return (
     <Panel
@@ -146,59 +66,12 @@ export function ViewsPage({
               Save view
             </Key>
           )}
-          <MenuKey plain align="end" menu="Views" className="chip" items={picker}>
-            Views
-            <Icon name="chevron-down" size={12} />
-          </MenuKey>
+          <ViewMenu onNew={() => ask("New view", "", "Create", startNew)} />
         </>
       }
     >
       <div className="vbar">
-        {Object.entries(view.filter).map(([k, v]) => (
-          <MenuKey
-            plain
-            align="end"
-            key={k}
-            menu={`Filter ${k}`}
-            className="chip set"
-            items={[
-              ...valuesIn(notes, k).map(
-                (x): MenuEntry => ({
-                  id: x,
-                  label: x,
-                  checked: x.toLowerCase() === v.toLowerCase(),
-                  run: () => setFilter(k, x),
-                }),
-              ),
-              "-",
-              { id: "rm", label: "Remove filter", run: () => setFilter(k, "") },
-            ]}
-          >
-            <em>{k}</em>
-            {v}
-            <Icon name="chevron-down" size={12} />
-          </MenuKey>
-        ))}
-        <MenuKey
-          plain
-          align="end"
-          menu="Add a filter"
-          className="chip add"
-          items={keys
-            .filter((k) => !(k in view.filter))
-            .map(
-              (k): MenuEntry => ({
-                id: k,
-                label: k,
-                run: () => {
-                  const v = valuesIn(notes, k)[0];
-                  if (v) setFilter(k, v);
-                },
-              }),
-            )}
-        >
-          Filter
-        </MenuKey>
+        <ViewFilters items={items} view={view} setFilter={setFilter} />
         <span className="row-end">
           <MenuKey
             plain

@@ -1,6 +1,7 @@
 // The hub's links as the graph's edges: what the Graph page and the Links card's local graph draw.
 import type { Item } from "../shared/types.ts";
 import { mdTarget } from "../shared/reader/paths.ts";
+import { isFiltered, itemsOf, type View } from "./viewFiles.ts";
 
 export type Link = { from: string; to: string };
 
@@ -25,4 +26,15 @@ export function hubLinks(items: Item[], resolve: (l: string) => string | null): 
     }
   }
   return out;
+}
+
+/** What the Graph page draws: with no filter set, the whole hub (every note, and every file a note links to); with
+ *  the view's filter, only the notes it matches (`itemsOf`, the board's own function) and the links among them. */
+export function viewGraph(items: Item[], links: Link[], view: View | undefined): { nodes: string[]; links: Link[] } {
+  if (!view || !isFiltered(view)) {
+    const notes = items.filter((i) => i.type === "md").map((i) => i.path);
+    return { nodes: [...new Set([...notes, ...links.map((l) => l.to)])], links };
+  }
+  const shown = new Set(itemsOf(items, view).map((i) => i.path));
+  return { nodes: [...shown], links: links.filter((l) => shown.has(l.from) && shown.has(l.to)) };
 }

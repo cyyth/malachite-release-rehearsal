@@ -1,0 +1,118 @@
+// The current view, shared by the Views page and the Graph (client/state/views.ts), and what the Graph draws of it
+// (client/graphLinks.ts viewGraph, which filters with the board's own `itemsOf`).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Item } from "../client/api.ts";
+import { hubLinks, viewGraph } from "../client/graphLinks.ts";
+import { firstPage, pageReducer } from "../client/state/page.ts";
+import { currentView, firstViews, isAllNotes, viewsReducer } from "../client/state/views.ts";
+import { DEFAULT, itemsOf, readView } from "../client/viewFiles.ts";
+
+const item = (path: string, props: Record<string, string>, links: string[] = [], type = "md"): Item => ({
+  path,
+  name: path.replace(/^.*\//, ""),
+  type,
+  title: path.replace(/^.*\//, "").replace(/\.md$/, ""),
+  props,
+  tags: [],
+  links,
+  cells: 0,
+  mtime: 0,
+  size: 0,
+});
+const items = [
+  item("a.md", { kind: "task" }, ["b", "c", "data.csv"]),
+  item("b.md", { kind: "task" }, ["a", "c"]),
+  item("c.md", { kind: "note" }, ["a"]),
+  item("d.md", { kind: "task" }, ["c"]),
+  item("data.csv", {}, [], "csv"),
+];
+const resolve = (l: string) => items.find((i) => i.path === l || i.path === `${l}.md`)?.path ?? null;
+const links = hubLinks(items, resolve);
+const board = readView("views/work.toml", { name: "Work board", filter: { kind: "task" } });
+const edges = (ls: { from: string; to: string }[]) => ls.map((l) => `${l.from}>${l.to}`).sort();
+
+test("a view with a filter: the Graph draws only the notes that match it and the links among them", () => {
+  const g = viewGraph(items, links, board);
+  assert.deepEqual(
+    g.nodes.sort(),
+    itemsOf(items, board)
+      .map((i) => i.path)
+      .sort(),
+  );
+  assert.deepEqual(g.nodes.sort(), ["a.md", "b.md", "d.md"]);
+  // a>b and b>a stay; every link to c.md (a note of another kind) and to data.csv goes
+  assert.deepEqual(edges(g.links), ["a.md>b.md", "b.md>a.md"]);
+});
+
+test("a filter added on the page narrows the Graph too, and removed it widens it again", () => {
+  const narrower = { ...board, filter: { ...board.filter, status: "open" } };
+  assert.deepEqual(viewGraph(items, links, narrower).nodes, []);
+  const some = [{ ...items[0]!, props: { kind: "task", status: "open" } }, ...items.slice(1)];
+  assert.deepEqual(viewGraph(some, links, narrower).nodes, ["a.md"]);
+  assert.deepEqual(viewGraph(some, links, { ...narrower, filter: { kind: "task" } }).nodes.sort(), [
+    "a.md",
+    "b.md",
+    "d.md",
+  ]);
+});
+
+test("All notes (or a view with an empty filter) draws the whole hub: every note and every file a note links to", () => {
+  const whole = viewGraph(items, links, undefined);
+  assert.deepEqual(whole.nodes.sort(), ["a.md", "b.md", "c.md", "d.md", "data.csv"]);
+  assert.deepEqual(whole.links, links);
+  assert.deepEqual(viewGraph(items, links, DEFAULT), whole);
+  assert.deepEqual(viewGraph(items, links, { ...board, filter: { kind: "" } }), whole);
+});
+
+test("the current view is the one picked, else the first saved one, else All notes", () => {
+  const other = readView("views/other.toml", { name: "Other", filter: { kind: "note" } });
+  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board, other] });
+  assert.equal(currentView(s), board);
+  s = viewsReducer(s, { type: "views/pick", at: "views/other.toml" });
+  assert.equal(currentView(s), other);
+  s = viewsReducer(s, { type: "views/pick", at: "views/gone.toml" });
+  assert.equal(currentView(s), board, "a view that is not there falls back to the first");
+  assert.equal(currentView(firstViews("views/other.toml")).name, "All notes");
+  assert.equal(currentView(viewsReducer(firstViews(), { type: "views/pick", at: null })).name, "All notes");
+});
+
+test("Whole hub: All notes from any view, and back to the view it came from", () => {
+  const other = readView("views/other.toml", { name: "Other", filter: { kind: "note" } });
+  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board, other] });
+  s = viewsReducer(s, { type: "views/pick", at: "views/other.toml" });
+  s = viewsReducer(s, { type: "views/whole" });
+  assert.ok(isAllNotes(currentView(s)));
+  assert.equal(s.back, "views/other.toml");
+  assert.equal(viewsReducer(s, { type: "views/whole" }), s, "already whole: the way back is kept");
+  s = viewsReducer(s, { type: "views/back" });
+  assert.equal(currentView(s), other);
+  assert.equal(viewsReducer(s, { type: "views/back" }), s, "nothing to go back to");
+  // picking a view on the Views page while whole drops the way back
+  s = viewsReducer(viewsReducer(s, { type: "views/whole" }), { type: "views/pick", at: "views/work.toml" });
+  assert.equal(currentView(s), board);
+  assert.equal(s.back, undefined);
+});
+
+test("a change to the current view is the same on both pages: a saved view in its place, an unsaved one in the draft", () => {
+  let s = viewsReducer(firstViews(), { type: "views/loaded", views: [board] });
+  s = viewsReducer(s, { type: "views/patch", patch: { filter: { kind: "task", status: "open" } } });
+  assert.deepEqual(currentView(s).filter, { kind: "task", status: "open" });
+  assert.deepEqual(s.views[0]!.filter, { kind: "task", status: "open" });
+  s = viewsReducer(s, { type: "views/whole" });
+  s = viewsReducer(s, { type: "views/patch", patch: { filter: { kind: "note" } } });
+  assert.deepEqual(s.draft.filter, { kind: "note" });
+  assert.equal(s.views[0]!.filter.status, "open", "the saved view is not touched by a draft");
+  const saved = { ...currentView(s), name: "Notes", path: "views/notes.toml" };
+  s = viewsReducer(s, { type: "views/saved", view: saved });
+  assert.equal(currentView(s), saved);
+});
+
+test("the page's reducer routes the views' actions to them and leaves the layout be", () => {
+  const first = firstPage({ view: "views/work.toml" });
+  assert.equal(first.views.at, "views/work.toml");
+  const s = pageReducer(first, { type: "views/loaded", views: [board] });
+  assert.equal(currentView(s.views), board);
+  assert.equal(s.layout, first.layout);
+  assert.equal(pageReducer(s, { type: "views/back" }), s);
+});

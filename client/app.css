@@ -250,7 +250,8 @@ a.wl.miss, .wl.miss { color: var(--text-muted); text-decoration-style: dashed; }
 .lgraph { margin: 0 12px 8px; height: 214px; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 
 /* Views: the bar of chips, the board's columns and cards, the list, the timeline */
-.views > :last-child { display: flex; flex-direction: column; min-height: 0; }
+.views > :last-child, .graphpage > :last-child { display: flex; flex-direction: column; min-height: 0; }
+.gbody { flex: 1; min-height: 0; }
 .vbar { display: flex; align-items: center; gap: var(--space-2); padding: 10px var(--panel-pad); border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
 .chip { all: unset; box-sizing: border-box; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--surface-raised); font: var(--size-2xs) var(--font-sans); color: var(--text); cursor: pointer; white-space: nowrap; }
 .chip:hover { border-color: var(--line-ink); }

@@ -82,6 +82,7 @@ import type { TemplateShelf } from "./templateWords.ts";
 import { TopBar } from "./TopBar.tsx";
 import { useDraft } from "./useDraft.ts";
 import { FILES_W, LINKS_W, NOTE_MIN, ROW_FIXED } from "./widths.ts";
+import { useViewFiles } from "./useViewFiles.ts";
 import { useWindowActions } from "./windowActions.ts";
 import { useWindowCommands } from "./windowCommands.tsx";
 import { WindowDialogs } from "./WindowDialogs.tsx";
@@ -780,6 +781,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; New note's name its .bar-label)
   const bar = useBarFit();
   const mdCount = items.filter((i) => i.type === "md").length;
+  useViewFiles(items, show, (e) => fail(e));
 
   return (
     <DocsScope docs={docsAt()}>
@@ -931,9 +933,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                 />
               </div>
             )}
-            {page !== "notes" && (
-              <OtherPages {...{ allLinks, current, fail, glance, items, log, mdCount, ro, show, wsId }} />
-            )}
+            {page !== "notes" && <OtherPages {...{ allLinks, current, fail, glance, items, log, mdCount, ro, wsId }} />}
           </main>
         )}
 
