@@ -27,7 +27,11 @@ export type ViewsAction =
   | { type: "views/whole" }
   | { type: "views/back" }
   | { type: "views/patch"; patch: Partial<View> }
-  | { type: "views/saved"; view: View };
+  | { type: "views/saved"; view: View }
+  /** A view's file renamed (here or in another window): the one that shows it follows to its new path. */
+  | { type: "views/renamed"; from: string; to: string; name?: string }
+  /** A view's file deleted (here or in another window): the one that shows it shows another, or All notes. */
+  | { type: "views/gone"; path: string };
 
 /** The views as the window opens: none read yet, `at` from the address's ?view= (the first saved view if none). */
 export const firstViews = (at = ""): ViewsView => ({
@@ -77,6 +81,30 @@ export function viewsReducer(s: ViewsView, a: ViewsAction): ViewsView {
       const v = { ...currentView(s), ...a.patch };
       if (!v.path) return { ...s, at: null, draft: v };
       return { ...s, views: s.views.map((x) => (x.path === v.path ? v : x)) };
+    }
+    case "views/renamed": {
+      const at = (p: string | null | undefined) => (p === a.from ? a.to : p);
+      return {
+        ...s,
+        views: s.views.map((v) => (v.path === a.from ? { ...v, path: a.to, name: a.name ?? v.name } : v)),
+        files: s.files.map((f) => at(f)!),
+        at: at(s.at) as string | null,
+        back: at(s.back),
+      };
+    }
+    case "views/gone": {
+      const i = s.views.findIndex((v) => v.path === a.path),
+        next = s.views[i + 1] ?? s.views[i - 1]; // the one after it, else the one before
+      const views = s.views.filter((v) => v.path !== a.path),
+        files = s.files.filter((f) => f !== a.path);
+      const here = s.at === a.path;
+      return {
+        ...s,
+        views,
+        files,
+        ...(here ? { at: next?.path ?? null, ...(next ? {} : { draft: DEFAULT }) } : {}),
+        ...(s.back === a.path ? { back: undefined, backDraft: undefined } : {}),
+      };
     }
     case "views/saved":
       return {

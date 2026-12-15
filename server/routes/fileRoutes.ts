@@ -323,6 +323,18 @@ export const fileRoutes: Routes<HubCtx> = {
     hub.writeView(q("path"), String(body.text ?? ""));
     return {};
   },
+  // a view's delete (to the hub's trash, restorable) and rename (its file too): the views' own, as the write is; the
+  // windows are told so the one that shows the view follows it (malachite#480)
+  "POST /api/view/trash": async ({ body, hub, emit }) => {
+    const r = hub.trashView(String(body.path));
+    emit({ type: "views", gone: r.path });
+    return r;
+  },
+  "POST /api/view/rename": async ({ body, hub, emit }) => {
+    hub.renameView(String(body.from), String(body.to), String(body.name ?? ""));
+    emit({ type: "views", renamed: { from: String(body.from), to: String(body.to) } });
+    return { path: String(body.to) };
+  },
   // a folder's Set icon… or Reset icon (no icon) in Files: its line of .malachite/icons.toml (paperboat-ui#358)
   "POST /api/icon": async ({ body, hub }) => ({ icons: setIcon(hub, String(body.path), body.icon) }),
   "GET /api/index": async ({ index }) => index.list(),

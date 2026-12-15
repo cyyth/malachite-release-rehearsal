@@ -1,11 +1,13 @@
 // The Views page: the hub's notes by their front matter, as Board, List or Timeline. A view
-// is a file (views/<name>.toml, client/viewFiles.ts); changing a saved one rewrites it, and moving a card to
+// is a file (.malachite/views/<name>.toml, client/viewFiles.ts); changing a saved one rewrites it, Rename… and Delete (the ⋯ menu) change its name and file or put it in the trash, and moving a card to
 // another column sets that property on the note.
-import { Icon, Key, MenuKey, Panel, Segmented, type MenuEntry } from "@paperboatlab/ui";
+import { Icon, Key, MenuKey, Panel, Segmented, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
+import type { FileStep } from "@paperboatlab/ui/files";
 import { useMemo, useState } from "react";
 import { api, type Item } from "./api.ts";
 import { FileGlyph } from "./files.tsx";
 import { useViews } from "./state/context.tsx";
+import { useViewActions, nameTaken } from "./useViewActions.ts";
 import { useViewEdit } from "./useViewEdit.ts";
 import { LostView, ViewFilters, ViewMenu } from "./ViewFilters.tsx";
 import {
@@ -22,7 +24,13 @@ import {
   type View,
 } from "./viewFiles.ts";
 
-type Ask = (title: string, value: string, ok: string, run: (v: string) => void) => void;
+type Ask = (
+  title: string,
+  value: string,
+  ok: string,
+  run: (v: string) => void,
+  note?: (v: string) => string | null,
+) => void;
 
 const SHOWS: { value: Show; label: string }[] = [
   { value: "board", label: "Board" },
@@ -46,6 +54,8 @@ export function ViewsPage({
   fail,
   readOnly,
   help,
+  step,
+  show,
 }: {
   items: Item[];
   onOpen: (p: string) => void;
@@ -53,9 +63,12 @@ export function ViewsPage({
   fail: (e: Error) => void;
   readOnly?: boolean;
   help?: string;
+  step: (s: FileStep) => void;
+  show: (t: ToastNews) => void;
 }) {
   const { view, views, lost } = useViews();
   const { update, setFilter, save, startNew } = useViewEdit({ readOnly, fail });
+  const { rename, remove } = useViewActions({ step, show, fail });
   const shown = useMemo(() => itemsOf(items, view), [items, view]);
   const notes = useMemo(() => items.filter((i) => i.type === "md"), [items]);
   const keys = useMemo(() => keysIn(notes), [notes]);
@@ -79,6 +92,32 @@ export function ViewsPage({
             </Key>
           )}
           <ViewMenu onNew={() => ask("New view", "", "Create", startNew)} />
+          {view.path && !readOnly && (
+            <MenuKey
+              menu="View actions"
+              size="sm"
+              kind="quiet"
+              round
+              icon="kebab-vertical"
+              label={`${view.name} actions`}
+              align="end"
+              items={[
+                {
+                  id: "rename",
+                  label: "Rename…",
+                  run: () =>
+                    ask(
+                      "Rename view",
+                      view.name,
+                      "Rename",
+                      (n) => rename(view, n),
+                      (n) => (n && nameTaken(views, n, view.path) ? `Another view is called ${n}` : null),
+                    ),
+                },
+                { id: "delete", label: "Delete", run: () => remove(view) },
+              ]}
+            />
+          )}
         </>
       }
     >

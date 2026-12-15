@@ -1,5 +1,6 @@
 // The pages besides the notes, as the rail picks them: the hub's graph, its log and its views.
-import { Key, Panel } from "@paperboatlab/ui";
+import { Key, Panel, type ToastNews } from "@paperboatlab/ui";
+import type { FileStep } from "@paperboatlab/ui/files";
 import { useMemo } from "react";
 import type { Item, LogEvent } from "./api.ts";
 import { HubGraph, type Link } from "./Graph.tsx";
@@ -21,11 +22,13 @@ export type OtherPagesProps = {
   log: LogEvent[];
   mdCount: number;
   ro: boolean;
+  step: (s: FileStep) => void;
+  show: (t: ToastNews) => void;
   wsId: string | null;
 };
 
 export function OtherPages(o: OtherPagesProps) {
-  const { allLinks, current, fail, glance, items, log, mdCount, ro, wsId } = o;
+  const { allLinks, current, fail, glance, items, log, mdCount, ro, show, step, wsId } = o;
   const { page, setPage } = useLayout();
   const { setAsk } = useDialogs();
   const { view, lost, isFiltered, isWhole, back, showWhole, goBack } = useViews();
@@ -92,13 +95,16 @@ export function OtherPages(o: OtherPagesProps) {
           onOpen={(p) => glance(p)}
           fail={fail}
           readOnly={ro}
-          ask={(title, value, ok, run) =>
+          step={step}
+          show={show}
+          ask={(title, value, ok, run, note) =>
             setAsk({
               help: HELP["view-name"],
               title,
               label: "Name",
               value,
               ok,
+              ...(note ? { note: (v: string) => note(v.trim()) } : {}),
               run: (n) => n.trim() && run(n.trim()),
             })
           }

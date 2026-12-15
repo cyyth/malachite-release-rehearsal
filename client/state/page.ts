@@ -46,7 +46,9 @@ export function pageReducer(s: PageState, a: PageAction): PageState {
     case "views/whole":
     case "views/back":
     case "views/patch":
-    case "views/saved": {
+    case "views/saved":
+    case "views/renamed":
+    case "views/gone": {
       const views = viewsReducer(s.views, a);
       return views === s.views ? s : { ...s, views };
     }

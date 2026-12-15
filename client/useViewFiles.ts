@@ -11,7 +11,7 @@ import { type View, readView } from "./viewFiles.ts";
 /** `hub`: the hub the window is on (undefined until it is known, null with none). Another hub starts from its own first
  *  view, and drops the old one's ?view=; the first hub keeps the address's. */
 export function useViewFiles(hub: string | null | undefined, show: (t: ToastNews) => void, fail: (e: Error) => void) {
-  const { loaded, reset } = useViews();
+  const { loaded, reset, renamed, gone } = useViews();
   const was = useRef(hub);
   useEffect(() => {
     if (hub === undefined) return;
@@ -20,7 +20,18 @@ export function useViewFiles(hub: string | null | undefined, show: (t: ToastNews
   }, [hub, reset]);
   // the files changed: a view written here or anywhere, in either place
   const [changed, setChanged] = useState(0);
-  useEffect(() => listen((e) => e.type === "views" && setChanged((n) => n + 1)), []);
+  // a view renamed or deleted in the app (any window): the one that shows it follows it, before the files are read again
+  useEffect(
+    () =>
+      listen((e) => {
+        if (e.type !== "views") return;
+        const r = e.renamed as { from: string; to: string } | undefined;
+        if (r) renamed(r.from, r.to);
+        if (typeof e.gone === "string") gone(e.gone);
+        setChanged((n) => n + 1);
+      }),
+    [renamed, gone],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` says when to read again
   useEffect(() => {
     if (!hub) return;

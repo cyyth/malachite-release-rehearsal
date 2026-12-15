@@ -936,7 +936,9 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                 />
               </div>
             )}
-            {page !== "notes" && <OtherPages {...{ allLinks, current, fail, glance, items, log, mdCount, ro, wsId }} />}
+            {page !== "notes" && (
+              <OtherPages {...{ allLinks, current, fail, glance, items, log, mdCount, ro, show, step, wsId }} />
+            )}
           </main>
         )}
 

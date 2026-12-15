@@ -779,6 +779,17 @@ export const MESSAGES = msg([
     fix: "Fix the file (or remove it); Views reads it again as it changes.",
   },
 
+  {
+    id: "malachite.msg.view-name-taken",
+    level: "error",
+    from: "page",
+    title: "A view is called {name} already",
+    detail: "pick another name",
+    params: { name: "the name asked for" },
+    meaning: "A view's rename never takes the name of another view (any letters' case), so the view keeps its name.",
+    fix: "Pick a name no other view has.",
+  },
+
   // ── saving ──
   {
     id: "malachite.msg.not-saved-example",

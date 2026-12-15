@@ -279,6 +279,19 @@ function sameBytes(a: string, b: string): boolean {
   }
 }
 
+/** A view file's text with its `name` set, and nothing else changed (its other keys, filter and comments as they are):
+ *  the first `name =` line before any table, else a line at the top. */
+export function withName(text: string, name: string): string {
+  const line = `name = ${JSON.stringify(name)}`;
+  const lines = text.split("\n");
+  const table = lines.findIndex((l) => /^\s*\[/.test(l));
+  const top = table < 0 ? lines.length : table;
+  const at = lines.slice(0, top).findIndex((l) => /^\s*name\s*=/.test(l));
+  if (at >= 0) lines[at] = line;
+  else lines.unshift(line);
+  return lines.join("\n");
+}
+
 /** A copy of a hub made a hub of its own (an example's Copy): a new id, so it isn't a second root
  *  of the original's (hubs.toml keeps one root per id, and the history's Git folder is by id), and none of what
  *  the original's machines left in `.malachite/` (the log, the history bundles, outputs, trash, serving.pid). */
@@ -492,15 +505,66 @@ export class Hub {
     return out;
   }
 
+  /** A view file's absolute path, for the views' own writes: a view file, and not a link into somewhere else. */
+  private viewAbs(rel: string): string {
+    if (!isViewPath(rel)) throw new HubError(say("malachite.msg.bad-path"), 400);
+    const abs = this.resolve(rel);
+    if (!isViewPath(this.rel(this.real(abs)))) throw new HubError(say("malachite.msg.hub-own", { path: rel }), 403); // a link into somewhere else
+    return abs;
+  }
+
   /** The views' own write, the one that may write in `.malachite/views/` (`writable()` refuses every other): a view
    *  file, `.malachite/views/<name>.toml`, or `views/<name>.toml` where one is still. */
   writeView(rel: string, text: string) {
     this.writable();
-    if (!isViewPath(rel)) throw new HubError(say("malachite.msg.bad-path"), 400);
-    const abs = this.resolve(rel);
-    if (!isViewPath(this.rel(this.real(abs)))) throw new HubError(say("malachite.msg.hub-own", { path: rel }), 403); // a link into somewhere else
-    this.put(abs, text);
+    this.put(this.viewAbs(rel), text);
     this.log("view.updated", rel);
+  }
+
+  /** A view's delete: its file goes to the hub's trash (the one Files has, so Trash lists it and Restore brings it
+   *  back), and `path` is where it was. Only a view file, in either place. */
+  trashView(rel: string): { id: string; path: string } {
+    this.writable();
+    const abs = this.viewAbs(rel);
+    if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile())
+      throw new HubError(say("malachite.msg.file-gone", { error: `${rel} isn't there now` }), 404);
+    const r = asHub(() => this.bin.put(rel, {}));
+    this.log("file.trashed", r.path, { trash: r.id });
+    return { id: r.id, path: r.path };
+  }
+
+  /** A view's rename: its file `from` (either place) becomes `to`, in `.malachite/views/`, with `name` for its name and
+   *  everything else as the file holds it now (an undo of a rename keeps what was changed after it). Never over a
+   *  file: one at `to` is 409 and nothing changes; the new file is whole before the old one goes, so a view is never
+   *  lost between them. `to` the same as `from` only changes the name. */
+  renameView(from: string, to: string, name: string) {
+    this.writable();
+    const a = this.viewAbs(from);
+    if (!to.startsWith(`${VIEWS}/`)) throw new HubError(say("malachite.msg.bad-path"), 400);
+    const b = this.viewAbs(to);
+    if (!fs.lstatSync(a, { throwIfNoEntry: false })?.isFile())
+      throw new HubError(say("malachite.msg.file-gone", { error: `${from} isn't there now` }), 404);
+    if (typeof name !== "string" || !name.trim()) throw new HubError(say("malachite.msg.bad-path"), 400);
+    const text = withName(fs.readFileSync(a, "utf8"), name.trim());
+    if (from === to) return this.writeView(from, text);
+    const taken = () => new HubError(say("malachite.msg.file-in-the-way", { error: `${to} is there now` }), 409);
+    if (fs.existsSync(b)) throw taken();
+    fs.mkdirSync(path.dirname(b), { recursive: true });
+    const tmp = `${b}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, text);
+    try {
+      try {
+        fs.linkSync(tmp, b); // fails where the name is taken, as a rename over it would not
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") throw taken();
+        if (fs.existsSync(b)) throw taken();
+        fs.copyFileSync(tmp, b, fs.constants.COPYFILE_EXCL); // a disk with no links
+      }
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+    fs.unlinkSync(a);
+    this.log("view.renamed", to, { from });
   }
 
   /** Calls `on` when a view file in `.malachite/views/` changes, whoever changed it (the tree's watch leaves dot
@@ -1051,6 +1115,9 @@ export class Hub {
   restore(id: string, undone = false, to?: string): string {
     this.writable(...(to ? [to] : []));
     const t = this.trashed().find((x) => x.id === id);
+    // what came from `.malachite/` is a view (trashView), and back in `.malachite/views` only: Restore writes nothing else there
+    if (t && Hub.own(t.path) && !isViewPath(t.path))
+      throw new HubError(say("malachite.msg.hub-own", { path: t.path }), 403);
     const r = asHub(() => this.bin.restore(id, to));
     this.log("file.restored", r.path, t && r.path !== t.path ? { was: t.path } : {});
     if (undone) this.log("file.undone", r.path, { trash: id });

@@ -72,7 +72,8 @@ export function useTabs() {
 
 /** The current view and the view files read, shared by the Views page and the Graph: `view` is the current one, and
  *  `pick` (a view by its path, or null for the unsaved one), `showWhole` and `goBack` (the Graph's Whole hub toggle),
- *  `patch` (the current view changed, in the state only) and `saved` (a new view written) change it. */
+ *  `patch` (the current view changed, in the state only), `saved` (a new view written), `renamed` and `gone` (a view's
+ *  file renamed or deleted, here or in another window) change it. */
 export function useViews() {
   const { state, dispatch } = usePage();
   const v = state.views;
@@ -86,6 +87,8 @@ export function useViews() {
       goBack: () => dispatch({ type: "views/back" }),
       patch: (patch: Partial<View>) => dispatch({ type: "views/patch", patch }),
       saved: (view: View) => dispatch({ type: "views/saved", view }),
+      renamed: (from: string, to: string, name?: string) => dispatch({ type: "views/renamed", from, to, name }),
+      gone: (path: string) => dispatch({ type: "views/gone", path }),
     }),
     [dispatch],
   );
