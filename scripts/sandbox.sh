@@ -4,6 +4,10 @@
 # and TMPDIR, a HOME (new hubs' ~/Documents/paperboat, XDG_DOCUMENTS_DIR), and XDG_RUNTIME_DIR is a folder of its own (/run/user/<uid>/pb-sandbox/<id>): nothing touches your own
 # containers, images, daemon or Paperboat data. --check (what the podman and paperboatd scripts call first) fails unless all of them are in one.
 # -- (what `npm test` and the test scripts use): the sandbox you are in, else this checkout's own in ~/.cache/pbs/<id>.
+# macOS (paperboat#418): a sandbox has no podman. podman there is a client of a Linux VM (podman machine), whose store is in the
+# VM, never in <dir>, and the sandbox's own XDG_CONFIG_HOME has no connection to a machine. So --check asks podman for
+# no store there, and the container tests skip their podman cases ("skipped on macOS"); the rest is isolated as on Linux.
+# A podman machine of each sandbox's own is the follow-up.
 set -euo pipefail
 vars=(PAPERBOAT_RUNTIME_DIR PAPERBOAT_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CONFIG_HOME TMPDIR HOME XDG_DOCUMENTS_DIR)
 # your home from the user database: in a sandbox HOME is the sandbox's
@@ -23,10 +27,12 @@ kept() { case " ${keep[*]} PAPERBOAT_SANDBOX " in *" $1 "*) return 0 ;; esac; re
 # on your screen or talk to your session. -- drops them, --check refuses them. A display of the sandbox's own is
 # an Xvfb started in it (xvfb-run under sandbox.sh: its XAUTHORITY in the sandbox's TMPDIR)
 desktop=(WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE NIRI_SOCKET
-  GNOME_SETUP_DISPLAY)  # GNOME's Xwayland display, :1 beside your DISPLAY
+  GNOME_SETUP_DISPLAY  # GNOME's Xwayland display, :1 beside your DISPLAY
+  XDG_SESSION_TYPE ELECTRON_OZONE_PLATFORM_HINT)  # your session's kind: Electron 45 takes "wayland" for a compositor to connect to, and fails
+  # in the Xvfb of its own without the WAYLAND_DISPLAY it was dropped with (QA of 0.7.0, P1)
 own_display() { [ -n "${DISPLAY:-}" ] && [ -n "${XAUTHORITY:-}" ] && inside "$XAUTHORITY" "$1"; }
 
-# a path resolved, whether or not it exists: GNU realpath -m; macOS's realpath has no -m
+# a path resolved, whether or not it exists: macOS's realpath has no -m (paperboat#416)
 if realpath -m / >/dev/null 2>&1; then rpath() { realpath -m "$1"; }
 else rpath() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }; fi
 inside() { case $(rpath "$1")/ in "$(rpath "$2")"/*) return 0 ;; esac; return 1; }
@@ -62,7 +68,7 @@ if [ "${1:-}" = --check ]; then
     kept "$v" && continue
     case ${!v} in /*) inside "${!v}" "$sb" || fail "$v (${!v}) is not in the sandbox" ;; */* | . | ..) fail "$v (${!v}) is a relative path" ;; esac
   done
-  if command -v podman >/dev/null; then
+  if [ "$(uname)" != Darwin ] && command -v podman >/dev/null; then  # macOS: no podman in a sandbox (paperboat#418)
     graph=$(podman info --format '{{.Store.GraphRoot}}')
     inside "$graph" "$sb" || fail "podman's store ($graph) is not in the sandbox"
   fi
