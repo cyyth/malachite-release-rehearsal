@@ -61,6 +61,10 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .doc pre code { border: 0; padding: 0; background: none; }
 .doc > div > pre { background: var(--surface-well); box-shadow: var(--well-shadow); border-radius: var(--radius-md); padding: 10px 12px; overflow: auto; }
 .doc blockquote { margin: 0 0 10px; padding: 2px 14px; border-left: 2px solid var(--line-strong); color: var(--text-muted); }
+/* a separator (--- *** ___): a one pixel line in the divider colour with room above and below, in a note read or edited, an
+   embedded note and the reader; in the editor the box around the line is taller, so it can be clicked and selected */
+:is(.doc, .notebody) hr { height: 1px; margin: 22px 0; padding: 0; border: 0; background: var(--line); }
+.pm-doc hr { margin: 12px 0; padding: 10px 0; box-sizing: content-box; background-clip: content-box; }
 /* a callout (client/calloutKinds.ts): its kind's icon and title, on a surface tinted by its role (never a bar at
    its side); one that folds is a <details>, its title the key, the chevron turning as it opens */
 .doc .callout { --role: var(--text-muted); --role-text: var(--text); margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }

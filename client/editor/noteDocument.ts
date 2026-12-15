@@ -701,15 +701,28 @@ export function serialize(doc: Node): string {
       ),
   );
   blocks.forEach((n, i) => {
-    const own = (n.attrs.eol as string | null) ?? eol;
-    out +=
-      blockText(n, eol, orig) +
-      (i === blocks.length - 1
-        ? ((doc.attrs.tail as string | null) ?? own)
-        : ((n.attrs.gap as string | null) ?? own + own));
+    const own = (n.attrs.eol as string | null) ?? eol,
+      next = blocks[i + 1];
+    let gap = (n.attrs.gap as string | null) ?? own + own;
+    // a separator made in the editor (or a --- moved under text) has an empty line before it: `text` and `---` on
+    // lines of their own would make the text a heading
+    if (next?.type === schema.nodes.horizontal_rule && !BLANK.test(gap) && underlines(next, n, orig)) gap = own + own;
+    out += blockText(n, eol, orig) + (i === blocks.length - 1 ? ((doc.attrs.tail as string | null) ?? own) : gap);
   });
+  // a note that opens with a `---` line and has another later is read as front matter (frontmatter.ts): a separator
+  // first in the note is written `***` then, which is the same separator, so what follows it stays the note's text
+  if (!doc.attrs.front && /^---(?:\r\n|\r|\n)/.test(out) && split(out).body !== out) out = `***${out.slice(3)}`;
   return out;
 }
+/** A gap of whole empty lines (what keeps two blocks apart): two line endings with nothing but spaces between. */
+const BLANK = /(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)/;
+/** Whether a separator `hr` after `prev` must have an empty line before it: one made here (its text is the serializer's,
+ *  `---`), or a `---` under a paragraph (read as the paragraph's underline, a heading). One as read from a file, under
+ *  anything else, is left as it was written. */
+const underlines = (hr: Node, prev: Node, orig: Orig | null) => {
+  const src = known(hr, orig);
+  return src === undefined || (prev.type === schema.nodes.paragraph && /^-+[ \t]*$/.test(src));
+};
 
 // ── a table as pipeTable.ts's model (the grid and its toolbar edit that), and back ──
 /** The table node's grid: its cells' Markdown, its columns' alignment and widths; no header when the header is blank. */

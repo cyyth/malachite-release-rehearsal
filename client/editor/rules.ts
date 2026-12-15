@@ -1,6 +1,7 @@
 // The one-mode editor's line shortcuts, Notion's: at a line's start, # ## ### then a space make a
 // heading, - * + a bulleted list, 1. or 1) a numbered one, [] [ ] [x] and - [ ] a to-do, > a quote, and the characters go. Backspace
 // right after one brings the characters back as text (written escaped, \#, so the file reads as the note looks).
+// On an empty line, --- *** or ___ make a separator.
 import {
   InputRule,
   inputRules,
@@ -9,7 +10,7 @@ import {
   wrappingInputRule,
 } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { history, redo, undo } from "prosemirror-history";
+import { closeHistory, history, redo, undo } from "prosemirror-history";
 import {
   baseKeymap,
   chainCommands,
@@ -23,7 +24,15 @@ import {
   setBlockType,
 } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
-import { Plugin, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
+import {
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type Command,
+  type EditorState,
+  type Transaction,
+} from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { wrapIn } from "prosemirror-commands";
 import { schema } from "./noteDocument.ts";
@@ -398,6 +407,77 @@ const typing = new Plugin({
   },
 });
 
+/** The separator's marks: `---`, `***` and `___` typed on an empty line. */
+const SEPARATOR = new Set(["-", "*", "_"]);
+/** Whether the separator was just made by typing and nothing has happened since (no edit, no move of the caret):
+ *  Backspace then takes it back, as it does a line shortcut's. */
+const justMade = new PluginKey<boolean>("separator");
+
+/** The empty line `at` (a top-level paragraph of `size`) made a separator with a new empty line under it, the caret
+ *  there: the separator is a block of its own, written `---` between blank lines (noteDocument.ts serialize). */
+const separatorIn = (state: EditorState, at: number, line: import("prosemirror-model").Node): Transaction => {
+  const eol = line.attrs.eol as string | null;
+  const tr = state.tr.replaceWith(at, at + line.nodeSize, [
+    s.horizontal_rule.create({ eol }),
+    s.paragraph.create({ eol }),
+  ]);
+  return tr.setSelection(TextSelection.create(tr.doc, at + 2));
+};
+
+/** `---`, `***` or `___` typed on an empty line of the note (not in a list or a quote, where it is the item's words):
+ *  the third character is typed, then the line becomes a separator as a step of its own, so one undo gives the
+ *  three characters back (and Backspace right after does, as it does for a heading's `# `). */
+const separators = new Plugin({
+  key: justMade,
+  state: {
+    init: () => false,
+    apply: (tr, v) => (tr.getMeta(justMade) as boolean | undefined) ?? (tr.docChanged || tr.selectionSet ? false : v),
+  },
+  props: {
+    handleTextInput(view, from, to, text) {
+      if (from !== to || !SEPARATOR.has(text)) return false;
+      const $from = view.state.doc.resolve(from),
+        line = $from.parent;
+      if ($from.depth !== 1 || line.type !== s.paragraph || line.childCount !== 1 || !line.firstChild!.isText)
+        return false;
+      if (line.textContent !== text + text || $from.parentOffset !== 2 || line.firstChild!.marks.length) return false;
+      view.dispatch(view.state.tr.insertText(text, from, to));
+      const typed = view.state.doc.nodeAt($from.before())!;
+      view.dispatch(
+        closeHistory(separatorIn(view.state, $from.before(), typed))
+          .setMeta(justMade, true)
+          .scrollIntoView(),
+      );
+      return true;
+    },
+  },
+});
+/** Backspace right after a separator was made by typing: the characters typed, as text again. */
+const undoSeparator: Command = (state, dispatch) => (justMade.getState(state) ? undo(state, dispatch) : false);
+
+/** The Separator of the '/' menu: an empty line (the '/' taken out) becomes it, else it goes under the line's block. */
+const insertSeparator = (view: EditorView) => {
+  const line = view.state.selection.$from.parent;
+  if (!line.content.size) {
+    // out of any list or quote first, as the other kinds: an empty item is the line that becomes it
+    toKind((state, dispatch) => {
+      const { $from } = state.selection;
+      if ($from.depth !== 1 || $from.parent.type !== s.paragraph) return false;
+      dispatch?.(separatorIn(state, $from.before(), $from.parent));
+      return true;
+    })(view);
+    return;
+  }
+  const { $from } = view.state.selection,
+    after = $from.after(1),
+    top = $from.node(1);
+  const tr = view.state.tr.insert(after, s.paragraph.create({ eol: top.attrs.eol }));
+  // the line under it first, then the separator before that: the caret goes to the line
+  tr.insert(after, s.horizontal_rule.create({ eol: top.attrs.eol }));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 2)).scrollIntoView());
+  view.focus();
+};
+
 /** Tab: the key is eaten, so the focus never leaves the note (a list's item still nests). */
 const stay: Command = () => true;
 
@@ -422,6 +502,7 @@ export function plugins(): Plugin[] {
   return [
     lineRules,
     typing,
+    separators,
     history({ depth: 200 }), // kept per note across switches
     keymap({
       "Mod-z": undo,
@@ -429,6 +510,7 @@ export function plugins(): Plugin[] {
       "Mod-y": redo,
       "Mod-a": blockFirst,
       Backspace: chainCommands(
+        undoSeparator,
         undoInputRule,
         deleteSelection,
         dropEmptyItem,
@@ -547,5 +629,16 @@ registerBlock(
     is: (n) => n.type === s.blockquote,
     shortcut: ">",
     insert: toKind(wrapIn(s.blockquote)),
+  },
+  {
+    id: "separator",
+    // the menu's filter matches the label alone, so the words it is found by are in it: "divider", "line", "hr"
+    label: "Separator (divider, line, hr)",
+    group: "Insert",
+    glyph: "—",
+    is: (n) => n.type === s.horizontal_rule,
+    shortcut: "---",
+    keys: "divider line hr rule horizontal",
+    insert: insertSeparator,
   },
 );
