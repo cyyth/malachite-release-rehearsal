@@ -16,7 +16,7 @@ import {
 } from "prosemirror-markdown";
 import { tableNodes } from "prosemirror-tables";
 import { split } from "../../shared/frontmatter.ts";
-import { guideHref, guideLink } from "../../shared/reader/guides.ts";
+import { guideLink, guideStart } from "../../shared/reader/guides.ts";
 import { wikiLink } from "../../shared/wikilink.ts";
 import { formatTable, type Align, type Table } from "../pipeTable.ts";
 /** The comment after a table that keeps its columns' widths (pipeTable.ts WIDTHS). */
@@ -93,8 +93,9 @@ export function safeHref(href: string): boolean {
   if (scheme === "pb") return !!guideLink(h);
   return !scheme || scheme === "http" || scheme === "https" || scheme === "mailto";
 }
-/** Where a kept link goes in the page: a `pb:` link to its guide's page on the web (it opens in the browser). */
-const shownHref = (href: string) => guideHref(href.trim()) ?? href;
+/** Where a kept link goes in the page: a `pb:` link to its guide on the web (it opens in the browser); the editor
+ *  has no build to say a version, so the guide's start, not a page of it. */
+const shownHref = (href: string) => guideStart(href.trim()) ?? href;
 /** What an inline literal reads as: a link's words (its alias, or the note › its section), an escape's character. */
 export function litWords(src: string, kind: string) {
   if (kind === "escape") return src.slice(1);

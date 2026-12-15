@@ -45,6 +45,7 @@ test("no reader.toml: the defaults, and nothing wrong", () => {
   assert.deepEqual(readerConf(hub, notesOf(hub)), {
     title: "Malachite reader",
     own: false,
+    platform: false,
     icon: null,
     start: "index.md",
     other_pages: "listed",

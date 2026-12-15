@@ -10,7 +10,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { RENDER_JS } from "../server/reader.ts";
 import { MARK, siteOf } from "../server/site.ts";
-import { guideBase } from "../shared/reader/guides.ts";
 import { tempDir } from "./browser.ts";
 
 const skip = fs.existsSync(RENDER_JS) ? false : "no dist/render.js (npm run build)";
@@ -76,7 +75,7 @@ test("Julix 0.3.0's help ids: a help page for each, landing on a page and headin
     filesIn(out),
     [
       ...pages,
-      ...IDS.map((e) => `help/${e.id}.html`),
+      ...IDS.filter((e) => !left.includes(e.id)).map((e) => `help/${e.id}.html`), // none to a guide with no address
       "reader/contents.json",
       "reader/search.json",
       "reader/help.json",
@@ -86,16 +85,18 @@ test("Julix 0.3.0's help ids: a help page for each, landing on a page and headin
   );
 
   for (const e of IDS) {
+    // the kit's messages no page documents, with no message of theirs in the hub and no address for the platform guide
+    // (a released build told none): no page, and never one that goes to an unversioned address
+    if (left.includes(e.id)) {
+      assert.ok(!fs.existsSync(path.join(out, "help", `${e.id}.html`)), `${e.id}: no page`);
+      continue;
+    }
     const html = fs.readFileSync(path.join(out, "help", `${e.id}.html`), "utf8");
     const refresh = /<meta http-equiv="refresh" content="0; url=([^"]*)">/.exec(html)?.[1];
     assert.ok(refresh, `${e.id}: a meta refresh`);
     // a link for a reader that doesn't follow it, to the same place, named as the app names the id
     assert.ok(html.includes(`<a href="${refresh}">${esc(e.title)}</a>`), `${e.id}: its link`);
     assert.match(html, /<meta name="robots" content="noindex">/);
-    if (left.includes(e.id)) {
-      assert.equal(refresh, `${guideBase("paperboat")}help/${e.id}.html`, `${e.id}: the platform's guide`);
-      continue;
-    }
     const [file, heading] = refresh.split("#");
     const page = path.join(out, "help", decodeURIComponent(file));
     assert.ok(fs.existsSync(page), `${e.id}: ${file} is a page of the export`);
@@ -134,10 +135,12 @@ test("a kit message's help page goes to the platform guide's address for this bu
   const kit = IDS.find((e) => e.id.startsWith(KIT) && e.id !== firstKit)!.id;
   const refresh = async (name: string, guides: Parameters<typeof siteOf>[3]) => {
     await siteOf(root, path.join(tmp, name), "/no-dist", guides);
-    const html = fs.readFileSync(path.join(tmp, name, "help", `${kit}.html`), "utf8");
+    const file = path.join(tmp, name, "help", `${kit}.html`);
+    if (!fs.existsSync(file)) return undefined;
+    const html = fs.readFileSync(file, "utf8");
     return /<meta http-equiv="refresh" content="0; url=([^"]*)">/.exec(html)?.[1];
   };
-  assert.equal(await refresh("released", {}), `https://paperboatlab.org/docs/paperboat/help/${kit}.html`);
+  assert.equal(await refresh("released", {}), undefined, "a released build told no address: no page, not a 404");
   assert.equal(
     await refresh("next", { guides: { unreleased: true } }),
     `https://paperboatlab.org/docs/paperboat/next/help/${kit}.html`,
@@ -146,4 +149,53 @@ test("a kit message's help page goes to the platform guide's address for this bu
     await refresh("given", { guides: { urls: { paperboat: "https://example.org/pb/0.4" } } }),
     `https://example.org/pb/0.4/help/${kit}.html`,
   );
+});
+
+test("a kit message the app lists in its messages file is a page of the export itself: F1 reads it offline", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-help-kit-");
+  const { root, firstKit } = julixDocs(path.join(tmp, "docs"));
+  fs.copyFileSync(
+    path.join(import.meta.dirname, "exports", "julix", "messages.json"),
+    path.join(root, "export", "messages.json"),
+  );
+  const kit = IDS.filter((e) => e.id.startsWith(KIT) && e.id !== firstKit);
+  const out = path.join(tmp, "site");
+  const r = await siteOf(root, out, "/no-dist");
+  // documented by the export: the check has nothing left to warn of
+  assert.deepEqual(r.problems, []);
+  const title = (id: string) =>
+    JSON.parse(fs.readFileSync(path.join(root, "export", "messages.json"), "utf8")).messages.find(
+      (m: { id: string }) => m.id === id,
+    ).title;
+  for (const e of kit) {
+    const html = fs.readFileSync(path.join(out, "help", `${e.id}.html`), "utf8");
+    assert.ok(!/http-equiv="refresh"/.test(html), `${e.id}: a page, not a redirect`);
+    assert.ok(!/https?:\/\//.test(html), `${e.id}: nothing from the network`);
+    assert.ok(html.includes(`<h2 id="${e.id}">${esc(title(e.id))}</h2>`), `${e.id}: its title`);
+    assert.match(html, /<strong>What to do:<\/strong>/);
+  }
+  // with the platform guide's address, a link to its page for the message too
+  await siteOf(root, path.join(tmp, "given"), "/no-dist", {
+    guides: { urls: { paperboat: "https://example.org/pb/0.4" } },
+  });
+  const given = fs.readFileSync(path.join(tmp, "given", "help", `${kit[0].id}.html`), "utf8");
+  assert.ok(given.includes(`href="https://example.org/pb/0.4/help/${kit[0].id}.html"`));
+});
+
+test("a help page is titled after its heading, not the page it points into", { skip }, async () => {
+  const tmp = tempDir("malachite-help-title-");
+  const root = path.join(tmp, "docs");
+  fs.mkdirSync(path.join(root, ".malachite"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), 'id = "h_helptitle"\nname = "Rig docs"\nschema = 3\n');
+  fs.writeFileSync(
+    path.join(root, "index.md"),
+    '---\nhelp: ["rig.dialog.run#Run it", rig.page.start]\n---\n# The guide\n\n## Run it\n\nGo.\n',
+  );
+  await siteOf(root, path.join(tmp, "site"), "/no-dist");
+  const title = (id: string) =>
+    /<title>([^<]*)<\/title>/.exec(fs.readFileSync(path.join(tmp, "site", "help", `${id}.html`), "utf8"))?.[1];
+  assert.equal(title("rig.dialog.run"), "Run it");
+  assert.equal(title("rig.page.start"), "The guide", "a whole page keeps the page's title");
 });

@@ -4,13 +4,16 @@
 // - the contents' checks (shared/reader/contents.ts): a toctree line naming no note, a note in two toctrees, a cycle,
 //   no start note; a note of a folder in no toctree only warns (it is an Other page, which the owner allows);
 // - the help ids: one of the hub's `export/help-ids.json` (the app's committed docs/export/) that no page documents
-//   (a `kit.msg.*` id only warns: the platform's guide documents the kit's messages), one a page names that the file
+//   (a `kit.msg.*` id the app's messages file lists is a help page of the export itself; one it doesn't only warns: the
+//   platform's guide documents the kit's messages), in every `export/**/help-ids.json`; one a page names that the file
 //   lacks, one whose `id#heading` names a heading its page hasn't, one that isn't a help id's shape (it names a file,
 //   help/<id>.html);
 // - a note or folder at the hub's root named `help` or `reader`: the export's own folders;
 // - a `reference` block naming no kind, a file the hub hasn't, or a file of another schema (the renderer says which);
 // - a link into another guide (`pb:<guide>/<page>#<heading>`): a guide the site hasn't (nor `--guides`) fails; with
-//   that guide's export given (`--guides`, server/guides.ts), a page or a heading it hasn't fails; without, it warns;
+//   that guide's export given (`--guides`, server/guides.ts), a page or a heading it hasn't fails; without, it warns, and
+//   says when the build has no address for the guide, so the link is shown as text (a link into the hub's own guide, the
+//   hub name's first word or the platform's, is a link to the page, checked as any link);
 // - pictures, as pbcheck.py checked screenshots: a `-light` picture without its `-dark` twin, or the reverse
 //   (shared/reader/pairs.ts), and a picture in the hub's `shots/` folder that no page shows.
 import fs from "node:fs";
@@ -18,7 +21,7 @@ import path from "node:path";
 import { pageId, slug } from "../shared/reader/book.ts";
 import { problemText, type Contents } from "../shared/reader/contents.ts";
 import { twinOf } from "../shared/reader/pairs.ts";
-import { guideLink, knownGuide } from "../shared/reader/guides.ts";
+import { guideBase, guideLink, knownGuide } from "../shared/reader/guides.ts";
 import { readExport, type GuideExport, type SiteGuides } from "./guides.ts";
 import type { Hub } from "./hub.ts";
 import { parse } from "./note.ts";
@@ -74,28 +77,67 @@ export function helpClaims(hub: Hub, pages: string[]): { id: string; note: strin
 /** One id of help-ids.json, with the words the app shows for it. */
 export type HelpIdEntry = { id: string; title?: string };
 
-/** The ids of the hub's help-ids.json; null when the hub has none (a hub that isn't an app's docs). */
-export function helpIdsFile(hub: Hub): { ids: HelpIdEntry[] } | { bad: string } | null {
-  let text: string;
+/** Every help-ids.json of the hub's export/ folder (the app's own `export/help-ids.json`, and the Launcher's and the
+ *  CLI's, `export/<name>/help-ids.json`), as hub paths, `export/help-ids.json` first. */
+export function helpIdFiles(hub: Hub): string[] {
+  let names: string[];
   try {
-    text = fs.readFileSync(hub.resolve(HELP_IDS), "utf8");
+    names = fs.readdirSync(hub.resolve("export"), { recursive: true, encoding: "utf8" });
   } catch {
-    return null;
+    return [];
   }
+  return names
+    .map((f) => f.split(path.sep).join("/"))
+    .filter((f) => f === "help-ids.json" || f.endsWith("/help-ids.json"))
+    .map((f) => `export/${f}`)
+    .sort((a, b) => (a === HELP_IDS ? -1 : b === HELP_IDS ? 1 : a.localeCompare(b)));
+}
+
+/** The ids of the hub's help-ids.json files (all of them: export/help-ids.json, export/<name>/help-ids.json); null
+ *  when the hub has none (a hub that isn't an app's docs). A file that can't be read says so, with its path. */
+export function helpIdsFile(hub: Hub): { ids: HelpIdEntry[] } | { bad: string; file: string } | null {
+  const files = helpIdFiles(hub);
+  if (!files.length) return null;
+  const ids: HelpIdEntry[] = [],
+    seen = new Set<string>();
+  for (const file of files) {
+    let j: { ids?: unknown };
+    try {
+      j = JSON.parse(fs.readFileSync(hub.resolve(file), "utf8"));
+    } catch (e) {
+      return { bad: (e as Error).message, file };
+    }
+    if (!Array.isArray(j?.ids)) return { bad: "it has no ids list", file };
+    for (const x of j.ids as { id?: unknown; title?: unknown }[])
+      if (typeof x?.id === "string" && !seen.has(x.id)) {
+        seen.add(x.id);
+        ids.push({ id: x.id, ...(typeof x.title === "string" ? { title: x.title } : {}) });
+      }
+  }
+  return { ids };
+}
+
+/** The kit's messages the hub's export files give in full (`from: "kit"` in an an `export/…/messages.json`): each app's
+ *  catalogue lists the kit messages it shows with their words, so the app's docs can say them with no network. */
+export function kitMessages(hub: Hub): Map<string, Record<string, unknown>> {
+  const out = new Map<string, Record<string, unknown>>();
+  let names: string[] = [];
   try {
-    const j = JSON.parse(text);
-    if (!Array.isArray(j?.ids)) return { bad: "it has no ids list" };
-    return {
-      ids: j.ids
-        .filter((x: { id?: unknown }) => typeof x?.id === "string")
-        .map((x: { id: string; title?: unknown }) => ({
-          id: x.id,
-          ...(typeof x.title === "string" ? { title: x.title } : {}),
-        })),
-    };
-  } catch (e) {
-    return { bad: (e as Error).message };
+    names = fs.readdirSync(hub.resolve("export"), { recursive: true, encoding: "utf8" });
+  } catch {
+    return out;
   }
+  for (const f of names.map((n) => n.split(path.sep).join("/")).sort()) {
+    if (f !== "messages.json" && !f.endsWith("/messages.json")) continue;
+    try {
+      const j = JSON.parse(fs.readFileSync(hub.resolve(`export/${f}`), "utf8"));
+      for (const m of Array.isArray(j?.messages) ? j.messages : [])
+        if (m && typeof m.id === "string" && m.from === "kit" && !out.has(m.id)) out.set(m.id, { ...m, from: "page" });
+    } catch {
+      /* not readable: the check says so for help-ids.json; a messages file is the reference block's to report */
+    }
+  }
+  return out;
 }
 
 /** Every problem of an export: `pages` the exported notes, `misses` what the renderer said of their links, `headings`
@@ -150,11 +192,19 @@ export function checkSite(o: {
       return err({ kind: "guide-unknown", ...at, message: `${m.target}: no guide ${l.guide} on the site` });
     const folder = o.guides?.exports?.[l.guide];
     if (!folder)
-      return warn({
-        kind: "guide-link",
-        ...at,
-        message: `${m.target}: a link into another guide, not checked without that guide's export`,
-      });
+      return warn(
+        guideBase(l.guide, o.guides) === null
+          ? {
+              kind: "guide-link-unplaced",
+              ...at,
+              message: `${m.target}: no address for the ${l.guide} guide (--guides gives it, --unreleased makes it next/), so the link is shown as text`,
+            }
+          : {
+              kind: "guide-link",
+              ...at,
+              message: `${m.target}: a link into another guide, not checked without that guide's export`,
+            },
+      );
     if (!exports.has(l.guide)) {
       const x = readExport(folder);
       exports.set(l.guide, x);
@@ -231,16 +281,20 @@ export function checkSite(o: {
       });
   claims.push(...(o.sections ?? []));
   const file = helpIdsFile(o.hub);
-  if (file && "bad" in file) err({ kind: "help-ids-file", note: HELP_IDS, message: `${HELP_IDS}: ${file.bad}` });
+  if (file && "bad" in file) err({ kind: "help-ids-file", note: file.file, message: `${file.file}: ${file.bad}` });
   else if (file) {
+    const found = helpIdFiles(o.hub),
+      names = found.length === 1 ? found[0] : "export/**/help-ids.json";
+    const kits = kitMessages(o.hub);
     const listed = new Set(file.ids.map((e) => e.id)),
       claimed = new Set(claims.map((c) => c.id));
     for (const c of claims)
       if (!listed.has(c.id))
-        err({ kind: "help-id-unknown", note: c.note, message: `help ${c.id}: ${HELP_IDS} has no such id` });
+        err({ kind: "help-id-unknown", note: c.note, message: `help ${c.id}: ${names} has no such id` });
     for (const { id } of file.ids) {
       if (claimed.has(id)) continue;
       const kit = id.startsWith("kit.msg.");
+      if (kit && kits.has(id)) continue; // the export's own help page says it, from the app's messages file
       (kit ? warn : err)({
         kind: "help-id-undocumented",
         note: HELP_IDS,

@@ -117,6 +117,9 @@ export type ReaderConf = {
   /** The note column's margin (malachite#397): "zen", "normal" (the default) or "fill"; anything else reads as
    *  "normal". */
   margin: "zen" | "normal" | "fill";
+  /** The hub is the platform guide (`platform = true`, written by hand; off unless it says so): its `reference
+   *  messages` blocks draw the kit's messages, and a `pb:paperboat/…` link in it is a link inside it. */
+  platform: boolean;
   /** Each key as reader.toml writes it, "" when it isn't there: Settings › Hub › Reader's rows. */
   written: Record<ReaderKey, string>;
   /** A key that reads as its default, and why (the pane says so). */

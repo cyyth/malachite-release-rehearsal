@@ -38,8 +38,14 @@ export type ReaderHub = {
   href?: (path: string) => string | undefined;
   /** The app that opens a file of another kind (`Simplicial`), installed or not. */
   owner?: (path: string) => string | undefined;
-  /** Where a link into another guide (`pb:`) goes in this build (guides.ts): its newest release unless given. */
+  /** Where a link into another guide (`pb:`) goes in this build (guides.ts): the address given, else `next/` of an
+   *  unreleased build; none otherwise (the link is its text). */
   guides?: Guides;
+  /** The guide this hub is (`paperboat` for the platform's): a `pb:` link into it is a link to its page here. */
+  own?: string;
+  /** The hub is the platform guide (reader.toml `platform = true`): its `reference messages` blocks draw the kit's
+   *  messages too, as the page every app's `kit.msg.*` help id lands on. */
+  platform?: boolean;
   /** Told of each link or embed in the note `from` that names no file of the hub (`kind` "link" or "embed"), of
    *  each link into another guide (`pb:`, "guide"), and of each `reference` block whose file can't be drawn (no kind,
    *  no file, another schema: "reference", `why` says which): the site export's `--check`. */

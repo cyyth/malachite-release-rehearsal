@@ -136,6 +136,13 @@ export function pictureSize(b: Buffer): { width: number; height: number } | null
   return box ? { width: Number(box[1]), height: Number(box[2]) } : null;
 }
 
+/** Whether reader.toml says `platform = true`: the hub is the platform guide (not a pane's key: written by hand, and
+ *  kept as written by every change of the others). */
+export function platformIn(text: string): boolean {
+  const l = linesOf(text.split("\n")).keys.get("platform");
+  return !!l && l.value.trim() === "true";
+}
+
 /** The hub's reader settings: each key as written, what the reader shows, and why a key reads as its default.
  *  `notes`: the hub's notes, for the first by path when `start` isn't one. */
 export function readerConf(hub: Hub, notes: string[]): ReaderConf {
@@ -190,6 +197,7 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     other = READER_DEFAULTS.other_pages;
   }
   return {
+    platform: platformIn(text),
     title: title || READER_TITLE,
     own: !!title,
     icon,
@@ -199,6 +207,20 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     written,
     wrong,
   };
+}
+
+/** The guide a hub is, for a `pb:` link into it: the platform's when reader.toml says so, else its name's first word
+ *  in lower case ("Julix docs" is `julix`); "" when the name gives none. */
+export function ownGuide(hub: Hub): string {
+  let text = "";
+  try {
+    text = fs.readFileSync(readerFile(hub.root), "utf8");
+  } catch {
+    /* none */
+  }
+  if (platformIn(text)) return "paperboat";
+  const w = hub.name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  return /^[a-z][a-z\d-]*$/.test(w) ? w : "";
 }
 
 /** A hub path's file, or null when it leaves the hub or is in its own folder. */

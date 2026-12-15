@@ -20,6 +20,7 @@ import type { ReaderConf } from "../shared/types.ts";
 import { type BookBuild, bookContents, pageId, pagePath, slug, withHeadingIds } from "../shared/reader/book.ts";
 import { guideBase, PLATFORM } from "../shared/reader/guides.ts";
 import { neighbours, type Contents, type Entry } from "../shared/reader/contents.ts";
+import { referenceHtml } from "../shared/reader/reference.ts";
 import { Control } from "./control.ts";
 import { Hub, HubError, paperboatHome } from "./hub.ts";
 import { Index } from "./noteIndex.ts";
@@ -31,6 +32,7 @@ import {
   checkSite,
   HELP_NAME,
   helpClaims,
+  kitMessages,
   helpIdsFile,
   type HeadingLink,
   type Miss,
@@ -280,6 +282,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
   const misses: Miss[] = [],
     headings = new Map<string, Set<string>>();
   const toHeadings: HeadingLink[] = [];
+  const headingText = new Map<string, string>(); // `page#heading id` to the heading's words, for a help page's title
   const ok = (p: string) => !p.split("/").some((s) => s.startsWith(".")); // never a dot folder's file
 
   // the hub's icon, as the bar shows it
@@ -310,6 +313,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
     });
     const body = withHeadingIds(page.html);
     headings.set(rel, new Set(body.headings.map((h) => h.id)));
+    for (const h of body.headings) headingText.set(`${pageId(rel)}#${h.id}`, h.text);
     const { prev, next } = neighbours(c, rel),
       at = c.order.indexOf(rel);
     const near = (p?: string) => (p ? { path: p, title: titles.get(p) ?? p } : undefined);
@@ -371,7 +375,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
   write("reader/search.json", `${JSON.stringify(search, null, 2)}\n`);
   const help = helpIds(hub, pages, sections);
   write("reader/help.json", `${JSON.stringify({ schema: HELP_SCHEMA, help }, null, 2)}\n`);
-  for (const [rel, page] of Object.entries(helpPages(hub, help, titles, guideBase(PLATFORM, so.guides))))
+  for (const [rel, page] of Object.entries(helpPages(hub, help, titles, guideBase(PLATFORM, so.guides), headingText)))
     write(rel, page);
 
   // the reader's script, styles and fonts, as the build made them
@@ -414,16 +418,33 @@ export function helpIds(hub: Hub, pages: string[], sections: Section[] = []): Re
   return out;
 }
 
+/** A help page of the export itself, for a kit message: the message as the app lists it (title, what it means, what to
+ *  do), read without script and without the network, and a link to the platform guide's page for it when the build
+ *  knows where that guide is. */
+function kitMessagePage(m: Record<string, unknown>, platformUrl?: string): string {
+  const title = String(m.title ?? m.id)
+    .split(/\s+/)
+    .join(" ");
+  const more = platformUrl
+    ? `<p class="pb-shared">More in <a href="${esc(platformUrl)}" target="_blank" rel="noreferrer">the Paperboat guide</a>.</p>\n`
+    : "";
+  return `<!doctype html>\n<html lang="en" data-app="malachite">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex">\n<title>${esc(title)}</title>\n<link rel="stylesheet" href="../reader.css">\n</head>\n<body>\n<main class="site-page">\n<article class="doc reader-doc">\n${referenceHtml({ app: "", kind: "messages", entries: [m] })}${more}</article>\n</main>\n</body>\n</html>\n`;
+}
+
 /** The help pages, `help/<id>.html` to its HTML: one for each id of `help` (help.json's), going on to its page and
- *  heading, and one for each `kit.msg.*` id of the hub's export/help-ids.json that no page documents, going on to the
- *  platform guide's help page for it (the Sphinx build sent those to the platform's Messages page). These are the
- *  addresses released apps open for F1 and Learn more (the kit's helpUrl), so they keep working as the docs move from
- *  Sphinx to a hub. Each is titled as the app names the id, else as its page. */
+ *  heading, and one for each `kit.msg.*` id of the hub's help-ids.json files that no page documents: a page of the
+ *  export itself with the message as the app's own export lists it (F1 reads it offline), else, with no such message
+ *  in the hub's export files, a redirect to the platform guide's help page when the build has an address for that guide
+ *  (`--guides`, or `--unreleased`'s next/); never one without a version. These are the addresses released apps open
+ *  for F1 and Learn more (the kit's helpUrl), so they keep working as the docs move from Sphinx to a hub. Each is
+ *  titled as the app names the id, else as its heading, else as its page. `headingText`: `page#heading id` to the
+ *  heading's words. */
 export function helpPages(
   hub: Hub,
   help: Record<string, string>,
   titles: Map<string, string>,
-  platform = guideBase(PLATFORM),
+  platform: string | null = guideBase(PLATFORM),
+  headingText: ReadonlyMap<string, string> = new Map(),
 ): Record<string, string> {
   const file = helpIdsFile(hub),
     listed = file && "ids" in file ? file.ids : [];
@@ -433,11 +454,18 @@ export function helpPages(
     const [page, heading] = at.split(/#(.*)/s),
       rel = `help/${id}.html`;
     const href = relUrl(rel, htmlOf(page)) + (heading ? `#${encodeURIComponent(heading)}` : "");
-    out[rel] = redirectHtml(named.get(id) ?? titles.get(pagePath(page)) ?? page, href);
+    const words = heading ? headingText.get(at) : undefined;
+    out[rel] = redirectHtml(named.get(id) ?? words ?? titles.get(pagePath(page)) ?? page, href);
   }
+  const kit = kitMessages(hub);
   for (const { id } of listed)
-    if (id.startsWith("kit.msg.") && !(id in help) && HELP_NAME.test(id))
-      out[`help/${id}.html`] = redirectHtml(named.get(id) ?? id, `${platform}help/${encodeURIComponent(id)}.html`);
+    if (id.startsWith("kit.msg.") && !(id in help) && HELP_NAME.test(id)) {
+      const there = platform === null ? undefined : `${platform}help/${encodeURIComponent(id)}.html`,
+        m = kit.get(id);
+      // no message in the hub's files and no address for the platform guide: no page (the check says the id has none)
+      if (m) out[`help/${id}.html`] = kitMessagePage(m, there);
+      else if (there) out[`help/${id}.html`] = redirectHtml(named.get(id) ?? id, there);
+    }
   return out;
 }
 

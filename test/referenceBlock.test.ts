@@ -69,12 +69,9 @@ test("Julix's messages: a section each, its help id in help.json and help/<id>.h
   const root = write(path.join(tmp, "docs"), DOCS),
     out = path.join(tmp, "site");
   const r = await siteOf(root, out, "/no-dist");
-  // documented by the block alone; the kit's messages left to the platform's guide (warnings)
-  assert.deepEqual(
-    r.problems.filter((p) => p.level === "error"),
-    [],
-  );
-  assert.deepEqual(r.problems.map((p) => p.message.split(":")[0]).sort(), KIT.map((id) => `help ${id}`).sort());
+  // documented by the block alone; the kit's messages by the export's own pages, from the file's kit entries
+  assert.deepEqual(r.problems, []);
+  for (const id of KIT) assert.ok(fs.existsSync(path.join(out, "help", `${id}.html`)), `${id}: a help page`);
   const help = JSON.parse(fs.readFileSync(path.join(out, "reader/help.json"), "utf8")).help;
   assert.deepEqual(help, Object.fromEntries(OWN.map((id) => [id, `messages#${id}`])));
   const page = fs.readFileSync(path.join(out, "messages.html"), "utf8");
@@ -88,6 +85,37 @@ test("Julix's messages: a section each, its help id in help.json and help/<id>.h
   for (const id of KIT) assert.ok(!page.includes(`id="${id}"`), `${id}: the platform's`);
   // On this page lists them, by the help id (search.json has the page's words)
   assert.match(page, /<p class="pb-shared">The messages every Paperboat app shows the same way/);
+});
+
+test("a hub that says it is the platform guide (reader.toml platform = true) draws the kit's messages too", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-reference-");
+  const root = write(path.join(tmp, "docs"), {
+    ...DOCS,
+    ".malachite/reader.toml": "platform = true\n",
+    "export/help-ids.json": JSON.stringify({
+      schema: "paperboat-help-ids/1",
+      ids: MESSAGES.map((m) => ({ id: m.id, kind: "message", title: m.title })),
+    }),
+  });
+  const out = path.join(tmp, "site");
+  const r = await siteOf(root, out, "/no-dist");
+  assert.deepEqual(r.problems, []);
+  const page = fs.readFileSync(path.join(out, "messages.html"), "utf8");
+  for (const id of [...OWN, ...KIT]) assert.ok(page.includes(`<h2 id="${id}">`), `${id}: its section`);
+  assert.ok(!page.includes("pb-shared"), "nothing left to the platform's guide: it is the platform's guide");
+  const help = JSON.parse(fs.readFileSync(path.join(out, "reader/help.json"), "utf8")).help;
+  for (const id of KIT) assert.equal(help[id], `messages#${id}`);
+  assert.match(
+    fs.readFileSync(path.join(out, "help", `${KIT[0]}.html`), "utf8"),
+    new RegExp(`url=\\.\\./messages\\.html#${KIT[0].replace(/\./g, "\\.")}"`),
+  );
+  // off by default: the same hub without the key leaves them out
+  fs.rmSync(path.join(root, ".malachite/reader.toml"));
+  const off = await siteOf(root, path.join(tmp, "off"), "/no-dist");
+  assert.ok(!fs.readFileSync(path.join(tmp, "off", "messages.html"), "utf8").includes(`id="${KIT[0]}"`));
+  assert.deepEqual(off.problems, []);
 });
 
 test("the block's file is a link of its note: backlinks and the graph see it", () => {
@@ -149,4 +177,41 @@ test("--check: a reference block of no kind, no file or another schema fails", {
       /<div class="nudge"[^>]*>[\s\S]*?Can't show <code>reference /,
     );
   }
+});
+
+test("the line on the shared entries links the platform guide's page, from --guides; with no address it is words", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-reference-");
+  const root = write(path.join(tmp, "docs"), DOCS);
+  await siteOf(root, path.join(tmp, "given"), "/no-dist", {
+    guides: { urls: { paperboat: "https://example.org/pb/0.4" } },
+  });
+  const page = fs.readFileSync(path.join(tmp, "given", "reference.html"), "utf8");
+  for (const [kind, at] of [
+    ["Shortcuts", "user/shortcuts"],
+    ["Commands", "user/commands"],
+    ["Settings", "user/settings"],
+  ])
+    assert.ok(
+      page.includes(
+        `<a href="https://example.org/pb/0.4/${at}.html" target="_blank" rel="noreferrer">the Paperboat ${kind} reference</a>`,
+      ),
+      `${kind}: its page, not the guide's start`,
+    );
+  await siteOf(root, path.join(tmp, "none"), "/no-dist");
+  const none = fs.readFileSync(path.join(tmp, "none", "reference.html"), "utf8");
+  assert.ok(none.includes("the Paperboat Shortcuts reference."));
+  assert.ok(!none.includes("paperboatlab.org"));
+  // the platform guide itself: a link to its own page
+  write(root, {
+    ".malachite/reader.toml": "platform = true\n",
+    "user/shortcuts.md": "# Shortcuts\n",
+    "index.md": "# Julix\n\n```toctree\n[[reference]]\n[[messages]]\n[[user/shortcuts]]\n```\n",
+  });
+  await siteOf(root, path.join(tmp, "own"), "/no-dist");
+  assert.match(
+    fs.readFileSync(path.join(tmp, "own", "reference.html"), "utf8"),
+    /<a href="user\/shortcuts\.html" target="_blank" rel="noreferrer">the Paperboat Shortcuts reference<\/a>/,
+  );
 });

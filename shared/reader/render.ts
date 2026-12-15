@@ -22,7 +22,7 @@ import {
   type ReaderHub,
   type Resolve,
 } from "./embeds.ts";
-import { guideBase, guideHref, isGuideHref, PLATFORM } from "./guides.ts";
+import { guideBase, guideLink, guideUrl, isGuideHref, PLATFORM } from "./guides.ts";
 import { createPath, decoded, dirOf, normal } from "./paths.ts";
 import { REFERENCE_KINDS, type ReferenceKind, readReference, referenceHtml, referenceOf } from "./reference.ts";
 
@@ -72,6 +72,17 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
         ? pictureHtml(hub, p, alt)
         : fileLink(hub, p, esc(label))
       : embedHtml(hub, p, part, alt, nested);
+  /** The platform guide's page `id` ("" its start) for a reference block's line on the shared entries: this hub's own
+   *  page when it is the platform's, else the guide's address in this build; null when there is none (text). */
+  const platformAt = (id: string): string | null => {
+    if (id && (hub.platform || hub.own === PLATFORM)) {
+      const p = resolve(`${id}.md`),
+        h = p && hub.href?.(p);
+      if (h) return h;
+    }
+    const base = guideBase(PLATFORM, hub.guides);
+    return base === null ? null : base + (id ? `${id}.html` : "");
+  };
   /** A reference block's tables or sections; a nudge, and the check told, when its file can't be read as its kind. */
   const reference = (kind: string, file: string, info: string) => {
     const f = REFERENCE_KINDS.includes(kind as ReferenceKind) ? hub.file?.(file) : undefined;
@@ -83,7 +94,7 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
       miss(info.trim(), "reference", d.why);
       return `<div class="nudge" role="status">${icon("warning")}<span>Can't show <code>${esc(info.trim())}</code>: ${esc(d.why)}.</span></div>\n`;
     }
-    return referenceHtml(d, { help: hub.help, platform: guideBase(PLATFORM, hub.guides) });
+    return referenceHtml(d, { help: hub.help, platformAt, kit: !!hub.platform });
   };
   const m = new Marked({ gfm: true });
   m.use({
@@ -185,9 +196,20 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
         if (/^(https?:|mailto:)/i.test(t.href))
           return `<a href="${esc(t.href)}" target="_blank" rel="noreferrer">${text}</a>`;
         if (isGuideHref(t.href)) {
-          // another guide's page: a web link, as this build places that guide; the export's check looks at it
+          // the hub's own guide: a link to its page here (the export's check looks at it as at any link)
+          const l = guideLink(t.href);
+          if (l && (hub.platform ? PLATFORM : hub.own) === l.guide) {
+            const at = resolve(`${l.page || "index"}.md`);
+            if (!at) {
+              miss(t.href, "link");
+              return text;
+            }
+            return fileLink(hub, l.heading ? `${at}#${l.heading}` : at, text);
+          }
+          // another guide's page: a web link, as this build places that guide; the export's check looks at it. With
+          // no address for it (a released build not told where the guide is) the link is its text.
           miss(t.href, "guide");
-          const url = guideHref(t.href, hub.guides);
+          const url = l && guideUrl(l, hub.guides);
           return url ? `<a href="${esc(url)}" target="_blank" rel="noreferrer">${text}</a>` : text;
         }
         if (/^[a-z][\w+.-]*:/i.test(t.href)) return text; // javascript:, file:, …: not a link here

@@ -66,12 +66,17 @@ const WHERE: Record<string, string> = {
   dialog: "In a dialog",
 };
 const LEVEL: Record<string, string> = { error: "Error", warning: "Warning", info: "Information", done: "Done" };
-/** Each kind's shared entries, in words, and the platform guide's reference page they are on. */
-const SHARED: Record<ReferenceKind, [string, string]> = {
-  keys: ["The keys every Paperboat app shares, such as {e}, are", "Shortcuts"],
-  commands: ["The commands every Paperboat app shares, such as {e}, are", "Commands"],
-  settings: ["The settings every Paperboat app shares, such as {e}, are", "Settings"],
-  messages: ["The messages every Paperboat app shows the same way, such as {e}, are", "Messages"],
+/** Each kind's shared entries, in words, the platform guide's reference page they are on, and that page's id in the
+ *  guide (its docs/user/: shortcuts, commands, settings and messages-launcher, the page of the kit's messages). */
+const SHARED: Record<ReferenceKind, [string, string, string]> = {
+  keys: ["The keys every Paperboat app shares, such as {e}, are", "Shortcuts", "user/shortcuts"],
+  commands: ["The commands every Paperboat app shares, such as {e}, are", "Commands", "user/commands"],
+  settings: ["The settings every Paperboat app shares, such as {e}, are", "Settings", "user/settings"],
+  messages: [
+    "The messages every Paperboat app shows the same way, such as {e}, are",
+    "Messages",
+    "user/messages-launcher",
+  ],
 };
 
 const kbd = (keys: unknown) => (str(keys) ? `<kbd>${esc(keys)}</kbd>` : "");
@@ -103,10 +108,20 @@ const appName = (app: string) => (app ? app[0].toUpperCase() + app.slice(1) : "T
 
 /** A reference block's HTML: the app's own entries, then (before the messages, after a table) the line on the shared
  *  ones, linking the platform guide. `help` hears each message section's id. */
-export function referenceHtml(d: ReferenceData, o: { platform?: string; help?: (id: string) => void } = {}): string {
+export function referenceHtml(
+  d: ReferenceData,
+  o: {
+    /** The platform guide's page `id` as an address, null for none (the line then names the page without a link). */
+    platformAt?: (id: string) => string | null;
+    help?: (id: string) => void;
+    /** The platform guide's own block: the kit's messages are its own, each a section. */
+    kit?: boolean;
+  } = {},
+): string {
   const { kind, entries } = d;
-  const own = entries.filter((e) => !sharedEntry(e, kind)),
-    common = entries.filter((e) => sharedEntry(e, kind));
+  const mine = (e: Entry) => !sharedEntry(e, kind) || (!!o.kit && kind === "messages");
+  const own = entries.filter(mine),
+    common = entries.filter((e) => !mine(e));
   let out = "";
   if (kind === "keys" && own.length) {
     const macs = own.some((e) => str(e.mac) && e.mac !== macOf(str(e.keys)));
@@ -172,7 +187,7 @@ export function referenceHtml(d: ReferenceData, o: { platform?: string; help?: (
         `<p>${esc(e.meaning)}</p>\n<p><strong>What to do:</strong> ${esc(e.fix)}</p>\n`;
     }
   if (common.length) {
-    const [sentence, page] = SHARED[kind];
+    const [sentence, page, at] = SHARED[kind];
     const sample = common
       .slice(0, 2)
       .map((e) =>
@@ -183,7 +198,11 @@ export function referenceHtml(d: ReferenceData, o: { platform?: string; help?: (
             : `<strong>${esc(e.label || e.key)}</strong>`,
       )
       .join(" and ");
-    const where = `<a href="${esc(o.platform ?? guideBase(PLATFORM))}" target="_blank" rel="noreferrer">the Paperboat ${page} reference</a>`;
+    const to = o.platformAt
+      ? o.platformAt(at)
+      : ((b) => (b === null ? null : b + (at ? `${at}.html` : "")))(guideBase(PLATFORM));
+    const words = `the Paperboat ${page} reference`;
+    const where = to ? `<a href="${esc(to)}" target="_blank" rel="noreferrer">${words}</a>` : words;
     const line = `<p class="pb-shared">${sentence.replace("{e}", sample)} in ${where}.</p>\n`;
     // before the messages, as after a message's section it would read as part of it; after a table
     out = kind === "messages" ? line + out : out + line;

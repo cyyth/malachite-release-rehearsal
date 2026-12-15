@@ -267,13 +267,27 @@ const FIXTURES: {
     also: ["error", "shot-not-shown"], // its twin, as well
   },
   {
-    name: "a link into another guide: a warning until its export is given",
+    name: "a link into another guide of a released build told no address for it: shown as text, and listed",
     change: {
       "stations/wiring.md": "---\nhelp: rig.panel.wires\n---\n# Wiring\n\n[Blocks](pb:simplicial/blocks)\n",
     },
-    kind: "guide-link",
+    kind: "guide-link-unplaced",
     level: "warning",
-    says: /^warning: stations\/wiring\.md: pb:simplicial\/blocks: a link into another guide/,
+    says: /^warning: stations\/wiring\.md: pb:simplicial\/blocks: no address for the simplicial guide/,
+  },
+  {
+    name: "a link into the hub's own guide to a page it hasn't",
+    change: {
+      "stations/wiring.md": "---\nhelp: rig.panel.wires\n---\n# Wiring\n\n[Nowhere](pb:rig/nowhere)\n",
+    },
+    kind: "link-to-nothing",
+    says: /^error: stations\/wiring\.md: pb:rig\/nowhere: a link to no file of the hub/,
+  },
+  {
+    name: "a help id of the Launcher's export (export/launcher/help-ids.json) that no page documents",
+    change: { "export/launcher/help-ids.json": helpIds("launcher.page.start") },
+    kind: "help-id-undocumented",
+    says: /^error: export\/help-ids\.json: help launcher\.page\.start: no page documents it$/,
   },
 ];
 
@@ -412,5 +426,37 @@ test("--check with the guides' exports: a good link, a missing page, a missing h
   assert.deepEqual(
     r.problems.map((p: SiteProblem) => [p.kind, p.message]),
     [["guide-export", "the simplicial guide's export can't be read: reader/contents.json: not there"]],
+  );
+});
+
+test("a link into the hub's own guide (its name's first word) is a link to the page, wherever the site is", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-own-");
+  const root = write(path.join(tmp, "rig"), {
+    ...DOCS,
+    "stations/wiring.md":
+      "---\nhelp: rig.panel.wires\n---\n# Wiring\n\n[the guide](pb:rig/getting-started#first-run) and [Blocks](pb:simplicial/blocks)\n",
+  });
+  const r = await siteOf(root, path.join(tmp, "site"), "/no-dist");
+  const page = fs.readFileSync(path.join(tmp, "site", "stations/wiring.html"), "utf8");
+  assert.match(
+    page,
+    /<a class="wl" data-wl="getting-started\.md#first-run" href="\.\.\/getting-started\.html#first-run">the guide<\/a>/,
+  );
+  assert.ok(!page.includes("paperboatlab.org"), "no address on the site, versioned or not");
+  assert.match(page, /and Blocks<\/p>/);
+  assert.deepEqual(
+    r.problems.map((p: SiteProblem) => [p.level, p.kind]),
+    [["warning", "guide-link-unplaced"]],
+  );
+  // a heading it hasn't is the check's, as for any link to a heading
+  write(root, {
+    "stations/wiring.md": "---\nhelp: rig.panel.wires\n---\n# Wiring\n\n[x](pb:rig/getting-started#nothing)\n",
+  });
+  const bad = await siteOf(root, path.join(tmp, "site2"), "/no-dist");
+  assert.deepEqual(
+    bad.problems.map((p: SiteProblem) => p.kind),
+    ["link-to-heading"],
   );
 });

@@ -10,7 +10,7 @@ import { parse, safeHref, serialize } from "../client/editor/noteDocument.ts";
 import { readGuides } from "../server/guides.ts";
 import type { HubError } from "../server/hub.ts";
 import { RENDER_JS, renderModule } from "../server/reader.ts";
-import { guideHref, guideLink, guideUrl, knownGuide } from "../shared/reader/guides.ts";
+import { guideBase, guideHref, guideLink, guideStart, guideUrl, knownGuide } from "../shared/reader/guides.ts";
 import { tempDir } from "./browser.ts";
 
 const LINK = "pb:paperboat/reference/interface#the-bar";
@@ -24,10 +24,14 @@ test("a pb: link read: the guide, the page and the heading; one with no guide or
     assert.equal(guideLink(bad), null, bad);
 });
 
-test("a released build: the guide's newest release on paperboatlab.org", () => {
-  assert.equal(guideHref(LINK), "https://paperboatlab.org/docs/paperboat/reference/interface.html#the-bar");
-  assert.equal(guideHref("pb:julix"), "https://paperboatlab.org/docs/julix/");
-  assert.equal(guideHref("pb:julix/run code"), "https://paperboatlab.org/docs/julix/run%20code.html");
+test("a released build with no address for the guide has none to give: never an unversioned one", () => {
+  assert.equal(guideHref(LINK), null);
+  assert.equal(guideHref("pb:julix"), null);
+  assert.equal(guideBase("paperboat"), null);
+  assert.equal(guideBase("paperboat", { urls: { julix: "https://x.org/j/" } }), null);
+  // the editor has no build: the guide's start
+  assert.equal(guideStart(LINK), "https://paperboatlab.org/docs/paperboat/");
+  assert.equal(guideStart("https://x.org"), null);
 });
 
 test("a next build (--unreleased): the guide's next/", () => {
@@ -46,9 +50,10 @@ test("a given map (--guides): its base URL for the guide it names; the others as
   assert.equal(guideHref("pb:lab/a/b", g), "https://lab.example.org/guide/a/b.html");
   assert.equal(guideHref("pb:julix/x", g), "https://paperboatlab.org/docs/julix/next/x.html");
   assert.equal(
-    guideUrl({ guide: "develop", page: "", heading: "a b" }),
-    "https://paperboatlab.org/docs/develop/#a%20b",
+    guideUrl({ guide: "develop", page: "", heading: "a b" }, { unreleased: true }),
+    "https://paperboatlab.org/docs/develop/next/#a%20b",
   );
+  assert.equal(guideUrl({ guide: "develop", page: "", heading: "a b" }), null);
   // the site's guides are known; another only when the map names it
   assert.ok(knownGuide("develop"));
   assert.ok(!knownGuide("lab"));
@@ -109,7 +114,7 @@ test("the editor keeps a pb: link as written and shows its address; any other sc
     string,
     { href?: string },
   ];
-  assert.equal(dom[1].href, "https://paperboatlab.org/docs/paperboat/reference/interface.html#the-bar");
+  assert.equal(dom[1].href, "https://paperboatlab.org/docs/paperboat/");
 });
 
 const skip = fs.existsSync(RENDER_JS) ? false : "no dist/render.js (npm run build)";
@@ -123,12 +128,9 @@ test("the renderer: a pb: link is a web link to the page, as the build places th
   };
   const md = `[the bar](${LINK}) and [blocks](pb:simplicial/blocks) and [odd](pb:) and [js](javascript:x)`;
   const html = r.renderNote(hub, "a.md", md);
-  assert.match(
-    html,
-    /<a href="https:\/\/paperboatlab\.org\/docs\/paperboat\/reference\/interface\.html#the-bar" target="_blank" rel="noreferrer">the bar<\/a>/,
-  );
-  assert.match(html, /<a href="https:\/\/paperboatlab\.org\/docs\/simplicial\/blocks\.html"/);
-  assert.match(html, /and odd and js<\/p>/, "pb: with no guide, and any other scheme: the text only");
+  // a released build told no address: the text, not a link to a page no version holds
+  assert.match(html, /<p>the bar and blocks and odd and js<\/p>/);
+  assert.ok(!html.includes("paperboatlab.org"));
   // (a paragraph is drawn twice to see whether it holds a card: the check counts each link once)
   assert.deepEqual([...new Set(misses)], [`guide ${LINK}`, "guide pb:simplicial/blocks", "guide pb:"]);
   const next = r.renderNote(
@@ -138,4 +140,19 @@ test("the renderer: a pb: link is a web link to the page, as the build places th
   );
   assert.match(next, /href="https:\/\/paperboatlab\.org\/docs\/paperboat\/next\/reference\/interface\.html#the-bar"/);
   assert.match(next, /href="https:\/\/x\.org\/s\/1\.0\/blocks\.html"/);
+  // the hub's own guide: a link to its page, not to the web
+  const own = r.renderNote(
+    {
+      ...hub,
+      own: "paperboat",
+      resolve: (l: string) => (l === "reference/interface.md" ? l : null),
+      href: (p: string) => p.replace(".md", ".html"),
+    },
+    "a.md",
+    "[the bar](pb:paperboat/reference/interface#the-bar) and [gone](pb:paperboat/nowhere)",
+  );
+  assert.match(
+    own,
+    /<a class="wl" data-wl="reference\/interface\.md#the-bar" href="reference\/interface\.html#the-bar">the bar<\/a> and gone/,
+  );
 });
