@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-keys/1",
   "app": "malachite",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "keys": [
     {
       "keys": "Ctrl N",
