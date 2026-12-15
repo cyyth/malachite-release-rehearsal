@@ -57,7 +57,15 @@ import { GridView, gridKeys, gridPaste, gridPlugins, setGridSay } from "./tableB
 import type { TableOptions } from "../SourceTableBar.tsx";
 import { Handles, blockEscape, blockKeys, blockSelection, overlayEscape } from "./handles.tsx";
 import { mediaOf } from "../files.tsx";
-import { EmbedView, inlineMedia, insertEmbed, type EmbedSlot, type EmbedSlots, type LinkActs } from "./embedBlock.ts";
+import {
+  EmbedView,
+  inlineMedia,
+  insertEmbed,
+  pickEmbed,
+  type EmbedSlot,
+  type EmbedSlots,
+  type LinkActs,
+} from "./embedBlock.ts";
 import { linkMenu } from "../blockLinks.ts";
 import { TocView, isToc, tocKey, tocKeys, tocPlugin, type TocLook } from "./toctreeBlock.ts";
 
@@ -577,6 +585,8 @@ export function BlockEditor({
     to: number;
     at: Rect;
     edit: boolean;
+    /** `![[`: what is picked is embedded, the '!' in front of the brackets part of it. */
+    embed: boolean;
     targets: EmbedTarget[];
   } | null>(null);
   const linked = useRef(false),
@@ -584,10 +594,10 @@ export function BlockEditor({
     tocRef = useRef(toc);
   linksRef.current = links;
   tocRef.current = toc;
-  const openLink = (v: EditorView, from: number, to: number, edit: boolean) => {
+  const openLink = (v: EditorView, from: number, to: number, edit: boolean, embed = false) => {
     linked.current = false;
     void (linksRef.current?.targets() ?? Promise.resolve([])).then((targets) =>
-      setLinkPop({ from, to, edit, targets, at: caretAt(v, from) }),
+      setLinkPop({ from, to, edit, embed, targets, at: caretAt(v, from) }),
     );
   };
   const act = useRef<InlineActs>({ math: () => {}, link: () => {}, follow: () => {} });
@@ -599,7 +609,8 @@ export function BlockEditor({
     },
     link: (pos) => {
       const v = viewRef.current;
-      if (v && linksRef.current) openLink(v, pos, pos + 1, true);
+      if (v && linksRef.current)
+        openLink(v, pos, pos + 1, true, (v.state.doc.nodeAt(pos)?.attrs.src as string | undefined)?.startsWith("!"));
     },
     follow: (t, part, wiki) => linksRef.current?.follow(t, part, wiki),
   };
@@ -816,10 +827,12 @@ export function BlockEditor({
           setTimeout(() => setMathPop({ pos: from, has: false, tex: "", at: caretAt(v, from) }));
           return true;
         }
-        // '[[': the link picker, over the first '[' (the second isn't typed)
+        // '[[': the link picker, over the first '[' (the second isn't typed); '![[': the same picker, over the '!' and
+        // the first '[' (what it picks is embedded), after a word too, as the reader reads `Look![[x]]`
         if (text === "[") {
           if (!before.endsWith("[") || !linksRef.current) return false;
-          openLink(v, from - 1, from, false);
+          const embed = before.endsWith("![");
+          openLink(v, from - (embed ? 2 : 1), from, false, embed);
           return true;
         }
         if (before && !/\s$/.test(before)) return false; // a/b, a URL: just a slash
@@ -1037,11 +1050,18 @@ export function BlockEditor({
       l = linkPop;
     linked.current = true;
     if (!v || !l) return;
+    if (l.embed && !l.edit && target) {
+      pickEmbed(v, l.from, l.to, target);
+      return;
+    }
     const old = l.edit ? v.state.doc.nodeAt(l.from) : null,
       words = old ? ((v.nodeDOM(l.from) as HTMLElement | null)?.firstChild?.textContent ?? "") : "";
     const alias = old ? /\|([^\]]*)\]\]$/.exec(old.attrs.src as string)?.[1] : undefined; // a re-picked link keeps its words
     const node = target
-      ? schema.nodes.lit.create({ src: `[[${target}${alias !== undefined ? `|${alias}` : ""}]]`, kind: "wiki" })
+      ? schema.nodes.lit.create({
+          src: `${l.embed ? "!" : ""}[[${target}${alias !== undefined ? `|${alias}` : ""}]]`,
+          kind: "wiki",
+        })
       : words
         ? schema.text(words)
         : null;

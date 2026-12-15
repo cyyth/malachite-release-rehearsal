@@ -400,7 +400,7 @@ function block(src: string, gap: string | null, kind: string, tail = ""): Node {
 }
 
 /** A paragraph that is only an image or only a ![[…]]: an embed block. */
-function asEmbed(n: Node): Node | null {
+export function asEmbed(n: Node): Node | null {
   if (n.type !== schema.nodes.paragraph || n.childCount !== 1) return null;
   const c = n.firstChild!;
   if (c.type === schema.nodes.image && !c.marks.length)

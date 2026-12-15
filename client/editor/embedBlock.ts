@@ -3,10 +3,11 @@
 // media; a draft (a new diagram from '/') is the drawing surface until Done writes the file.
 import type { MenuEntry } from "@paperboatlab/ui";
 import type { Node } from "prosemirror-model";
+import { closeHistory } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView, NodeView } from "prosemirror-view";
 import { linkMenu } from "../blockLinks.ts";
-import { schema } from "./noteDocument.ts";
+import { asEmbed, schema } from "./noteDocument.ts";
 
 /** Where a link's or embed's ⋯ and its right-click menu are drawn (the editor's React tree: BlockEditor), and what
  *  they offer (the page's `linkMenu`). A note that can't change has neither. */
@@ -169,6 +170,26 @@ export function insertEmbed(view: EditorView, attrs: Partial<EmbedAttrs>) {
     : view.state.tr.insert($from.after(), [node, schema.nodes.paragraph.create()]);
   const after = (empty ? at : $from.after()) + node.nodeSize + 1;
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after)));
+  view.focus();
+}
+
+/** `![[target]]` picked where `![` was typed (`from` to `to`): the line it makes alone is the card, written as it is
+ *  read back (`asEmbed`), the caret on a fresh line under it; anywhere else (in a sentence, a list item, a table
+ *  cell, a quote) the embed stays in its text, drawn as the reader draws one there. Its own step in the history. */
+export function pickEmbed(view: EditorView, from: number, to: number, target: string) {
+  const P = schema.nodes.paragraph,
+    $from = view.state.doc.resolve(from),
+    lit = schema.nodes.lit.create({ src: `![[${target}]]`, kind: "wiki" }),
+    card =
+      $from.depth === 1 && $from.parent.type === P && $from.parent.content.size === to - from
+        ? asEmbed(P.create(null, lit))
+        : null;
+  view.dispatch(closeHistory(view.state.tr)); // apart from the typing before it
+  const tr = card
+    ? view.state.tr.replaceWith($from.before(), $from.after(), [card, P.create()])
+    : view.state.tr.replaceWith(from, to, lit);
+  const after = card ? $from.before() + card.nodeSize + 1 : from + lit.nodeSize;
+  view.dispatch(closeHistory(tr.setSelection(TextSelection.create(tr.doc, after))).scrollIntoView());
   view.focus();
 }
 
