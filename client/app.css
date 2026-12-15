@@ -84,11 +84,14 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 /* a Markdown table in a note: a grid of hairlines; a data table in a card is the kit's .table */
 .doc table:not(.table) { border-collapse: collapse; margin: 0 0 12px; } .doc table:not(.table) :is(th, td) { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
 .doc img { max-width: 100%; border-radius: var(--radius-md); }
-.doc a { color: var(--text); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
-/* a link to a note or file: the deeper malachite (Malachite's own file colour), as Obsidian colours its links */
-a.wl, .wl { color: var(--file-malachite); font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--file-malachite) 35%, transparent); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color var(--motion); }
-a.wl:hover, .wl:hover { text-decoration-color: var(--file-malachite); }
-a.wl.miss, .wl.miss { color: var(--text-muted); text-decoration-style: dashed; }
+/* a link in a note, whatever it points at ([[note]], [text](note.md), a file, a heading, a web address): the app's accent
+   for the text (≥ 4.5:1 on the note, light and dark) and a softer accent underline, full on hover; a keyboard focus is
+   outlined. A link to something not written yet is muted and dashed, below. */
+.doc a, a.wl, .wl, .pm-doc .cm-lp-wiki, .note .edit.live .cm-live .cm-lp-link { color: var(--accent-text); font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-text) 45%, transparent); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color var(--motion); }
+.doc a:hover, a.wl:hover, .wl:hover, .pm-doc .cm-lp-wiki:hover, .note .edit.live .cm-live .cm-lp-link:hover { text-decoration-color: var(--accent-text); }
+.doc a:focus-visible, a.wl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+a.wl.miss, .wl.miss, .pm-doc .miss, .pm-doc .miss a, .pm-doc a:has(.miss) { color: var(--text-muted); text-decoration-style: dashed; text-decoration-color: var(--line-strong); }
+a.wl.miss:hover, .wl.miss:hover, .pm-doc .miss:hover, .pm-doc .miss a:hover, .pm-doc a:has(.miss):hover { text-decoration-color: var(--text-muted); }
 /* a link's or embed's ⋯ (ActionKey), on hover: Open, Rename…, Copy link, Edit, Move to trash (editor/BlockEditor.tsx, embedBlock.ts) */
 .pm-doc .pm-lacts, .pm-doc .pm-eacts { display: none; }
 .pm-doc .cm-lp-wiki:hover .pm-lacts, .pm-doc .pm-embed-link:hover .pm-lacts, .pm-doc .pm-lacts:focus-within, .pm-doc .pm-lacts.open { display: inline-flex; vertical-align: middle; margin-left: 2px; }
@@ -227,7 +230,6 @@ a.wl.miss, .wl.miss { color: var(--text-muted); text-decoration-style: dashed; }
 .note .edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .note .edit .pb-editor { flex: 1; }
 /* the note's editor reads like the page: no gutter, the note's column and type, links in the deeper malachite */
-.note .edit.live .cm-live .cm-lp-link { color: var(--file-malachite); }
 /* the note's own editor only (> each step), not a cell's small editor drawn inside it */
 .livecol > .pb-editor > .cm-editor > .cm-scroller { overflow: visible; font-family: var(--font-sans) !important; font-size: calc(var(--size-sm) * var(--note-scale, 1)) !important; line-height: 1.6 !important; }
 .livecol > .pb-editor > .cm-editor > .cm-scroller > .cm-gutters { display: none; }
@@ -458,7 +460,6 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 /* the one-mode editor: the note drawn as it reads, edited in place */
 .note .edit.blocks { overflow: auto; display: block; }
 .pm-doc.doc { padding: 0; max-width: none; outline: none; white-space: pre-wrap; word-wrap: break-word; min-height: 40vh; }
-.pm-doc .cm-lp-wiki { color: var(--file-malachite); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--file-malachite) 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
 .pm-doc .pm-embed-link { color: var(--text-muted); }
 .pm-doc .pm-check { margin: 0 6px 0 -20px; vertical-align: -1px; accent-color: var(--accent); }
 .pm-doc li:has(> p > .pm-check) { list-style: none; }
@@ -570,8 +571,7 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 /* a long note: blocks off screen skip layout, paint and hit testing (the browser's own, after every change under a
    still pointer), so a keystroke costs what is on screen, not the whole note; their place is kept by their last size */
 .pm-doc.pm-long > * { content-visibility: auto; contain-intrinsic-size: auto 1.6em; }   /* a long note only (its containment clips) */
-/* a link not written yet (a click creates it): muted, dashed */
-.pm-doc .miss, .pm-doc .miss a { color: var(--text-muted); text-decoration-style: dashed; }
+/* a link not written yet (a click creates it): muted, dashed (with the links, above) */
 /* a callout in the note (editor/calloutBlock.ts): an embedded note's look (.doc .callout), its first line the title */
 .pm-doc blockquote.pm-callout { color: var(--text); }   /* a callout's words, not a quote's muted ones */
 .pm-doc .callout-title-text { font-weight: 600; color: var(--role-text); }   /* as .doc's .callout-title, the first line */
