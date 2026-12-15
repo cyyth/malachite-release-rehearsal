@@ -2,6 +2,7 @@
 // ProseMirror over the document of noteDocument.ts: every change is the note's text again (`serialize`), untouched
 // blocks byte for byte. Blocks Malachite can't draw yet are `raw`, a quiet card kept as written.
 import {
+  describe,
   ActionKey,
   ActionMenu,
   Search,
@@ -493,8 +494,7 @@ const views = (
     el.className = "pm-raw";
     el.contentEditable = "false";
     el.innerHTML = `<span class="pm-raw-tag">kept as written</span><pre>${esc(node.attrs.src as string)}</pre>`;
-    el.title =
-      "Malachite doesn't draw this block yet: it is kept exactly as written (change it in its source: Ctrl K › Edit source)";
+    el.title = `Malachite doesn't draw this block yet: it is kept exactly as written (change it in its source: ${describe("Ctrl K")} › Edit source)`;
     return { dom: el };
   },
   math_block: (node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[]) =>

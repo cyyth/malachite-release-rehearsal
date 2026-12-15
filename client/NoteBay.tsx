@@ -1,7 +1,7 @@
 // The notes page's middle: the tabs, the open file's path, the note in Blocks or its source (or another kind of file), and the note's foot.
 import type { Extension } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
-import { AppMark, Key, Menu, type MenuEntry, type useToasts } from "@paperboatlab/ui";
+import { AppMark, describe, Key, Menu, type MenuEntry, type useToasts } from "@paperboatlab/ui";
 import {
   type DocStates,
   Editor,
@@ -467,7 +467,7 @@ export function NoteBay(o: NoteBayProps) {
                 size="sm"
                 kind="quiet"
                 onClick={() => setMode("blocks")}
-                title="Back to the note (Ctrl K › Back to the note)"
+                title={`Back to the note (${describe("Ctrl K")} › Back to the note)`}
               >
                 Back to the note
               </Key>
@@ -479,7 +479,7 @@ export function NoteBay(o: NoteBayProps) {
                   kind="quiet"
                   onClick={noteSize.smaller}
                   disabled={noteSize.size === NOTE_SIZES[0]}
-                  title="Smaller note text (Ctrl -)"
+                  title={`Smaller note text (${describe("Ctrl -")})`}
                   aria-label="Smaller note text"
                 >
                   −
@@ -488,7 +488,7 @@ export function NoteBay(o: NoteBayProps) {
                   type="button"
                   className="note-size-now"
                   onClick={noteSize.usual}
-                  title="Note text at its usual size (Ctrl 0)"
+                  title={`Note text at its usual size (${describe("Ctrl 0")})`}
                 >
                   {Math.round(noteSize.size * 100)} %
                 </button>
@@ -497,7 +497,7 @@ export function NoteBay(o: NoteBayProps) {
                   kind="quiet"
                   onClick={noteSize.bigger}
                   disabled={noteSize.size === NOTE_SIZES.at(-1)}
-                  title="Bigger note text (Ctrl =)"
+                  title={`Bigger note text (${describe("Ctrl =")})`}
                   aria-label="Bigger note text"
                 >
                   +

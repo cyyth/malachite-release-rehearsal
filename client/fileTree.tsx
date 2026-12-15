@@ -1,7 +1,7 @@
 // The Files panel's tree: the kit's FileTree over the hub's rows, with the file menu, drag and drop (a big folder asks
 // first) and undo; `describe`, a row's title and when it changed. In contents order (malachite#378) a ghost row's menu
 // holds its line's fixes, a drop between rows moves a toctree line, and a file dropped onto a folder takes its line.
-import { formatBytes } from "@paperboatlab/ui";
+import { describe as describeKeys, formatBytes } from "@paperboatlab/ui";
 import { type FileEntry, type FileHistory, FileTree, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { useCallback, useMemo, useRef } from "react";
@@ -129,7 +129,7 @@ export function useFileTree(o: FileTreeOf) {
                     setAsk({
                       help: HELP["move-folder"],
                       title: `Move ${src.name} to ${target ? `${target.path}/` : "the top of the hub"}?`,
-                      note: `It holds ${n} files. Undo or Ctrl Z in Files brings it back.`,
+                      note: `It holds ${n} files. Undo or ${describeKeys("Ctrl Z")} in Files brings it back.`,
                       ok: "Move",
                       run: () => act.current.move(src.path, to),
                     });

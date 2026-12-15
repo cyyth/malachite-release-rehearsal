@@ -120,3 +120,6 @@ export async function filesMore(page: Page, name: string | RegExp) {
     .or(page.getByRole("menu", { name: "Files" }).getByRole("menuitemcheckbox", { name }))
     .click();
 }
+
+/** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, malachite#243). */
+export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";

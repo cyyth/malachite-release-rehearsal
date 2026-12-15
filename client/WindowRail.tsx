@@ -23,14 +23,14 @@ export function WindowRail(o: WindowRailProps) {
       page={page}
       onPage={(p) => setPage(p as Page)}
       pages={[
-        { id: "notes", label: "Notes", icon: "a-notes", keys: "Alt+1", count: nRunning ? "live" : mdCount },
-        { id: "views", label: "Views", icon: "a-views", keys: "Alt+2" },
-        { id: "graph", label: "Graph", icon: "a-trace", keys: "Alt+3" },
-        { id: "log", label: "Log", icon: "a-log", keys: "Alt+4" },
+        { id: "notes", label: "Notes", icon: "a-notes", keys: "Alt 1", count: nRunning ? "live" : mdCount },
+        { id: "views", label: "Views", icon: "a-views", keys: "Alt 2" },
+        { id: "graph", label: "Graph", icon: "a-trace", keys: "Alt 3" },
+        { id: "log", label: "Log", icon: "a-log", keys: "Alt 4" },
       ]}
       foot={[
-        { id: "search", label: "Search", icon: "search", keys: "Ctrl+K" },
-        { id: "settings", label: "Settings", icon: "a-settings", keys: "Ctrl+," },
+        { id: "search", label: "Search", icon: "search", keys: "Ctrl K" },
+        { id: "settings", label: "Settings", icon: "a-settings", keys: "Ctrl ," },
         { id: "help", label: "Help", icon: "question", keys: "F1" },
       ]}
       onFoot={(id) => {

@@ -26,7 +26,7 @@ import {
   type NodeProps,
   type OnConnect,
 } from "@xyflow/react";
-import { Key } from "@paperboatlab/ui";
+import { describe, Key } from "@paperboatlab/ui";
 import { useUndo } from "@paperboatlab/ui/canvas";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -586,10 +586,10 @@ function Surface({ diagram, path, readOnly: ro = false, done, onDone, onCancel, 
               setEdges((es) => es.filter((x) => !x.selected));
             }}
           />
-          <Key size="sm" kind="quiet" disabled={!canUndo} title="Undo (Ctrl Z)" onClick={undo}>
+          <Key size="sm" kind="quiet" disabled={!canUndo} title={`Undo (${describe("Ctrl Z")})`} onClick={undo}>
             Undo
           </Key>
-          <Key size="sm" kind="quiet" disabled={!canRedo} title="Redo (Ctrl Shift Z)" onClick={redo}>
+          <Key size="sm" kind="quiet" disabled={!canRedo} title={`Redo (${describe("Ctrl Shift Z")})`} onClick={redo}>
             Redo
           </Key>
         </div>

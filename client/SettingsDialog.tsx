@@ -1,6 +1,7 @@
 // The Settings dialog: General, Malachite, Editor, Hub and Shortcuts. The page owns what each page changes; this
 // file lays the pages out and says what is fixed.
 import {
+  describe,
   AppSettings,
   GeneralSettings,
   Key,
@@ -77,7 +78,10 @@ export function SettingsDialog({
             <>
               <AppSettings app="malachite" settings={shared} set={set} />
               <SettingsSection title="Notes">
-                <SettingRow label="A note opens in" hint="Its Markdown is in View › Edit source, also in Ctrl K">
+                <SettingRow
+                  label="A note opens in"
+                  hint={`Its Markdown is in View › Edit source, also in ${describe("Ctrl K")}`}
+                >
                   <span className="set-fact">Blocks</span>
                 </SettingRow>
                 <SettingRow
