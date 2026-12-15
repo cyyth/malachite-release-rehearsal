@@ -29,7 +29,7 @@ if (process.argv[2] !== "settings") { console.log("[]"); process.exit(0); }
 const s = JSON.parse(fs.readFileSync(f, "utf8")), p = JSON.parse(input);
 for (const [k, v] of Object.entries(p)) if (["string", "number", "boolean"].includes(typeof v)) s[k] = v;
 s.rev = (s.rev ?? 0) + 1;
-fs.writeFileSync(f, JSON.stringify(s));
+fs.writeFileSync(f + ".tmp", JSON.stringify(s)); fs.renameSync(f + ".tmp", f); // whole, as the CLI writes it
 console.log(JSON.stringify(s));
 `,
     { mode: 0o755 },
@@ -136,7 +136,7 @@ const fs = require("node:fs"), f = ${JSON.stringify(file)};
 if (process.argv[2] !== "settings") { console.log("[]"); process.exit(0); }
 const s = JSON.parse(fs.readFileSync(f, "utf8")), p = JSON.parse(fs.readFileSync(0, "utf8"));
 for (const [k, v] of Object.entries(p)) if (["string", "number", "boolean"].includes(typeof v)) s[k] = v;
-fs.writeFileSync(f, JSON.stringify(s));
+fs.writeFileSync(f + ".tmp", JSON.stringify(s)); fs.renameSync(f + ".tmp", f); // whole, as the CLI writes it
 console.log(JSON.stringify(s));
 `,
     { mode: 0o755 },

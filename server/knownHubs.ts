@@ -87,9 +87,7 @@ function save(list: Known[]) {
           `\n[[hub]]\nid = ${JSON.stringify(k.id)}\npath = ${JSON.stringify(k.path)}\nplace = ${JSON.stringify(k.place)}\n`,
       )
       .join("");
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, f);
+  writeWhole(f, text);
 }
 
 /** Adds a hub, or notes where it is now (opened from another folder after a move); an example where it is never. */
@@ -191,19 +189,53 @@ export function hubAbove(p: string): string | null {
 export type RecentEntry = { kind: "folder" | "hub" | "file"; path: string; hub?: string; app?: string; at: number };
 const RECENT_MAX = 40;
 
+/** A store file as it is: null when there is none, `broken` when it is there and no JSON. Another writer may be
+ *  mid-write (a Windows rename, an app that writes in place), so a file that doesn't parse is read again a few
+ *  times before it is called broken. */
+function readStore(name: string): { value: any; broken: boolean } {
+  const f = path.join(paperboatHome(), name);
+  for (let i = 0; ; i++) {
+    let text: string;
+    try {
+      text = fs.readFileSync(f, "utf8");
+    } catch {
+      return { value: null, broken: false };
+    }
+    try {
+      return { value: JSON.parse(text), broken: false };
+    } catch {
+      if (i >= 3) return { value: null, broken: text.trim() !== "" };
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (i + 1));
+    }
+  }
+}
 function readJson(name: string): any {
+  return readStore(name).value;
+}
+/** A temp file beside `f`, written and synced, then renamed over it: a reader sees the old file or the new, never
+ *  half, and a crash or a full disk leaves the old one. */
+function writeWhole(f: string, text: string) {
+  const tmp = `${f}.${process.pid}.tmp`;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
   try {
-    return JSON.parse(fs.readFileSync(path.join(paperboatHome(), name), "utf8"));
-  } catch {
-    return null;
+    const fd = fs.openSync(tmp, "w", 0o600);
+    try {
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, f);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
   }
 }
 function writeJson(name: string, value: unknown) {
-  const f = path.join(paperboatHome(), name),
-    tmp = `${f}.${process.pid}.tmp`;
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
-  fs.renameSync(tmp, f);
+  const f = path.join(paperboatHome(), name);
+  // a file that is there and no JSON is someone's: kept aside, never written over (as `paperboat settings set` does)
+  if (readStore(name).broken) fs.renameSync(f, `${f}.bad-${Date.now()}`);
+  writeWhole(f, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 /** Everything opened, newest first, every app's (each shows its own files and every folder and hub). An example
