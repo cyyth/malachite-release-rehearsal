@@ -262,18 +262,17 @@ export function malachiteCommands(c: CommandsOf): Command[] {
       run: () => c.on.toggle("r"),
     },
     { ...focusCommand({ on: !!c.ws && c.focus.on, onToggle: c.focus.onToggle }), when: HUB, ...noHub },
-    ...(["important", "all"] as const).map(
-      (v): Command => ({
-        id: `view.${v}Files`,
-        label: `Show ${v} files`,
-        menu: "view",
-        group: "files",
-        checked: !!c.ws && c.files === v,
-        when: HUB,
-        ...noHub,
-        run: () => c.on.setFiles(v),
-      }),
-    ),
+    // the one toggle (Important files is what a hub shows): the Files head's ⋯ has the same
+    {
+      id: "view.allFiles",
+      label: "All files",
+      menu: "view",
+      group: "files",
+      checked: !!c.ws && c.files === "all",
+      when: HUB,
+      ...noHub,
+      run: () => c.on.setFiles(c.files === "all" ? "important" : "all"),
+    },
     // the note's Markdown, raw (CodeMirror), and back: the one way to the source
     {
       id: "view.source",

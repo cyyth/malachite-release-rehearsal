@@ -1,6 +1,7 @@
 // The notes page's left panel: the hub's files as a tree, or the trash. Its head is the kit's Files head (paperboat-ui#381):
-// New note and New folder, and ⋯ with Important files only, Collapse all, the order (contents or by name, malachite#378)
-// and the trash. Important files only, while it is on, marks ⋯ and shows a chip under the head.
+// New note and New folder, and ⋯ with Collapse all, All files, the order (contents or by name, malachite#378) and the
+// trash. The panel shows the hub's important files; All files, off until the user turns it on, adds the rest. Neither
+// state has a mark or a chip: the kit's filter (a chip while it hides rows) is for a filter the user sets, and this isn't.
 import type { usePanelFit, useToasts } from "@paperboatlab/ui";
 import { FilesPanel as Files } from "@paperboatlab/ui/files";
 import type { JSX } from "react";
@@ -79,6 +80,12 @@ export function FilesPanel(o: FilesPanelProps) {
                     { id: "new-file", label: "New note", shortcut: "Ctrl N", run: () => newNote("") },
                     { id: "new-folder", label: "New folder", run: () => actions.newFolder("") },
                   ]),
+              {
+                id: "all-files",
+                label: "All files",
+                checked: allFiles,
+                run: () => setShownFiles(allFiles ? "important" : "all"),
+              },
               // the order: Contents order is greyed, with why, in a hub whose start note has no toctree (the tree is
               // then by name)
               {
@@ -103,15 +110,6 @@ export function FilesPanel(o: FilesPanelProps) {
               },
               ...(ro ? [] : [{ id: "trash", label: "Trash", icon: "trash" as const, run: () => setTrashOpen(true) }]),
             ]
-      }
-      filter={
-        trashOpen
-          ? undefined
-          : {
-              label: "Important files only",
-              on: !allFiles,
-              toggle: () => setShownFiles(allFiles ? "important" : "all"),
-            }
       }
       collapseAll={trashOpen ? undefined : collapseAll}
     >

@@ -274,17 +274,8 @@
       "from": "kit"
     },
     {
-      "id": "view.importantFiles",
-      "label": "Show important files",
-      "menu": [
-        "View"
-      ],
-      "keys": [],
-      "when": "a hub is open"
-    },
-    {
       "id": "view.allFiles",
-      "label": "Show all files",
+      "label": "All files",
       "menu": [
         "View"
       ],

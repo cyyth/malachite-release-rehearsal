@@ -1,7 +1,7 @@
-// End to end in a browser: the Files panel's Important files only filter, in its ⋯ menu. All is the default; Important
-// (a mark on ⋯ and a chip under the head that clears it) leaves the settings and what a build writes out of the tree and Search; All shows them; the choice is kept in
-// malachite.toml, so another window has it; Ctrl K and the View menu switch it too; a minor file open in Important
-// stays in the tree, marked hidden; an example (read-only) does the same. Needs the built page and a Chrome, as
+// End to end in a browser: the Files panel's All files toggle, in its ⋯ menu. Important files is the default and has
+// no mark or chip; it leaves the settings and what a build writes out of the tree and Search; All files shows them; the
+// choice is kept in settings.json, so another window has it; Ctrl K and the View menu switch it too; a minor file open
+// in Important stays in the tree, marked hidden (but never in the hub's own .malachite); an example (read-only) does the same. Needs the built page and a Chrome, as
 // keys.test.ts. PB_SHOTS=<dir> keeps a screenshot of each mode, light and dark.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -25,7 +25,7 @@ const FILES = {
   "views/board.toml": 'name = "Board"\n',
 };
 
-test("Important files by default, All by the toggle, kept for every window; Ctrl K and View switch it; an example the same", {
+test("Important files by default, All files by the toggle, kept for every window; Ctrl K and View switch it; an example the same", {
   skip,
   timeout: 120_000,
 }, async () => {
@@ -67,9 +67,9 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       (await page.getByRole("tree", { name: "Hub" }).getByRole("treeitem").allInnerTexts()).map((t) =>
         t.split("\n")[0].trim(),
       );
-    // Important files only: a check in the head's ⋯, a mark on ⋯ and a chip under the head while it is on (Important)
-    const toggle = (page: Page) => ({ click: () => filesMore(page, "Important files only") });
-    const important = async (page: Page) => (await page.locator(".files-chip").count()) === 1;
+    // All files: a check in the head's ⋯; neither state has a mark on ⋯ or a chip under the head
+    const toggle = (page: Page) => ({ click: () => filesMore(page, "All files") });
+    const chip = async (page: Page) => (await page.locator(".files-chip").count()) === 1;
     const shoot = async (page: Page, name: string) => {
       if (!shots) return;
       for (const scheme of ["light", "dark"] as const) {
@@ -99,9 +99,23 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       return got.join("\n");
     };
 
-    // All is the default: every file, no chip, ⋯ not marked
+    // Important files is the default: the user's own files, no chip, ⋯ not marked, nothing written
     const one = await open();
-    assert.equal(await important(one), false, "All: no chip under the head");
+    assert.equal(await chip(one), false, "Important: no chip under the head");
+    assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
+    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
+    let shown = await rows(one);
+    for (const r of ["Project.toml", ".malachite", "build", "views"])
+      assert.ok(!shown.includes(r), `${r} hidden in Important: ${shown}`);
+    assert.doesNotMatch(await searched(one, "Project"), /Project\.toml/, "Search follows the mode");
+    assert.equal(shownIn(), undefined, "the default is not saved");
+    await shoot(one, "important");
+
+    // All files, from ⋯: the settings, the Julia environment, the build, the view. Kept in settings.json (every Malachite
+    // window's); no chip and no mark for it either
+    await toggle(one).click();
+    await waitFor(() => shownIn() === "all");
+    assert.equal(await chip(one), false, "All files: no chip");
     assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     // each row waited for (the tree may draw them over more than one paint), not one snapshot
     for (const r of ["Project.toml", ".malachite", "sim", "views"])
@@ -114,29 +128,7 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
     await one.getByRole("treeitem", { name: /^sim\/build/ }).waitFor();
     await shoot(one, "all");
 
-    // Important files only, from ⋯: the user's own files; not the hub's settings, the Julia environment, the build, the
-    // view. ⋯ is marked and the chip under the head says so; it is kept in settings.json (every Malachite window's)
-    await toggle(one).click();
-    await waitFor(() => shownIn() === "important");
-    assert.equal(await important(one), true, "Important: the chip is under the head");
-    assert.equal(await one.locator(".files-more-key[data-marked]").count(), 1, "and ⋯ is marked");
-    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
-    let shown = await rows(one);
-    for (const r of ["Project.toml", ".malachite", "build", "views"])
-      assert.ok(!shown.includes(r), `${r} hidden in Important: ${shown}`);
-    assert.doesNotMatch(await searched(one, "Project"), /Project\.toml/, "Search follows the mode");
-    await shoot(one, "important");
-
-    // the chip's key clears the filter: All again
-    await one.locator(".files-chip").getByRole("button").click();
-    await waitFor(() => shownIn() === "all");
-    assert.equal(await important(one), false, "the chip is gone");
-    await one
-      .getByRole("treeitem", { name: /^Project\.toml/ })
-      .first()
-      .waitFor();
-
-    // this window's next paint has All: the page reads the settings before it draws
+    // this window's next paint has All files: the page reads the settings before it draws
     await one.reload();
     await one.getByRole("treeitem", { name: /^Project\.toml/ }).waitFor();
 
@@ -167,14 +159,14 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       "the hub's own stays where it is",
     );
 
-    // another window reads it from the file; there Ctrl K › Show important files switches back
+    // another window reads it from the file; there Ctrl K › All files switches it off
     const two = await open();
     await two.getByRole("treeitem", { name: /^Project\.toml/ }).waitFor();
-    assert.equal(await important(two), false, "All: no chip");
+    assert.equal(await chip(two), false, "no chip");
     await two.getByRole("treeitem", { name: /^Project\.toml/ }).click(); // open while shown
     await two.keyboard.press("ControlOrMeta+k");
-    await two.keyboard.type("Show important files");
-    await two.getByRole("option", { name: /Show important files/ }).click();
+    await two.keyboard.type("All files");
+    await two.getByRole("option", { name: /All files/ }).click();
     await waitFor(() => shownIn() === "important");
     // the open file stays in the tree, marked hidden; the others go
     await two
@@ -182,15 +174,13 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       .getByText("hidden")
       .waitFor();
     assert.ok(!(await rows(two)).includes("views"));
-    // the View menu has both, the current one checked
+    // the View menu has the same toggle, off now
     await two.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
-    assert.equal(
-      await two.getByRole("menuitemcheckbox", { name: "Show important files" }).getAttribute("aria-checked"),
-      "true",
-    );
-    await two.getByRole("menuitemcheckbox", { name: "Show all files" }).click();
+    assert.equal(await two.getByRole("menuitemcheckbox", { name: "All files" }).getAttribute("aria-checked"), "false");
+    await two.getByRole("menuitemcheckbox", { name: "All files" }).click();
     await waitFor(() => shownIn() === "all");
     await toggle(two).click();
+    await waitFor(() => shownIn() === "important");
 
     // an example (read-only): the same toggle, the same files hidden, and its goldens with them
     const r = await fetch(`${url}api/workspace`, {
@@ -206,6 +196,104 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
       assert.ok(!shown.includes(r), `${r} hidden in the example: ${shown}`);
     await toggle(three).click();
     await three.getByRole("treeitem", { name: /^index\.json/ }).waitFor();
+  } finally {
+    await close();
+  }
+});
+
+// a hub as Malachite leaves it (malachite#476): its own folder holds the settings, the history, the activity log and the
+// trash. Important files, which is what a hub shows first, leaves all of it out of the tree, Ctrl K and the count,
+// even when a file in it is open; All files shows it, and the choice is kept.
+test("a hub's own .malachite is never in Important files, the default; All files shows it", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("malachite-own-");
+  const hub = path.join(tmp, "hub");
+  write(hub, {
+    ".malachite/hub.toml": 'id = "h_owntest"\nname = "own"\nschema = 3\n',
+    ".malachite/history/laptop.bundle": "bundle",
+    ".malachite/log/laptop/2026-12.jsonl": "{}\n",
+    ".malachite/trash/2026-12-10T15-50-53-467Z-b58a85/old.md": "# old\n",
+    "a.md": "# A\n",
+    "tools/fit.jl": "1 + 1\n",
+  });
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const settings = path.join(tmp, "home", "settings.json");
+    const saved = () => {
+      try {
+        return JSON.parse(fs.readFileSync(settings, "utf8"))["malachite.files"];
+      } catch {
+        return undefined;
+      }
+    };
+    const open = async (): Promise<Page> => {
+      const page = await (await browser.newContext({ viewport: { width: 1100, height: 640 } })).newPage();
+      await page.goto(url);
+      await page.getByRole("treeitem", { name: /^a\.md/ }).waitFor();
+      return page;
+    };
+    const rows = async (page: Page) =>
+      (await page.getByRole("tree", { name: "Hub" }).getByRole("treeitem").allInnerTexts()).map((t) =>
+        t.split("\n")[0].trim(),
+      );
+    const count = async (page: Page) => (await page.locator(".mfiles small").first().innerText()).trim();
+    const searched = async (page: Page, q: string) => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.keyboard.type(q);
+      await page.waitForTimeout(600);
+      const got = await page.getByRole("option").allInnerTexts();
+      await page.keyboard.press("Escape");
+      return got.join("\n");
+    };
+
+    // no saved choice: Important files, with nothing to say so (no chip, ⋯ unmarked), and none of .malachite
+    const one = await open();
+    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
+    assert.deepEqual(await rows(one), ["tools", "a.md"]);
+    assert.equal(await one.locator(".files-chip").count(), 0, "the default has no chip");
+    assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
+    assert.equal(await count(one), "2", "the count has its two files");
+    assert.equal(await searched(one, "hub.toml"), "", "Ctrl K finds nothing of .malachite");
+    assert.equal(saved(), undefined, "the default is not written");
+
+    // ⋯ offers All files, off: one check in the menu, and the other two places have the same name
+    await one.getByRole("button", { name: /^More in Files/ }).click();
+    const item = one.getByRole("menu", { name: "Files" }).getByRole("menuitemcheckbox", { name: "All files" });
+    assert.equal(await item.getAttribute("aria-checked"), "false");
+    await item.click();
+    await waitFor(() => saved() === "all");
+    await one.getByRole("treeitem", { name: /^\.malachite/ }).waitFor();
+    assert.equal(await one.locator(".files-chip").count(), 0, "All files has no chip either");
+    await one.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
+    assert.equal(await one.getByRole("menuitemcheckbox", { name: "All files" }).getAttribute("aria-checked"), "true");
+    await one.keyboard.press("Escape");
+    await one.locator('.file-row[data-path=".malachite"]').focus();
+    await one.keyboard.press("ArrowRight");
+    await one.getByRole("treeitem", { name: /^hub\.toml/ }).waitFor();
+
+    // the hub's settings open in All files: it is a file of the open hub like any other. Turn All files off from Ctrl K
+    // (the same name), and .malachite goes from the tree although its file stays open in its tab
+    await one.getByRole("treeitem", { name: /^hub\.toml/ }).click();
+    await one.locator(".cm-content").waitFor();
+    await one.keyboard.press("ControlOrMeta+k");
+    await one.keyboard.type("All files");
+    await one.getByRole("option", { name: /All files/ }).click();
+    await waitFor(() => saved() === "important");
+    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
+    await one.waitForTimeout(500);
+    assert.deepEqual(await rows(one), ["tools", "a.md"], "the open .malachite/hub.toml has no row in Important files");
+    await one.reload();
+    await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
+    await one.waitForTimeout(500);
+    assert.deepEqual(await rows(one), ["tools", "a.md"], "and still none when the window opens again");
+
+    // a saved choice is kept: All
+    fs.writeFileSync(settings, '{"malachite.files":"all"}');
+    const two = await open();
+    await two.getByRole("treeitem", { name: /^\.malachite/ }).waitFor();
+    assert.equal(await count(two), "2");
   } finally {
     await close();
   }

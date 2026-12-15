@@ -120,8 +120,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   );
   const look: CodeLook = useMemo(() => ({ settings: editor, appTheme: shown }), [editor, shown]);
   const shownFiles = shared["malachite.files"],
-    setShownFiles = (v: "important" | "all") => set("malachite.files", v); // All files (the default) or Important files only
-  const allFiles = shownFiles !== "important";
+    setShownFiles = (v: "important" | "all") => set("malachite.files", v); // Important files (the default) or All files
+  const allFiles = shownFiles === "all";
   // Files' order (malachite#378): the hub's contents (index.md's toctree), or by name
   const filesOrder: FilesOrder = shared["malachite.files.order"] === "name" ? "name" : "contents",
     setFilesOrder = (v: FilesOrder) => set("malachite.files.order", v);
@@ -435,7 +435,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const missing = useMemo(() => (note ? missingIn(note.body, note.path, resolve) : []), [note, resolve]);
 
   // the hub's files as the kit's tree rows: in Important files, no minor one but the open file (and its folders),
-  // which says it is hidden there
+  // which says it is hidden there. Never the hub's own .malachite: it is not a file of the user's, and its file may
+  // be open (the hub's settings) without the folder ever showing (malachite#476)
   const shownPath = revealed?.path ?? current;
   const entries = useMemo(() => {
     const out: FileEntry[] = [];
@@ -443,7 +444,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     const walk = (es: Entry[], depth: number) => {
       for (const e of es) {
         const hidden = !allFiles && e.minor;
-        if (hidden && shownPath !== e.path && !shownPath?.startsWith(`${e.path}/`)) continue;
+        if (hidden && (e.path === ".malachite" || (shownPath !== e.path && !shownPath?.startsWith(`${e.path}/`))))
+          continue;
         const badge = conflict.has(e.path) ? "conflict" : hidden && e.kind === "file" ? "hidden" : undefined;
         const at = out.push({
           path: e.path,
