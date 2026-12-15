@@ -38,6 +38,11 @@ async function drawPage(up: string) {
   const here = pageOfUrl(location.href, root) ?? { page: null, hash: "" };
   const initial = here.page ? readPage(document, location.href, root, here.page) : null;
   document.documentElement.dataset.app = "malachite";
+  // the head's icon link is written relative to this page. Moving between pages changes the address, and the browser
+  // reads the icon again after a move: from a page in a folder it would ask that folder, which has no such file
+  // (julix#286). It is held at the address it has here. Only the icon: setting a stylesheet's href loads it again.
+  for (const l of document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"][href]'))
+    l.setAttribute("href", l.href);
   const mount = document.createElement("div");
   mount.className = "mr-root mr-page";
   document.body.replaceChildren(mount);

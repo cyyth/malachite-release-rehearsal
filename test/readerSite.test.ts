@@ -86,12 +86,14 @@ function writeSite(dir: string) {
     put(
       `guide/${id}.html`,
       `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="malachite-reader" content="${up}">` +
-        `<title>${TITLES[id]} · Rig guide</title><link rel="stylesheet" href="${up}reader.css">` +
+        `<title>${TITLES[id]} · Rig guide</title><link rel="icon" href="${up}reader/icon.png">` +
+        `<link rel="stylesheet" href="${up}reader.css">` +
         `<script type="module" src="${up}reader.js"></script></head><body>` +
         `<article class="doc reader-doc" data-page="${id}">${withHeadingIds(note).html}</article></body></html>`,
     );
   }
   put("guide/stations/images/rig.png", PNG);
+  put("guide/reader/icon.png", PNG); // the hub's icon, as server/site.ts writes it
   put("guide/reader/contents.json", JSON.stringify(CONTENTS));
   put(
     "guide/reader/search.json",
@@ -311,6 +313,8 @@ test("an exported page: the reader over it, moving between pages without a reloa
   timeout: 90_000,
 }, async () => {
   const page = await opened(1400, 900);
+  const sheets: string[] = [];
+  page.on("request", (r) => r.url().endsWith("/reader.css") && sheets.push(r.url()));
   await page.goto(`${url}guide/index.html`);
   const doc = page.locator(".reader-doc");
   await page.getByRole("navigation", { name: "Contents" }).waitFor({ timeout: 15_000 });
@@ -323,6 +327,14 @@ test("an exported page: the reader over it, moving between pages without a reloa
   await doc.getByRole("heading", { name: "Stations", level: 1 }).waitFor();
   assert.equal(page.url(), `${url}guide/stations/index.html`);
   assert.equal(await doc.locator("img").getAttribute("src"), `${url}guide/stations/images/rig.png`);
+  // the icon still names the export's own after a move into a folder (julix#286): moved there without a reload, its
+  // relative href would read from stations/, and the browser asks for the icon again at guide/stations/reader/
+  assert.equal(
+    await page.evaluate(() => document.head.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.href),
+    `${url}guide/reader/icon.png`,
+  );
+  // and the stylesheet was loaded once, for the page: the reader leaves its link as written
+  assert.deepEqual(sheets, [`${url}guide/reader.css`]);
   await page.goBack();
   await doc.getByRole("heading", { name: "Getting started", level: 1 }).waitFor();
   assert.equal(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed), true, "no reload");
