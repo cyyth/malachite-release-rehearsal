@@ -784,7 +784,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; New note's name its .bar-label)
   const bar = useBarFit();
   const mdCount = items.filter((i) => i.type === "md").length;
-  useViewFiles(ws === undefined ? undefined : wsId, items, show, (e) => fail(e));
+  useViewFiles(ws === undefined ? undefined : wsId, show, (e) => fail(e));
 
   return (
     <DocsScope docs={docsAt()}>

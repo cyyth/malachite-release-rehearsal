@@ -29,6 +29,7 @@ import type {
   StationInfo,
   Trashed,
   VersionDiffResponse,
+  ViewFile,
 } from "../shared/types.ts";
 
 export type { Cell, Entry, Item, Lang, Made, Output, Props, Run, StaleLinks, Trashed };
@@ -227,6 +228,10 @@ export const api = {
   text: (p: string) => fetch(`/api/raw?path=${q(p)}`).then((r) => r.text()),
   /** A .pst a note embeds: what it holds (server/station.ts) and the hub's flows on it. */
   station: (p: string) => call<Station>("GET", `/api/station?path=${q(p)}`),
+  /** The Views page's files with their text: `.malachite/views/*.toml` and any still in `views/` (server/hub.ts). */
+  views: () => call<ViewFile[]>("GET", "/api/views"),
+  /** Writes a view file: the views' own write, the only one that may write in `.malachite/views/`. */
+  saveView: (p: string, text: string) => call<Record<string, never>>("PUT", `/api/view?path=${q(p)}`, { text }),
   /** Writes the file; `mtime` is the one it has now (its watcher event says the same). */
   save: (p: string, text: string) => call<{ mtime?: number }>("PUT", `/api/note?path=${q(p)}`, { text }),
   /** A file a link names, not written yet, from its starter (shared/starters.ts). */

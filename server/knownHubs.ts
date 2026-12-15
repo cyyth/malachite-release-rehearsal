@@ -108,7 +108,7 @@ export function infos(): HubInfo[] {
   return known().map((k) => {
     const c = fs.existsSync(k.path) ? peek(k.path) : null;
     if (!c) return { ...k, place: placeOf(k.path), name: path.basename(k.path), shown: tilde(k.path), missing: true };
-    const all = filesIn(k.path),
+    const all = [...filesIn(k.path), ...viewFilesIn(k.path)],
       conflicts = all.filter((f) => isConflictCopy(path.posix.basename(f)));
     return {
       ...k,
@@ -162,6 +162,19 @@ function filesIn(root: string): string[] {
   };
   walk(root, "");
   return out;
+}
+
+/** The files of a hub's `.malachite/views/` (the views, malachite#477), which `filesIn` leaves out with the other dot
+ *  folders: a sync client's copy of a view is a conflict like any other. */
+function viewFilesIn(root: string): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(root, ".malachite", "views"), { withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => `.malachite/views/${d.name}`);
+  } catch {
+    return [];
+  }
 }
 
 /** The hub a path lies in (the folder itself, or the nearest above it holding a hub's settings), or null. */

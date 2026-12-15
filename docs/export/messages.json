@@ -913,7 +913,7 @@
         "path": "the view's file",
         "error": "what its TOML holds that Malachite can't read"
       },
-      "meaning": "A view's .toml file in views/ is broken, so Views leaves it out.",
+      "meaning": "A view's .toml file in .malachite/views/ (or in views/, where one is left) is broken, so Views leaves it out.",
       "fix": "Fix the file (or remove it); Views reads it again as it changes."
     },
     {

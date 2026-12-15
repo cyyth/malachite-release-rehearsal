@@ -108,3 +108,15 @@ test("a hub in Dropbox with a conflict copy says so", () => {
   fs.rmSync(path.join(dir, "a (Ana's conflicted copy 2026-11-25).md"));
   assert.match(hub("list").out, /lab\s+Dropbox · .*Dropbox's app syncs it/);
 });
+
+test("a conflict copy of a view, in .malachite/views, says so too", () => {
+  const dir = path.join(home, "Dropbox", "viewlab");
+  assert.equal(hub("new", "viewlab", "--in", dir).code, 0);
+  fs.mkdirSync(path.join(dir, ".malachite", "views"));
+  fs.writeFileSync(path.join(dir, ".malachite", "views", "board.toml"), 'name = "Board"\n');
+  fs.writeFileSync(path.join(dir, ".malachite", "views", "board (Ana's conflicted copy 2026-11-25).toml"), "x");
+  const listed = hub("list", "--json")
+    .json()
+    .find((h: { name: string }) => h.name === "viewlab");
+  assert.deepEqual(listed.conflicts, [".malachite/views/board (Ana's conflicted copy 2026-11-25).toml"]);
+});

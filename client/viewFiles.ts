@@ -1,5 +1,5 @@
 // Views: a saved way of looking at the hub's notes by their front matter. A view
-// is a file, views/<name>.toml, flat keys and a [filter] table (the kit's TOML subset has no arrays, so a
+// is a file, .malachite/views/<name>.toml (before malachite#477 views/<name>.toml), flat keys and a [filter] table (the kit's TOML subset has no arrays, so a
 // list is a comma-separated string). Plain functions, so the page and the tests share them.
 import type { Item } from "./api.ts";
 
@@ -15,8 +15,10 @@ export type View = {
   filter: Record<string, string>;
 };
 
-/** Whether a path is a view file: views/<name>.toml. */
-export const isViewFile = (p: string) => /^views\/[^/]+\.toml$/.test(p);
+/** Whether a path is a view file: .malachite/views/<name>.toml, or views/<name>.toml where one still is. */
+export const isViewFile = (p: string) => /^(\.malachite\/)?views\/[^/]+\.toml$/.test(p);
+/** Where a view is saved (the server's VIEWS): its own folder in the hub's `.malachite/`. */
+const VIEWS = ".malachite/views";
 
 export const NONE = "none";
 export const DEFAULT: View = {
@@ -70,16 +72,18 @@ export function viewToml(v: View): string {
   return lines.join("\n") + "\n";
 }
 
-/** A view file's path for a name: views/<slug>.toml, numbered if taken. */
+/** A view file's path for a name: .malachite/views/<slug>.toml, numbered if taken (in either place). */
 export function viewPath(name: string, taken: (p: string) => boolean): string {
   const slug =
     name
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, "-")
       .replace(/^-|-$/g, "") || "view";
-  let p = `views/${slug}.toml`;
-  for (let i = 2; taken(p); i++) p = `views/${slug}-${i}.toml`;
-  return p;
+  const at = (n: string) => `${VIEWS}/${n}.toml`,
+    free = (n: string) => !taken(at(n)) && !taken(`views/${n}.toml`);
+  let n = slug;
+  for (let i = 2; !free(n); i++) n = `${slug}-${i}`;
+  return at(n);
 }
 
 /** A property's values on an item: tags are the note's tags (front matter and #inline). */

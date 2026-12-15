@@ -140,3 +140,7 @@ export type VersionDiffResponse = {
   after: string | null;
   files: VersionDiffFile[];
 };
+
+/** A view file (the Views page's, `.malachite/views/<name>.toml`, or `views/<name>.toml` where one is still): its
+ *  hub-relative path, when it changed and its text. */
+export type ViewFile = { path: string; mtime: number; text: string };

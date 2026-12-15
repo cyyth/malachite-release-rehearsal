@@ -40,6 +40,7 @@ test("my-hub: the settings, the Julia environment, the view and the goldens are 
   const { minor, important } = split("hubs/my-hub");
   assert.deepEqual(minor, [
     ".malachite/hub.toml",
+    ".malachite/views/todo.toml", // views/todo.toml, moved when the copy opened (malachite#477)
     "Manifest.toml",
     "Project.toml",
     "example.toml",
@@ -51,7 +52,6 @@ test("my-hub: the settings, the Julia environment, the view and the goldens are 
     "golden/tone-filter.json",
     "golden/tone.json",
     "golden/watering.json",
-    "views/todo.toml",
   ]);
   for (const f of [
     "start-here.md",
@@ -75,12 +75,12 @@ test("tank-lab: its goldens (index.json, cells.json) and its view are minor; the
   const { minor, important } = split("malachite/tank-lab");
   assert.deepEqual(minor, [
     ".malachite/hub.toml",
+    ".malachite/views/tank-level.toml", // views/tank-level.toml, moved when the copy opened (malachite#477)
     "Manifest.toml",
     "Project.toml",
     "cells.json",
     "example.toml",
     "index.json",
-    "views/tank-level.toml",
   ]);
   for (const f of [
     "README.md",

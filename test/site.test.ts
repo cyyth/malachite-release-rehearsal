@@ -102,6 +102,23 @@ test("relUrl: from a page to a file, each name encoded", () => {
   assert.equal(relUrl("a/b.html", "a/c.html"), "c.html");
 });
 
+test("the export is the same with the hub's views in .malachite/views (and in views/, where one is left): they go out in neither", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-site-views-");
+  const out = path.join(tmp, "site"),
+    plain = guide(path.join(tmp, "plain"));
+  const withViews = guide(path.join(tmp, "with-views"), {
+    ...GUIDE,
+    ".malachite/views/board.toml": 'name = "Board"\nshow = "board"\n',
+    "views/left.toml": 'name = "Left"\n',
+  });
+  const r = await exportSite(open(plain), path.join(tmp, "a"), dist(path.join(tmp, "dist-a")));
+  const s = await exportSite(open(withViews), out, dist(path.join(tmp, "dist-b")));
+  assert.deepEqual(s.files, r.files);
+  assert.ok(!filesIn(out).some((f) => /board\.toml|left\.toml|views/.test(f)));
+});
+
 test("the export: its files, links that resolve, pages that read without script", { skip }, async () => {
   const tmp = tempDir("malachite-site-");
   const root = guide(path.join(tmp, "hub")),

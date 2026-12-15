@@ -17,11 +17,11 @@ const view = (name: string, filter: string) => `name = "${name}"\nshow = "board"
 function fixture(prefix: string) {
   const tmp = tempDir(prefix);
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_graphedges", name: "lab" });
-  fs.mkdirSync(path.join(hub, "views"));
+  fs.mkdirSync(path.join(hub, ".malachite", "views"));
   fs.writeFileSync(path.join(hub, "a.md"), note("A", "task", "open", ["b", "c"]));
   fs.writeFileSync(path.join(hub, "b.md"), note("B", "task", "done", ["a"]));
   fs.writeFileSync(path.join(hub, "c.md"), note("C", "idea", "open", ["a"]));
-  const v = (f: string, text: string) => fs.writeFileSync(path.join(hub, "views", f), text);
+  const v = (f: string, text: string) => fs.writeFileSync(path.join(hub, ".malachite", "views", f), text);
   v("work.toml", view("Work board", 'kind = "task"'));
   v("solo.toml", view("Solo", 'status = "done"'));
   v("nothing.toml", view("Nothing", 'kind = "nothing"'));
@@ -46,17 +46,17 @@ const headHas = (page: Page, re: RegExp) =>
   );
 const viewsMenu = (page: Page) => page.locator("button.chip", { hasText: /^Views$/ });
 
-test("saving a new view does not take the name of a broken view file: it is views/<name>-2.toml", {
+test("saving a new view does not take the name of a broken view file: it is .malachite/views/<name>-2.toml", {
   skip,
   timeout: 90_000,
 }, async () => {
   const { tmp, hub } = fixture("mlc-gve-save-");
   const broken = 'name = "Bad';
-  fs.writeFileSync(path.join(hub, "views", "bad.toml"), broken);
+  fs.writeFileSync(path.join(hub, ".malachite", "views", "bad.toml"), broken);
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
-    await page.goto(`${url}?view=views/work.toml`);
+    await page.goto(`${url}?view=.malachite/views/work.toml`);
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
     await viewsMenu(page).click();
     await page.getByRole("menuitem", { name: "New view…" }).click();
@@ -65,12 +65,12 @@ test("saving a new view does not take the name of a broken view file: it is view
     await page.getByRole("button", { name: "Save view" }).click();
     await page.getByRole("textbox").fill("Bad");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    const saved = path.join(hub, "views", "bad-2.toml");
+    const saved = path.join(hub, ".malachite", "views", "bad-2.toml");
     await page.waitForFunction(() => location.search.includes("bad-2"));
-    assert.ok(fs.existsSync(saved), "views/bad-2.toml");
+    assert.ok(fs.existsSync(saved), ".malachite/views/bad-2.toml");
     assert.match(fs.readFileSync(saved, "utf8"), /name = "Bad"/);
     assert.equal(
-      fs.readFileSync(path.join(hub, "views", "bad.toml"), "utf8"),
+      fs.readFileSync(path.join(hub, ".malachite", "views", "bad.toml"), "utf8"),
       broken,
       "the broken file is kept as it was",
     );
@@ -86,7 +86,7 @@ test("at 420 px the Graph's head wraps: a long name is cut short, and the counts
   const { tmp, hub } = fixture("mlc-gve-narrow-");
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
-    const page = await graphPage(browser, url, "views/long.toml", 420);
+    const page = await graphPage(browser, url, ".malachite/views/long.toml", 420);
     await headHas(page, /· 2 notes · 2 links/);
     const box = async (loc: ReturnType<Page["locator"]>) => (await loc.boundingBox())!;
     const bar = await box(head(page));
@@ -126,7 +126,7 @@ test("the Graph and Views heads draw the view name in the same face, size and we
   const { tmp, hub } = fixture("mlc-gve-font-");
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
-    const page = await graphPage(browser, url, "views/work.toml");
+    const page = await graphPage(browser, url, ".malachite/views/work.toml");
     const style = (sel: string) =>
       page
         .locator(sel, { hasText: /^Work board$/ })
@@ -151,17 +151,17 @@ test("one note and one link are singular in the head", { skip, timeout: 90_000 }
   const { tmp, hub } = fixture("mlc-gve-one-");
   fs.writeFileSync(path.join(hub, "e.md"), note("E", "pair", "open", ["f"]));
   fs.writeFileSync(path.join(hub, "f.md"), note("F", "pair", "open", []));
-  fs.writeFileSync(path.join(hub, "views", "pair.toml"), view("Pair", 'kind = "pair"'));
+  fs.writeFileSync(path.join(hub, ".malachite", "views", "pair.toml"), view("Pair", 'kind = "pair"'));
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
-    const page = await graphPage(browser, url, "views/solo.toml");
+    const page = await graphPage(browser, url, ".malachite/views/solo.toml");
     await headHas(page, /Solo · 1 note · 0 links/);
     await viewsMenu(page).click();
     await page.getByRole("menuitemcheckbox", { name: "Pair", exact: true }).click();
     await headHas(page, /Pair · 2 notes · 1 link(?!s)/);
     // the Views page too
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
-    await page.locator(".views .panel-head small", { hasText: /^2 notes · views\/pair\.toml$/ }).waitFor();
+    await page.locator(".views .panel-head small", { hasText: /^2 notes · \.malachite\/views\/pair\.toml$/ }).waitFor();
   } finally {
     await close();
   }
@@ -193,7 +193,7 @@ test("Whole hub off returns to the unsaved filtered view", { skip, timeout: 90_0
   const { tmp, hub } = fixture("mlc-gve-draft-");
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
-    const page = await graphPage(browser, url, "views/work.toml");
+    const page = await graphPage(browser, url, ".malachite/views/work.toml");
     await viewsMenu(page).click();
     await page.getByRole("menuitemcheckbox", { name: "All notes" }).click();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
@@ -217,11 +217,11 @@ test("a view that is missing or broken is said so, with All notes shown, not ano
   timeout: 90_000,
 }, async () => {
   const { tmp, hub } = fixture("mlc-gve-lost-");
-  fs.writeFileSync(path.join(hub, "views", "bad.toml"), 'name = "Bad');
+  fs.writeFileSync(path.join(hub, ".malachite", "views", "bad.toml"), 'name = "Bad');
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
-    const page = await graphPage(browser, url, "views/gone.toml");
-    await page.getByRole("status").filter({ hasText: "views/gone.toml isn't there" }).waitFor();
+    const page = await graphPage(browser, url, ".malachite/views/gone.toml");
+    await page.getByRole("status").filter({ hasText: ".malachite/views/gone.toml isn't there" }).waitFor();
     await headHas(page, /All notes · 3 notes · 4 links/);
     // another view picked: the notice goes
     await viewsMenu(page).click();
@@ -229,21 +229,21 @@ test("a view that is missing or broken is said so, with All notes shown, not ano
     await headHas(page, /Work board · 2 notes/);
     assert.equal(await page.getByRole("status").filter({ hasText: "isn't there" }).count(), 0);
     // a broken one
-    await page.goto(`${url}?view=views/bad.toml`);
+    await page.goto(`${url}?view=.malachite/views/bad.toml`);
     await page.getByRole("button", { name: "Graph", exact: true }).first().click();
-    await page.getByRole("status").filter({ hasText: "views/bad.toml can't be read" }).waitFor();
+    await page.getByRole("status").filter({ hasText: ".malachite/views/bad.toml can't be read" }).waitFor();
     await headHas(page, /All notes · 3 notes/);
     // the Views page says it too
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
-    await page.getByRole("status").filter({ hasText: "views/bad.toml can't be read" }).waitFor();
+    await page.getByRole("status").filter({ hasText: ".malachite/views/bad.toml can't be read" }).waitFor();
     // the active view's file deleted while it shows: said so, and back with the file
-    const gone = path.join(hub, "views", "work.toml"),
+    const gone = path.join(hub, ".malachite", "views", "work.toml"),
       text = fs.readFileSync(gone, "utf8");
-    await page.goto(`${url}?view=views/work.toml`);
+    await page.goto(`${url}?view=.malachite/views/work.toml`);
     await page.getByRole("button", { name: "Graph", exact: true }).first().click();
     await headHas(page, /Work board · 2 notes/);
     fs.unlinkSync(gone);
-    await page.getByRole("status").filter({ hasText: "views/work.toml isn't there" }).waitFor();
+    await page.getByRole("status").filter({ hasText: ".malachite/views/work.toml isn't there" }).waitFor();
     fs.writeFileSync(gone, text);
     await headHas(page, /Work board · 2 notes/);
   } finally {
@@ -255,7 +255,7 @@ test("a view that matches nothing says so", { skip, timeout: 90_000 }, async () 
   const { tmp, hub } = fixture("mlc-gve-empty-");
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
-    const page = await graphPage(browser, url, "views/nothing.toml");
+    const page = await graphPage(browser, url, ".malachite/views/nothing.toml");
     await headHas(page, /Nothing · 0 notes · 0 links/);
     await page.locator(".graphpage .empty-state", { hasText: "No note matches this view." }).waitFor();
     assert.equal(await page.getByRole("img", { name: /^Hub graph/ }).count(), 0);
@@ -274,10 +274,10 @@ test("switching hubs starts from the new hub's first view and drops the old ?vie
 }, async () => {
   const { tmp, hub } = fixture("mlc-gve-hubs-");
   const two = makeHub(path.join(tmp, "two"), { id: "h_graphedges2", name: "second" });
-  fs.mkdirSync(path.join(two, "views"));
+  fs.mkdirSync(path.join(two, ".malachite", "views"));
   fs.writeFileSync(path.join(two, "x.md"), note("X", "idea", "open", ["y"]));
   fs.writeFileSync(path.join(two, "y.md"), note("Y", "task", "open", []));
-  fs.writeFileSync(path.join(two, "views", "other.toml"), view("Other", 'kind = "idea"'));
+  fs.writeFileSync(path.join(two, ".malachite", "views", "other.toml"), view("Other", 'kind = "idea"'));
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
     // this machine knows both hubs: open the second, then the first again
@@ -289,9 +289,9 @@ test("switching hubs starts from the new hub's first view and drops the old ?vie
       });
     assert.equal((await call({ path: two })).status, 200);
     assert.equal((await call({ path: hub })).status, 200);
-    const page = await graphPage(browser, url, "views/solo.toml");
+    const page = await graphPage(browser, url, ".malachite/views/solo.toml");
     await headHas(page, /Solo · 1 note/);
-    assert.match(page.url(), /view=views(%2F|\/)solo\.toml/);
+    assert.match(page.url(), /view=\.malachite(%2F|\/)views(%2F|\/)solo\.toml/);
     await page.getByRole("button", { name: "lab" }).first().click();
     await page.getByText("second", { exact: true }).click();
     // the new hub's first view, no notice, and the old address dropped

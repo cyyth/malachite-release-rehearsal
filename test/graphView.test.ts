@@ -17,13 +17,13 @@ test("the Graph draws the current view's notes and their links; Whole hub and a 
 }, async () => {
   const tmp = tempDir("mlc-graphview-");
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_graphview", name: "lab" });
-  fs.mkdirSync(path.join(hub, "views"));
+  fs.mkdirSync(path.join(hub, ".malachite", "views"));
   fs.writeFileSync(path.join(hub, "a.md"), note("A", "task", "open", ["b", "c"]));
   fs.writeFileSync(path.join(hub, "b.md"), note("B", "task", "done", ["a"]));
   fs.writeFileSync(path.join(hub, "c.md"), note("C", "idea", "open", ["a"]));
   fs.writeFileSync(path.join(hub, "d.md"), note("D", "task", "open", ["c"]));
   fs.writeFileSync(
-    path.join(hub, "views", "work.toml"),
+    path.join(hub, ".malachite", "views", "work.toml"),
     'name = "Work board"\nshow = "board"\n\n[filter]\nkind = "task"\n',
   );
   const { browser, url, close } = await startApp(hub, { tmp });

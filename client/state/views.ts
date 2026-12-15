@@ -60,8 +60,11 @@ export function viewsReducer(s: ViewsView, a: ViewsAction): ViewsView {
   switch (a.type) {
     case "views/reset":
       return firstViews();
-    case "views/loaded":
-      return { ...s, views: a.views, files: a.files, ready: true };
+    case "views/loaded": {
+      // a view named by its old place (a bookmark's ?view=views/x.toml) that has moved to .malachite/views/
+      const moved = s.at && !a.files.includes(s.at) && a.files.includes(`.malachite/${s.at}`);
+      return { ...s, views: a.views, files: a.files, ready: true, ...(moved ? { at: `.malachite/${s.at}` } : {}) };
+    }
     case "views/pick":
       return { ...s, at: a.at, draft: a.draft ?? s.draft, back: undefined, backDraft: undefined };
     case "views/whole":

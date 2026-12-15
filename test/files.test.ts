@@ -105,20 +105,20 @@ test("Important files by default, All files by the toggle, kept for every window
     assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
     let shown = await rows(one);
-    for (const r of ["Project.toml", ".malachite", "build", "views"])
+    for (const r of ["Project.toml", ".malachite", "build"])
       assert.ok(!shown.includes(r), `${r} hidden in Important: ${shown}`);
     assert.doesNotMatch(await searched(one, "Project"), /Project\.toml/, "Search follows the mode");
     assert.equal(shownIn(), undefined, "the default is not saved");
     await shoot(one, "important");
 
-    // All files, from ⋯: the settings, the Julia environment, the build, the view. Kept in settings.json (every Malachite
+    // All files, from ⋯: the settings, the Julia environment, the build (its view moved into .malachite when it opened). Kept in settings.json (every Malachite
     // window's); no chip and no mark for it either
     await toggle(one).click();
     await waitFor(() => shownIn() === "all");
     assert.equal(await chip(one), false, "All files: no chip");
     assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     // each row waited for (the tree may draw them over more than one paint), not one snapshot
-    for (const r of ["Project.toml", ".malachite", "sim", "views"])
+    for (const r of ["Project.toml", ".malachite", "sim"])
       await one
         .getByRole("treeitem", { name: new RegExp(`^${r.replace(".", "\\.")}`) })
         .first()
@@ -173,7 +173,7 @@ test("Important files by default, All files by the toggle, kept for every window
       .getByRole("treeitem", { name: /^Project\.toml/ })
       .getByText("hidden")
       .waitFor();
-    assert.ok(!(await rows(two)).includes("views"));
+    assert.ok(!(await rows(two)).includes("views"), "the view moved into .malachite when the hub opened");
     // the View menu has the same toggle, off now
     await two.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
     assert.equal(await two.getByRole("menuitemcheckbox", { name: "All files" }).getAttribute("aria-checked"), "false");

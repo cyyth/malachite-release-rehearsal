@@ -69,7 +69,7 @@ export class History {
     });
   }
 
-  /** What is never versioned: what no file tree shows (dot files and folders: Malachite's own but hub.toml, reader.toml and icons.toml,
+  /** What is never versioned: what no file tree shows (dot files and folders: Malachite's own but hub.toml, reader.toml, icons.toml and views/*.toml,
    *  an app's own like `.julix/`) and the hub's `ignore`. */
   excludes() {
     const lines = [
@@ -79,6 +79,9 @@ export class History {
       "!/.malachite/hub.toml",
       "!/.malachite/reader.toml",
       "!/.malachite/icons.toml",
+      "!/.malachite/views/", // the Views page's files (malachite#477): the view files only
+      "/.malachite/views/*",
+      "!/.malachite/views/*.toml",
       "*.tmp",
       ...this.hub.conf.ignore.split(/\s+/).filter(Boolean),
     ];
@@ -268,6 +271,7 @@ export class History {
     if (!/^[0-9a-f]{7,40}$/.test(id)) throw new Error(`no version ${id}`);
     this.save("Before a restore");
     this.git("checkout", id, "--", rel || ".");
+    this.hub.moveViews(); // views/ of a version from before they moved to .malachite/views/: moved again, never over one
     const when = this.git("log", "-1", "--format=%aI", id).trim().slice(0, 16).replace("T", " ");
     return this.save(`Restored ${rel || "the hub"} from ${when}`);
   }

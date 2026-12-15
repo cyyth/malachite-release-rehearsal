@@ -1,21 +1,16 @@
-// The view files (views/<name>.toml) read into the page's shared state, and read again when one changes (anyone's
-// edit): the Views page and the Graph both follow the current one, so this runs in the window, not in either page.
-// A broken file says where and is left out.
+// The view files (`.malachite/views/<name>.toml`, and any still in `views/`, malachite#477) read into the page's shared
+// state, and read again when one changes (anyone's edit: the server says `views`): the Views page and the Graph both
+// follow the current one, so this runs in the window, not in either page. A broken file says where and is left out.
 import { type ToastNews, parseToml } from "@paperboatlab/ui";
-import { useEffect, useRef } from "react";
-import { type Item, api } from "./api.ts";
+import { useEffect, useRef, useState } from "react";
+import { api, listen } from "./api.ts";
 import { toast } from "./help.ts";
 import { useViews } from "./state/context.tsx";
-import { type View, isViewFile, readView } from "./viewFiles.ts";
+import { type View, readView } from "./viewFiles.ts";
 
-/** `hub`: the hub the window is on (undefined until it is known). Another hub starts from its own first view, and drops
- *  the old one's ?view=; the first hub keeps the address's. */
-export function useViewFiles(
-  hub: string | null | undefined,
-  items: Item[],
-  show: (t: ToastNews) => void,
-  fail: (e: Error) => void,
-) {
+/** `hub`: the hub the window is on (undefined until it is known, null with none). Another hub starts from its own first
+ *  view, and drops the old one's ?view=; the first hub keeps the address's. */
+export function useViewFiles(hub: string | null | undefined, show: (t: ToastNews) => void, fail: (e: Error) => void) {
   const { loaded, reset } = useViews();
   const was = useRef(hub);
   useEffect(() => {
@@ -23,33 +18,29 @@ export function useViewFiles(
     if (was.current !== undefined && was.current !== hub) reset();
     was.current = hub;
   }, [hub, reset]);
-  const files = items.filter((i) => isViewFile(i.path));
-  const stamp = files.map((f) => `${f.path}@${f.mtime}`).join("|");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the stamp says when a file changed
+  // the files changed: a view written here or anywhere, in either place
+  const [changed, setChanged] = useState(0);
+  useEffect(() => listen((e) => e.type === "views" && setChanged((n) => n + 1)), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` says when to read again
   useEffect(() => {
+    if (!hub) return;
     let gone = false;
-    Promise.all(
-      files.map((f) =>
-        api.text(f.path).then((t) => {
-          try {
-            return readView(f.path, parseToml(t));
-          } catch (e) {
-            show(toast("malachite.msg.view-unreadable", { path: f.path, error: (e as Error).message }));
-            return null;
-          }
-        }),
-      ),
-    ).then(
-      (vs) =>
-        !gone &&
-        loaded(
-          vs.filter((v): v is View => !!v),
-          files.map((f) => f.path),
-        ),
-      fail,
-    );
+    api.views().then((files) => {
+      if (gone) return;
+      const vs: View[] = [];
+      for (const f of files)
+        try {
+          vs.push(readView(f.path, parseToml(f.text)));
+        } catch (e) {
+          show(toast("malachite.msg.view-unreadable", { path: f.path, error: (e as Error).message }));
+        }
+      loaded(
+        vs,
+        files.map((f) => f.path),
+      );
+    }, fail);
     return () => {
       gone = true;
     };
-  }, [stamp]);
+  }, [hub, changed]);
 }

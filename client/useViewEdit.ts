@@ -9,7 +9,7 @@ export function useViewEdit(o: { readOnly?: boolean; fail: (e: Error) => void })
   const { view, files, patch } = v;
   const update = (change: Partial<View>) => {
     patch(change);
-    if (view.path && !o.readOnly) api.save(view.path, viewToml({ ...view, ...change })).catch(o.fail);
+    if (view.path && !o.readOnly) api.saveView(view.path, viewToml({ ...view, ...change })).catch(o.fail);
   };
   const setFilter = (k: string, value: string) => {
     const f = { ...view.filter };
@@ -20,7 +20,7 @@ export function useViewEdit(o: { readOnly?: boolean; fail: (e: Error) => void })
   const save = (name: string) => {
     const path = viewPath(name, (p) => files.includes(p)),
       next = { ...view, name, path };
-    api.save(path, viewToml(next)).then(() => v.saved(next), o.fail);
+    api.saveView(path, viewToml(next)).then(() => v.saved(next), o.fail);
   };
   const startNew = (name: string) => v.pick(null, { ...DEFAULT, name });
   return { view, update, setFilter, save, startNew };

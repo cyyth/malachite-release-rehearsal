@@ -13,7 +13,7 @@ import { Control, ControlError } from "./control.ts";
 import { Index } from "./noteIndex.ts";
 import { NoSession, Sessions } from "./sessions.ts";
 import { History } from "./history.ts";
-import { Hub, HubError, launched } from "./hub.ts";
+import { Hub, HubError, isViewPath, launched } from "./hub.ts";
 import { addRecent, hubAbove, remember, settings, watchSettings } from "./knownHubs.ts";
 import { say } from "../shared/messages.ts";
 import { refusal, send, stream, TYPES } from "./responses.ts";
@@ -152,11 +152,23 @@ export function serve(
         pending = new Set();
         // what changed, with its items: the page patches its tree and index instead of asking for them again
         emit({ type: "files", changed, ...index.apply(changed) });
+        if (changed.some(isViewPath)) emit({ type: "views" }); // a view still in views/
+        saveSoon();
+      }, 120);
+    });
+    // the Views page's files in .malachite/views/, which the tree's watch leaves out (a dot folder)
+    let viewsTimer: NodeJS.Timeout | undefined;
+    const viewsWatcher = hub.watchViews(() => {
+      clearTimeout(viewsTimer);
+      viewsTimer = setTimeout(() => {
+        emit({ type: "views" });
         saveSoon();
       }, 120);
     });
     const close = () => {
       watcher.close();
+      viewsWatcher.close();
+      clearTimeout(viewsTimer);
       clearTimeout(timer);
       clearTimeout(saveTimer);
       clearTimeout(packTimer);
