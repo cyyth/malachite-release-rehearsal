@@ -72,14 +72,28 @@ export function viewToml(v: View): string {
   return lines.join("\n") + "\n";
 }
 
+const SLUG_MAX = 64; // bytes of the file's name, before `.toml` and a number: well under any disk's 255
+/** `s` cut to SLUG_MAX bytes of UTF-8 without cutting a character, and its trailing dash dropped. */
+function short(s: string): string {
+  let out = "",
+    bytes = 0;
+  for (const c of s) {
+    bytes += new TextEncoder().encode(c).length;
+    if (bytes > SLUG_MAX) break;
+    out += c;
+  }
+  return out.replace(/-+$/, "");
+}
+
 /** A view file's path for a name: <home>/<slug>.toml (`.malachite/views`, or `views` where the user's Git ignores it,
  *  malachite#484), numbered if taken (in either place). */
 export function viewPath(name: string, taken: (p: string) => boolean, home: string = VIEWS): string {
-  const slug =
+  let slug = // (the name itself is kept whole in the file; only the file's name is short)
     name
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-|-$/g, "") || "view";
+      .replace(/^-|-$/g, "");
+  slug = short(slug) || "view";
   const at = (n: string) => `${home}/${n}.toml`,
     free = (n: string) => !taken(`${VIEWS}/${n}.toml`) && !taken(`views/${n}.toml`);
   let n = slug;

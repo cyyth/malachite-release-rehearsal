@@ -106,7 +106,9 @@ export function viewsPlace(root: string): ViewsPlace {
   // appended: the rest of the file is the same bytes, a missing last newline is made first
   const back = () => {
     try {
-      fs.writeFileSync(own, was); // the file as it was
+      // the line was only appended: cut to the old length, the user's bytes are never written again (a full disk
+      // empties a file that is rewritten, and then fails)
+      fs.truncateSync(own, was.length);
       return true;
     } catch {
       return false;

@@ -309,7 +309,7 @@ test("views are versions: a change is one, and Restore of the hub brings a view 
   );
 });
 
-test("a version from before the move: Restore brings back views/, which moves, never over a view that differs", () => {
+test("a version from before the move: Restore brings back views/, which replaces the views of those names (malachite#485)", () => {
   const dir = hubWith({ "a.md": "# A\n" });
   // the hub's history as an older Malachite made it: the views in views/
   const asOlder = new Hub(dir),
@@ -325,23 +325,19 @@ test("a version from before the move: Restore brings back views/, which moves, n
   assert.ok(!has(dir, "views"));
   hub.writeView(".malachite/views/board.toml", VIEW("Board new"));
   assert.ok(h2.save("After the move"));
-  // back to the old version: views/ comes back, and moves again; board.toml's name is taken by a view that differs,
-  // so both are kept; list.toml is the same file as the one moved before, so it is one
+  // back to the old version: views/ comes back and moves again, over the view of its name: the version is what was asked
+  // for, and the state before it was saved first
   h2.restore(oldVersion);
   assert.equal(read(dir, ".malachite/views/list.toml"), VIEW("List old"));
-  assert.equal(
-    read(dir, ".malachite/views/board.toml"),
-    VIEW("Board new"),
-    "the view that is there is not overwritten",
-  );
-  assert.equal(read(dir, "views/board.toml"), VIEW("Board old"), "and the old one is kept beside it");
-  assert.ok(
-    !has(dir, "views/list.toml"),
-    "list.toml came back as the same file: the old one is removed, not listed twice",
-  );
+  assert.equal(read(dir, ".malachite/views/board.toml"), VIEW("Board old"), "the restored view is the one there");
+  assert.ok(!has(dir, "views"), "nothing is left beside it");
   assert.deepEqual(
     hub.views().map((v) => v.path),
-    [".malachite/views/board.toml", ".malachite/views/list.toml", "views/board.toml"],
+    [".malachite/views/board.toml", ".malachite/views/list.toml"],
+  );
+  assert.ok(
+    h2.versions().some((v) => v.what === "After the move"),
+    "the new one is in the history",
   );
 });
 

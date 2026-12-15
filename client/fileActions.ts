@@ -1,5 +1,5 @@
 // The file tree's actions: undo in Files (a move, the trash and a new file as the window's steps), New note and From template, rename, move, trash, copy path, Open in, and a tab's menu.
-import { holdKeys, type useToasts } from "@paperboatlab/ui";
+import { commandKey, holdKeys, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, tabMenu } from "@paperboatlab/ui/editor";
 import {
   editUndoLabels,
@@ -131,7 +131,7 @@ export function useFileActions(o: FileActionsOf) {
     wsId,
   } = o;
   const { setTabs, current, setCurrent, preview, pinned, setPinned } = useTabs();
-  const { setPage, setHideR } = useLayout();
+  const { page, setPage, setHideR } = useLayout();
   const { setTrashOpen, setAsk, setPicking, setMaking } = useDialogs();
 
   // undo in Files: a rename or move, Move to trash and a new file, note or folder are steps of the
@@ -200,8 +200,25 @@ export function useFileActions(o: FileActionsOf) {
     window.addEventListener("focusin", f);
     return () => window.removeEventListener("focusin", f);
   }, []);
-  const inFiles = focusIn === "files",
-    undoWords = editUndoLabels(fileSteps); // "Undo move of fit.jl", "Undo typing"
+  // the Views page has no editor, so Edit › Undo and Ctrl Z there are the window's steps: a view's rename or delete too.
+  // The key is heard on the page (the file tree has its own); a text field keeps it for its own text
+  useEffect(() => {
+    if (page !== "views") return;
+    const on = (e: KeyboardEvent) => {
+      if (e.repeat || e.altKey || !commandKey(e) || e.defaultPrevented) return;
+      const k = e.key.toLowerCase();
+      if (k !== "z" && !(k === "y" && !e.shiftKey)) return;
+      if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable], .cm-editor")) return;
+      e.preventDefault();
+      void (k === "y" || e.shiftKey ? fileSteps.redo() : fileSteps.undo());
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [page, fileSteps]);
+  const inFiles = focusIn === "files" || page === "views",
+    undoWords = inFiles
+      ? { files: true, undo: fileSteps.label().undo ?? "Undo", redo: fileSteps.label().redo ?? "Redo" }
+      : editUndoLabels(fileSteps); // "Undo move of fit.jl", "Undo typing"
 
   // New file: a note (its title, id and author), or a file of Malachite's or an installed app's types, started as
   // its kind starts (shared/starters.ts); never a Simplicial flow or station (newFileTypes)

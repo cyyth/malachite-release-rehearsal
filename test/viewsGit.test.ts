@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { Hub } from "../server/hub.ts";
 import { History } from "../server/history.ts";
 
@@ -426,4 +426,58 @@ test("a .gitignore that can't be read (Git says the hub's own file ignores the v
   assert.ok(has(root, "views/board.toml") && !has(root, ".malachite/views"));
   assert.ok(hub?.events().some((e) => "action" in e && e.action === "views.kept"));
   assert.deepEqual(hub?.takeNotices(), []);
+});
+
+test("the line is taken back by cutting the file to its old length: the user's bytes are never written again (full disk)", () => {
+  for (const [name, text] of [
+    ["with a final newline", EXAMPLES],
+    ["without one", EXAMPLES.trimEnd()],
+    ["CRLF", EXAMPLES.replace(/\n/g, "\r\n")],
+  ] as const) {
+    const { root } = userHub({ ignore: text });
+    const own = path.join(root, ".gitignore");
+    // a Git that says the rule is the hub's file, and that the line (once added) did not help
+    const stub = [
+      'case "$*" in',
+      '  *"rev-parse --is-inside-work-tree"*) echo true; exit 0;;',
+      '  *"rev-parse --show-toplevel"*) pwd; exit 0;;',
+      '  *"check-ignore -v"*) printf ".gitignore:2:**/.malachite/*\\t.malachite/views/view.toml\\n"; exit 0;;',
+      '  *"check-ignore -q"*"-- .malachite") exit 1;;',
+      '  *"check-ignore -q"*) exit 0;;',
+      "esac",
+      "exit 1",
+    ].join("\n");
+    // a full disk: a write that opens the file for writing empties it first, and then fails
+    const real = fs.writeFileSync;
+    const write = mock.method(fs, "writeFileSync", (...a: Parameters<typeof fs.writeFileSync>) => {
+      // an append (the line) goes through; a rewrite of the file is what a full disk cuts short
+      if (String(a[0]) !== own || (a[2] as { flag?: string } | undefined)?.flag === "a") return real(...a);
+      fs.truncateSync(own, 0);
+      throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+    });
+    const cut = mock.method(fs, "truncateSync");
+    let hub: Hub | undefined;
+    try {
+      withGit(stub, () => {
+        hub = new Hub(root);
+      });
+    } finally {
+      write.mock.restore();
+      cut.mock.restore();
+    }
+    assert.equal(read(root, ".gitignore"), text, `${name}: the file is as it was, every byte`);
+    assert.equal(
+      write.mock.calls.filter(
+        (c) => String(c.arguments[0]) === own && (c.arguments[2] as { flag?: string } | undefined)?.flag !== "a",
+      ).length,
+      0,
+      `${name}: the file is not written again`,
+    );
+    assert.ok(
+      cut.mock.calls.some((c) => String(c.arguments[0]) === own && c.arguments[1] === Buffer.byteLength(text)),
+      `${name}: cut to its old length`,
+    );
+    assert.ok(has(root, "views/board.toml") && !has(root, ".malachite/views"));
+    assert.ok(hub?.events().some((e) => "action" in e && e.action === "views.kept"));
+  }
 });

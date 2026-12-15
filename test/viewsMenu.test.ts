@@ -210,7 +210,9 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
       "moved by the rename",
     );
     await title(page).filter({ hasText: "Work, before" }).waitFor();
-    // and one deleted from views/ goes back there
+    // and one deleted from views/ goes back there (one that stays: another view of its name is in .malachite/views)
+    fs.writeFileSync(path.join(hub, ".malachite/views/stay.toml"), view("Stays, the new one", 'kind = "idea"'));
+    fs.mkdirSync(path.join(hub, "views"), { recursive: true });
     fs.writeFileSync(path.join(hub, "views/stay.toml"), view("Stays in views", 'kind = "idea"'));
     await waitFor(async () => (await names(page)).includes("Stays in views"), "a view written in views/");
     await viewsMenu(page).click();
@@ -275,6 +277,94 @@ test("an example (read-only) offers neither Rename nor Delete", { skip, timeout:
       assert.equal(r.status, 403, route);
     }
     assert.ok(fs.existsSync(path.join(ex, "views/board.toml")));
+  } finally {
+    await close();
+  }
+});
+
+test("Edit › Undo and Ctrl Z reach a view's rename and delete on the Views page; a 300-character name is a short file", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("mlc-viewsundo-");
+  const hub = path.join(tmp, "hub");
+  write(hub, {
+    ".malachite/hub.toml": 'id = "h_viewsundo"\nname = "Harbour lab"\nschema = 3\n',
+    "tide.md": note("Tide tables", "task"),
+    ".malachite/views/work.toml": view("Work board", 'kind = "task"'),
+    ".malachite/views/later.toml": view("Later", 'kind = "task"'),
+  });
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    await page.goto(`${url}?view=.malachite/views/work.toml`);
+    await page.getByRole("button", { name: "Views", exact: true }).first().click();
+    await title(page).filter({ hasText: "Work board" }).waitFor();
+    const rename = async (to: string) => {
+      await actions(page, (await title(page).innerText()).trim()).click();
+      await page.getByRole("menu", { name: "View actions" }).getByRole("menuitem", { name: "Rename…" }).click();
+      await page.getByRole("dialog", { name: "Rename view" }).getByRole("textbox").fill(to);
+      await page
+        .getByRole("dialog", { name: "Rename view" })
+        .getByRole("button", { name: "Rename", exact: true })
+        .click();
+    };
+    const editItem = async (label: RegExp) => {
+      await page.getByRole("menuitem", { name: "Edit" }).click();
+      await page.getByRole("menuitem", { name: label }).waitFor({ timeout: 4000 });
+    };
+
+    await rename("Sprint");
+    await waitFor(() => exists(hub, ".malachite/views/sprint.toml"), "the renamed file");
+    await page.locator(".toast").getByRole("button", { name: "Dismiss" }).first().click();
+    // focus is on the page, not the Files tree: Edit says what it would undo
+    await editItem(/Undo rename of view/);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+z");
+    await waitFor(
+      () => exists(hub, ".malachite/views/work.toml") && !exists(hub, ".malachite/views/sprint.toml"),
+      "Ctrl Z",
+    );
+    await title(page).filter({ hasText: "Work board" }).waitFor();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await waitFor(
+      () => exists(hub, ".malachite/views/sprint.toml") && !exists(hub, ".malachite/views/work.toml"),
+      "Ctrl Shift Z",
+    );
+    await title(page).filter({ hasText: "Sprint" }).waitFor();
+
+    // a delete too
+    await actions(page, "Sprint").click();
+    await page.getByRole("menu", { name: "View actions" }).getByRole("menuitem", { name: "Delete" }).click();
+    await waitFor(() => !exists(hub, ".malachite/views/sprint.toml"), "the deleted file");
+    await editItem(/Undo delete of view/);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+z");
+    await waitFor(() => exists(hub, ".malachite/views/sprint.toml"), "Ctrl Z after a delete");
+    await title(page).filter({ hasText: "Sprint" }).waitFor();
+
+    // a 300-character name: the view keeps it, the file's name is short, no raw error
+    const long = "Q".repeat(300);
+    await rename(long);
+    await waitFor(
+      () => fs.readdirSync(path.join(hub, ".malachite/views")).some((f) => f.startsWith("q") && f.length < 120),
+      "the long name's file",
+    );
+    const files = fs.readdirSync(path.join(hub, ".malachite/views"));
+    assert.ok(
+      files.every((f) => Buffer.byteLength(f) < 255),
+      files.join(),
+    );
+    const mine = files.find((f) => f.startsWith("q"));
+    assert.ok(mine);
+    assert.match(fs.readFileSync(path.join(hub, ".malachite/views", mine), "utf8"), new RegExp(`name = "${long}"`));
+    assert.equal(
+      await page
+        .locator(".toast")
+        .filter({ hasText: /ENAMETOOLONG|File name too long/ })
+        .count(),
+      0,
+    );
   } finally {
     await close();
   }

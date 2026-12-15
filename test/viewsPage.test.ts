@@ -245,3 +245,34 @@ test("a line added to the hub's .gitignore is said once, on a toast; where none 
     await two.close();
   }
 });
+
+test("a views/ folder that comes back while the hub is open (synced from an older computer) moves too, and the views are listed once", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("mlc-viewsback-");
+  const hub = path.join(tmp, "hub");
+  write(hub, {
+    ".malachite/hub.toml": 'id = "h_viewsback"\nname = "lab"\nschema = 3\n',
+    "a.md": note("A", "task"),
+    ".malachite/views/work.toml": view("Work board", 'kind = "task"'),
+  });
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    await page.goto(url);
+    await page.getByRole("button", { name: "Views", exact: true }).first().click();
+    await page.locator(".views .panel-head > b", { hasText: "Work board" }).waitFor();
+    // a sync brings views/ back
+    fs.mkdirSync(path.join(hub, "views"));
+    fs.writeFileSync(path.join(hub, "views/old.toml"), view("From the other computer", 'kind = "idea"'));
+    await waitFor(
+      () => fs.existsSync(path.join(hub, ".malachite/views/old.toml")) && !fs.existsSync(path.join(hub, "views")),
+      15_000,
+    );
+    await waitFor(async () => (await names(page)).includes("From the other computer"), 15_000);
+    assert.deepEqual(await names(page), ["From the other computer", "Work board", "All notes", "New view…"]);
+  } finally {
+    await close();
+  }
+});

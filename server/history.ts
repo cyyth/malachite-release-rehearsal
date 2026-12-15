@@ -98,6 +98,17 @@ export class History {
     }
   }
 
+  /** The names of the view files `views/` has of a version, within `rel` (the whole hub when it is empty). */
+  private restoredViews(id: string, rel: string): Set<string> {
+    const want = rel && rel !== "." ? rel.replace(/\/+$/, "") : "";
+    const names = new Set<string>();
+    for (const f of this.git("ls-tree", "-r", "--name-only", id, "--", "views/").split("\n")) {
+      const m = /^views\/([^/]+\.toml)$/.exec(f);
+      if (m && (!want || f === want || f.startsWith(`${want}/`) || want === "views")) names.add(m[1]);
+    }
+    return names;
+  }
+
   /** What is versioned whatever the hub's own .gitignore says (malachite#484): the hub's settings, `reader.toml` and
    *  `icons.toml`, and its view files (in `.malachite/views/`, and any in `views/`). The work tree's .gitignore wins over
    *  `info/exclude`, so a hub that ignores `.malachite/*` (the examples do) would leave them out; they are added by name. */
@@ -301,7 +312,9 @@ export class History {
     if (!/^[0-9a-f]{7,40}$/.test(id)) throw new Error(`no version ${id}`);
     this.save("Before a restore");
     this.git("checkout", id, "--", rel || ".");
-    this.hub.moveViews(); // views/ of a version from before they moved to .malachite/views/: moved again, never over one
+    // views/ of a version from before they moved to .malachite/views/: moved again, and in place of the view of that
+    // name (Restore is the hub as it was; the state before it was saved first), so there are never two
+    this.hub.moveViews(this.restoredViews(id, rel));
     const when = this.git("log", "-1", "--format=%aI", id).trim().slice(0, 16).replace("T", " ");
     return this.save(`Restored ${rel || "the hub"} from ${when}`);
   }

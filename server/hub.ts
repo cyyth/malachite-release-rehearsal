@@ -266,6 +266,8 @@ export const VIEWS = ".malachite/views";
 export const OLD_VIEWS = "views";
 /** Whether a hub-relative path is a view file, in either place. */
 export const isViewPath = (rel: string) => /^(\.malachite\/)?views\/[^/]+\.toml$/.test(rel);
+/** The longest view file name the server takes, in bytes (the page's is shorter, with room for a number). */
+const VIEW_NAME_MAX = 200;
 const VIEW_MAX = 1 << 20; // a view file is a few lines: a bigger one is not read
 
 /** Whether two files hold the same bytes (a view file is small: never read past VIEW_MAX). */
@@ -436,11 +438,14 @@ export class Hub {
    *  file that is gone is copied, never over a file) and only then taken from the old folder. A name the new place has
    *  with the same bytes is the same file: the old one is removed. With other bytes both files are kept (and both views are listed); what is not a view
    *  (`views/notes.txt`, a folder) stays, and the old folder goes only when nothing is left in it. Returns the paths
-   *  moved. A move that can't be made (a disk that is full or refuses) leaves the file where it is. */
-  moveViews(): string[] {
+   *  moved. A move that can't be made (a disk that is full or refuses) leaves the file where it is, and a copy made
+   *  before the old file turned out not to be removable is taken back. `replace`: names (restored by a version) that
+   *  take the place of a view of the same name in `.malachite/views/` instead of staying beside it. */
+  moveViews(replace?: ReadonlySet<string>): string[] {
     if (this.readOnly || this.example || this.viewsHome !== VIEWS) return [];
     const old = path.join(this.root, OLD_VIEWS),
-      moved: string[] = [];
+      moved: string[] = [],
+      failed: string[] = [];
     let names: string[], to: string;
     try {
       if (fs.lstatSync(old).isSymbolicLink()) return []; // a link to somewhere: not ours to empty
@@ -455,16 +460,19 @@ export class Hub {
     for (const name of names) {
       const from = path.join(old, name),
         dest = path.join(to, name);
+      let made = false; // this move made `dest` (never one that was there)
       try {
         fs.mkdirSync(to, { recursive: true });
         try {
           fs.linkSync(from, dest); // never over a file that is there
+          made = true;
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
           if (code === "EEXIST" || code === "ENOENT") throw e; // the name is taken (see below), or the file is gone
           // a disk that has no links (a mounted or cloud one answers EPERM, ENOTSUP, ENOSYS, EXDEV, EACCES…): copied, never over
           try {
             fs.copyFileSync(from, dest, fs.constants.COPYFILE_EXCL);
+            made = true;
           } catch (c) {
             if ((c as NodeJS.ErrnoException).code !== "EEXIST") fs.rmSync(dest, { force: true }); // a half copy is no view
             throw c;
@@ -474,6 +482,9 @@ export class Hub {
         moved.push(`${OLD_VIEWS}/${name}`);
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
+        // the old file can't be removed (its folder is read-only): the new copy goes back, and the view stays where it
+        // is, listed once; a file that is gone was moved by another window, whose copy this one is
+        if (made && code !== "ENOENT") fs.rmSync(dest, { force: true });
         if (code === "EEXIST" && sameBytes(from, dest)) {
           // the same file in both places (a restore of an older version brings it back): nothing is lost by removing the old
           try {
@@ -482,17 +493,36 @@ export class Hub {
           } catch {
             /* gone, or refused: it stays */
           }
-        } else if (code !== "EEXIST" && code !== "ENOENT")
-          console.error(`malachite: views: ${name}: ${(e as Error).message}`);
+        } else if (code === "EEXIST" && replace?.has(name)) {
+          // a restore brought this view back from a version: it is the hub as it was, in place of the view of that
+          // name (the state before was saved first)
+          try {
+            fs.renameSync(from, dest);
+            moved.push(`${OLD_VIEWS}/${name}`);
+          } catch (r) {
+            failed.push(`${name}: ${(r as Error).message}`);
+          }
+        } else if (code !== "EEXIST" && code !== "ENOENT") failed.push(`${name}: ${(e as Error).message}`);
       }
     }
-    try {
-      fs.rmdirSync(old); // only when it is empty
-    } catch {
-      /* not empty, or gone */
-    }
+    this.dropOldViews();
+    // one line however many files stay (a folder that can't be written would be a line per file at every open)
+    if (failed.length)
+      console.error(
+        `malachite: views: ${failed.length} view${failed.length === 1 ? "" : "s"} stay in views/ (${failed[0]})`,
+      );
     if (moved.length) this.log("views.moved", undefined, { files: moved.length });
     return moved;
+  }
+
+  /** `views/` goes once nothing is left in it (a view renamed or deleted from it was the last; not a folder that holds
+   *  anything else, a link or a folder not empty). */
+  private dropOldViews() {
+    try {
+      fs.rmdirSync(path.join(this.root, OLD_VIEWS));
+    } catch {
+      /* not empty, not a folder, or gone */
+    }
   }
 
   /** Every view file, `.malachite/views/` first and `views/` after (an example's, or one the move left): path, time and
@@ -524,7 +554,10 @@ export class Hub {
 
   /** A view file's absolute path, for the views' own writes: a view file, and not a link into somewhere else. */
   private viewAbs(rel: string): string {
-    if (!isViewPath(rel)) throw new HubError(say("malachite.msg.bad-path"), 400);
+    // a file's name is at most 255 bytes, and the page makes them short (viewFiles.ts): more is asked for by a client
+    // that doesn't, and is refused in words here, not as the disk's ENAMETOOLONG with the whole path
+    if (!isViewPath(rel) || Buffer.byteLength(path.posix.basename(rel)) > VIEW_NAME_MAX)
+      throw new HubError(say("malachite.msg.bad-path"), 400);
     const abs = this.resolve(rel);
     if (!isViewPath(this.rel(this.real(abs)))) throw new HubError(say("malachite.msg.hub-own", { path: rel }), 403); // a link into somewhere else
     return abs;
@@ -547,6 +580,7 @@ export class Hub {
       throw new HubError(say("malachite.msg.file-gone", { error: `${rel} isn't there now` }), 404);
     const r = asHub(() => this.bin.put(rel, {}));
     this.log("file.trashed", r.path, { trash: r.id });
+    if (rel.startsWith(`${OLD_VIEWS}/`)) this.dropOldViews(); // the last one in it: the empty folder goes too
     return { id: r.id, path: r.path };
   }
 
@@ -581,6 +615,7 @@ export class Hub {
       fs.rmSync(tmp, { force: true });
     }
     fs.unlinkSync(a);
+    if (from.startsWith(`${OLD_VIEWS}/`)) this.dropOldViews();
     this.log("view.renamed", to, { from });
   }
 

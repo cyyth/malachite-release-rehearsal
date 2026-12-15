@@ -151,8 +151,12 @@ export function serve(
         const changed = [...pending];
         pending = new Set();
         // what changed, with its items: the page patches its tree and index instead of asking for them again
+        // a views/ that comes back while the hub is open (a sync from a computer with 0.7.3): its views move now,
+        // not at the next open, so none is listed twice
+        const old = changed.some((p) => p === "views" || (isViewPath(p) && p.startsWith("views/")));
+        const moved = old ? hub.moveViews() : [];
         emit({ type: "files", changed, ...index.apply(changed) });
-        if (changed.some(isViewPath)) emit({ type: "views" }); // a view still in views/
+        if (moved.length || changed.some(isViewPath)) emit({ type: "views" }); // a view still in views/
         saveSoon();
       }, 120);
     });
