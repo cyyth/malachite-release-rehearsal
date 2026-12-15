@@ -4,11 +4,13 @@
 // (and `backDraft`, the unsaved view it left). `files` are every view file there is, a broken one too, and `ready`
 // says they have been read; another hub starts over (`views/reset`). A current view that is not there is said so (`lostView`), never swapped for another.
 // Pure; test/viewState.test.ts runs it.
-import { DEFAULT, isFiltered, type View } from "../viewFiles.ts";
+import { DEFAULT, isFiltered, VIEWS, type View } from "../viewFiles.ts";
 
 export type ViewsView = {
   views: View[];
   files: string[];
+  /** Where a view is saved (the server's `viewsHome`): `.malachite/views`, or `views`. */
+  home: string;
   ready: boolean;
   at: string | null;
   draft: View;
@@ -22,7 +24,7 @@ export const ALL_NOTES = "all";
 
 export type ViewsAction =
   | { type: "views/reset" }
-  | { type: "views/loaded"; views: View[]; files: string[] }
+  | { type: "views/loaded"; views: View[]; files: string[]; home?: string }
   | { type: "views/pick"; at: string | null; draft?: View }
   | { type: "views/whole" }
   | { type: "views/back" }
@@ -37,6 +39,7 @@ export type ViewsAction =
 export const firstViews = (at = ""): ViewsView => ({
   views: [],
   files: [],
+  home: VIEWS,
   ready: false,
   at: at === ALL_NOTES ? null : at,
   draft: DEFAULT,
@@ -67,7 +70,14 @@ export function viewsReducer(s: ViewsView, a: ViewsAction): ViewsView {
     case "views/loaded": {
       // a view named by its old place (a bookmark's ?view=views/x.toml) that has moved to .malachite/views/
       const moved = s.at && !a.files.includes(s.at) && a.files.includes(`.malachite/${s.at}`);
-      return { ...s, views: a.views, files: a.files, ready: true, ...(moved ? { at: `.malachite/${s.at}` } : {}) };
+      return {
+        ...s,
+        views: a.views,
+        files: a.files,
+        home: a.home ?? s.home,
+        ready: true,
+        ...(moved ? { at: `.malachite/${s.at}` } : {}),
+      };
     }
     case "views/pick":
       return { ...s, at: a.at, draft: a.draft ?? s.draft, back: undefined, backDraft: undefined };

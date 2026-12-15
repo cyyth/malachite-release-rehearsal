@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { bodyHash, diagramLinks, join, split } from "./note.ts";
 import { starter } from "../shared/starters.ts";
 import { packagesIn, withPackage, withoutPackage } from "./hubToml.ts";
+import { viewsPlace, type ViewsPlace } from "./gitIgnore.ts";
 import { FolderTrash, TrashError, stampOf, type Stamp } from "@paperboatlab/ui/trash-server";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import type { Entry, Trashed, ViewFile } from "../shared/types.ts";
@@ -338,6 +339,14 @@ export class Hub {
    *  or in `$PAPERBOAT_HOME`. */
   readonly readOnly: boolean;
   onEvent: (e: Event) => void = () => {};
+  /** Where views are made and moved to: `.malachite/views`, or `views` where the user's Git ignores the first and no line
+   *  in the hub's .gitignore can change that (malachite#484). */
+  viewsHome: ViewsPlace["home"] = VIEWS;
+  /** What the page says once, when it first asks after the hub opened (a line added to the .gitignore). */
+  private notices: Said[] = [];
+  takeNotices(): Said[] {
+    return this.notices.splice(0);
+  }
 
   constructor(root: string, o: { readOnly?: boolean } = {}) {
     this.root = fs.realpathSync(root);
@@ -411,6 +420,14 @@ export class Hub {
     if (fresh || upgraded || !c.id || Number(c.schema) !== SCHEMA) this.save();
     if (fresh) this.log("hub.created");
     else if (upgraded) this.log("hub.upgraded", undefined, { schema: SCHEMA });
+    // the user's Git must keep the views: a line in the hub's .gitignore, or they stay in views/
+    const place = viewsPlace(this.root);
+    this.viewsHome = place.home;
+    if (place.added) {
+      this.log("gitignore.added", place.added.file, { line: place.added.line });
+      this.notices.push(say("malachite.msg.gitignore-views-added", { line: place.added.line, file: place.added.file }));
+    }
+    if (place.kept) this.log("views.kept", OLD_VIEWS, { why: place.kept });
     this.moveViews();
   }
 
@@ -421,7 +438,7 @@ export class Hub {
    *  (`views/notes.txt`, a folder) stays, and the old folder goes only when nothing is left in it. Returns the paths
    *  moved. A move that can't be made (a disk that is full or refuses) leaves the file where it is. */
   moveViews(): string[] {
-    if (this.readOnly || this.example) return [];
+    if (this.readOnly || this.example || this.viewsHome !== VIEWS) return [];
     const old = path.join(this.root, OLD_VIEWS),
       moved: string[] = [];
     let names: string[], to: string;
@@ -540,7 +557,7 @@ export class Hub {
   renameView(from: string, to: string, name: string) {
     this.writable();
     const a = this.viewAbs(from);
-    if (!to.startsWith(`${VIEWS}/`)) throw new HubError(say("malachite.msg.bad-path"), 400);
+    if (!to.startsWith(`${this.viewsHome}/`)) throw new HubError(say("malachite.msg.bad-path"), 400); // never into a place Git ignores
     const b = this.viewAbs(to);
     if (!fs.lstatSync(a, { throwIfNoEntry: false })?.isFile())
       throw new HubError(say("malachite.msg.file-gone", { error: `${from} isn't there now` }), 404);

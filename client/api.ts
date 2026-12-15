@@ -187,10 +187,12 @@ export const api = {
   /** Install all's hub packages: the question again, unless you trust the hub. */
   hubPackagesAsk: (packages: string[]) => call<HubPackages>("POST", "/api/hub/packages/ask", { packages }),
   workspace: () =>
-    call<{ workspace: Workspace | null; home: string; notHub?: { name: string; path: string } }>(
-      "GET",
-      "/api/workspace",
-    ),
+    call<{
+      workspace: Workspace | null;
+      home: string;
+      notHub?: { name: string; path: string };
+      notices?: { id: string; title: string; detail?: string }[];
+    }>("GET", "/api/workspace"),
   /** { id }: a known hub; { path }: a folder or a file (a plain folder throws with `body.notHub`), `make` makes it a hub; {}: close. */
   enter: (to: { id: string } | { path: string; make?: boolean } | Record<string, never>) =>
     call<Entered>("POST", "/api/workspace", to),
@@ -229,7 +231,7 @@ export const api = {
   /** A .pst a note embeds: what it holds (server/station.ts) and the hub's flows on it. */
   station: (p: string) => call<Station>("GET", `/api/station?path=${q(p)}`),
   /** The Views page's files with their text: `.malachite/views/*.toml` and any still in `views/` (server/hub.ts). */
-  views: () => call<ViewFile[]>("GET", "/api/views"),
+  views: () => call<{ home: string; files: ViewFile[] }>("GET", "/api/views"),
   /** Writes a view file: the views' own write, the only one that may write in `.malachite/views/`. */
   saveView: (p: string, text: string) => call<Record<string, never>>("PUT", `/api/view?path=${q(p)}`, { text }),
   /** A view's delete: to the hub's trash (Restore in Trash, or the toast's Undo, brings it back). */

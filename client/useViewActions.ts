@@ -9,9 +9,10 @@ import { toast } from "./help.ts";
 import { useViews } from "./state/context.tsx";
 import { type View, viewPath } from "./viewFiles.ts";
 
-/** The place a renamed view goes back to (an undo): where it was, in `.malachite/views/` (a view that was still in
- *  `views/` goes back to its name there). */
-const backTo = (from: string) => (from.startsWith(".malachite/") ? from : `.malachite/${from}`);
+/** The place a renamed view goes back to (an undo): where it was, in the views' home (a view that was still in the
+ *  other place goes back to its name in the home). */
+const backTo = (from: string, home: string) =>
+  from.startsWith(`${home}/`) ? from : `${home}/${from.replace(/^.*\//, "")}`;
 
 /** The view that already has `name` (any letters' case), other than `except`. */
 export const nameTaken = (views: View[], name: string, except?: string | null) =>
@@ -22,7 +23,7 @@ export function useViewActions(o: {
   show: (t: ToastNews) => void;
   fail: (e: Error) => void;
 }) {
-  const { views, files, renamed, gone, pick } = useViews();
+  const { views, files, home, renamed, gone, pick } = useViews();
   const { step, show, fail } = o;
 
   /** `view`'s new name: its file follows (`.malachite/views/<name>.toml`, numbered where that is taken). */
@@ -30,9 +31,9 @@ export function useViewActions(o: {
     const from = view.path;
     if (!from || !name || name === view.name) return;
     if (nameTaken(views, name, from)) return show(toast("malachite.msg.view-name-taken", { name }));
-    const to = viewPath(name, (p) => p !== from && files.includes(p));
+    const to = viewPath(name, (p) => p !== from && files.includes(p), home);
     const old = view.name;
-    const back = backTo(from);
+    const back = backTo(from, home);
     let at = to;
     // the server changes the name and the file and nothing else the view holds then, so an undo or a redo keeps what
     // was changed after the rename (a filter, the grouping)

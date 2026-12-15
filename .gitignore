@@ -4,6 +4,7 @@ dist/
 **/.malachite/*
 !**/.malachite/hub.toml
 !**/.malachite/reader.toml
+!**/.malachite/views/
 .examples/
 .shots/
 

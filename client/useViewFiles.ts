@@ -36,7 +36,7 @@ export function useViewFiles(hub: string | null | undefined, show: (t: ToastNews
   useEffect(() => {
     if (!hub) return;
     let gone = false;
-    api.views().then((files) => {
+    api.views().then(({ home, files }) => {
       if (gone) return;
       const vs: View[] = [];
       for (const f of files)
@@ -48,6 +48,7 @@ export function useViewFiles(hub: string | null | undefined, show: (t: ToastNews
       loaded(
         vs,
         files.map((f) => f.path),
+        home,
       );
     }, fail);
     return () => {

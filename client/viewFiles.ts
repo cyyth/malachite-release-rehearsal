@@ -18,7 +18,7 @@ export type View = {
 /** Whether a path is a view file: .malachite/views/<name>.toml, or views/<name>.toml where one still is. */
 export const isViewFile = (p: string) => /^(\.malachite\/)?views\/[^/]+\.toml$/.test(p);
 /** Where a view is saved (the server's VIEWS): its own folder in the hub's `.malachite/`. */
-const VIEWS = ".malachite/views";
+export const VIEWS = ".malachite/views";
 
 export const NONE = "none";
 export const DEFAULT: View = {
@@ -72,15 +72,16 @@ export function viewToml(v: View): string {
   return lines.join("\n") + "\n";
 }
 
-/** A view file's path for a name: .malachite/views/<slug>.toml, numbered if taken (in either place). */
-export function viewPath(name: string, taken: (p: string) => boolean): string {
+/** A view file's path for a name: <home>/<slug>.toml (`.malachite/views`, or `views` where the user's Git ignores it,
+ *  malachite#484), numbered if taken (in either place). */
+export function viewPath(name: string, taken: (p: string) => boolean, home: string = VIEWS): string {
   const slug =
     name
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, "-")
       .replace(/^-|-$/g, "") || "view";
-  const at = (n: string) => `${VIEWS}/${n}.toml`,
-    free = (n: string) => !taken(at(n)) && !taken(`views/${n}.toml`);
+  const at = (n: string) => `${home}/${n}.toml`,
+    free = (n: string) => !taken(`${VIEWS}/${n}.toml`) && !taken(`views/${n}.toml`);
   let n = slug;
   for (let i = 2; !free(n); i++) n = `${slug}-${i}`;
   return at(n);

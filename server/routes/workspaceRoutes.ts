@@ -25,9 +25,11 @@ import { untrust } from "../trust.ts";
 import { type Ctx, type Routes, Reply, refusal } from "./context.ts";
 
 export const workspaceRoutes: Routes<Ctx> = {
-  "GET /api/workspace": async ({ workspace, ask }) => ({
+  "GET /api/workspace": async ({ workspace, ask, current }) => ({
     workspace: workspace(),
     home: os.homedir(),
+    // what the open hub has to say once (a line it added to its .gitignore), in the catalogue's words
+    notices: current()?.hub.takeNotices() ?? [],
     ...(ask && { notHub: { name: path.basename(ask), path: ask } }),
   }),
   // { id }: a known hub; { path }: a folder or a file (its hub), { path, make: true }: a plain folder made a hub; {}: close

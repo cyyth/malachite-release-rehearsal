@@ -98,12 +98,42 @@ export class History {
     }
   }
 
+  /** What is versioned whatever the hub's own .gitignore says (malachite#484): the hub's settings, `reader.toml` and
+   *  `icons.toml`, and its view files (in `.malachite/views/`, and any in `views/`). The work tree's .gitignore wins over
+   *  `info/exclude`, so a hub that ignores `.malachite/*` (the examples do) would leave them out; they are added by name. */
+  private always(): string[] {
+    const out: string[] = [];
+    const file = (rel: string) => {
+      try {
+        if (fs.lstatSync(path.join(this.hub.root, rel)).isFile()) out.push(rel);
+      } catch {
+        /* not there */
+      }
+    };
+    for (const f of ["hub.toml", "reader.toml", "icons.toml"]) file(`.malachite/${f}`);
+    for (const dir of [".malachite/views", "views"]) {
+      let names: string[] = [];
+      try {
+        names = fs.readdirSync(path.join(this.hub.root, dir));
+      } catch {
+        /* no such folder */
+      }
+      for (const n of names) if (n.endsWith(".toml")) file(`${dir}/${n}`);
+    }
+    return out;
+  }
+
   /** A version of whatever changed, or nothing when nothing did. Without words, says what changed. Returns its id. */
   save(what?: string): string | null {
     if (!this.ok) return null;
     this.git("add", "-A");
+    const always = this.always();
+    for (let i = 0; i < always.length; i += 200) this.git("add", "-f", "--", ...always.slice(i, i + 200));
     // files versioned before they were excluded (an older hub, a new `ignore`) leave the history from here on
-    const stale = this.git("ls-files", "-z", "-c", "-i", "--exclude-standard").split("\0").filter(Boolean);
+    const keep = new Set(always);
+    const stale = this.git("ls-files", "-z", "-c", "-i", "--exclude-standard")
+      .split("\0")
+      .filter((f) => f && !keep.has(f));
     if (stale.length) this.git("rm", "-q", "--cached", "--", ...stale);
     const status = this.git("status", "--porcelain").split("\n").filter(Boolean);
     if (!status.length) return null;

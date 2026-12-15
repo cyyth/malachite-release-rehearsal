@@ -3,6 +3,7 @@
 // Malachite shows at once, a view saved lands in `.malachite/views/`, the general write refuses it, and an example (read-only)
 // shows its views from `views/`. Needs the built page and a Chrome (set CHROME).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -143,5 +144,104 @@ test("an example (read-only) shows its views from views/ and moves and writes no
     assert.equal(fs.readFileSync(path.join(ex, "views/board.toml"), "utf8"), before);
   } finally {
     await close();
+  }
+});
+
+// malachite#484: a hub in the user's Git repository, its own .gitignore hiding .malachite
+function inGit(root: string) {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith("GIT_")) delete env[k];
+  const git = (...a: string[]) =>
+    execFileSync("git", ["-c", "user.name=u", "-c", "user.email=u@example.com", ...a], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "the hub");
+  return git;
+}
+
+test("a line added to the hub's .gitignore is said once, on a toast; where none can help, a new view is saved in views/", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("mlc-viewsgit-");
+  const hub = path.join(tmp, "hub");
+  const EXAMPLES = "**/.malachite/*\n!**/.malachite/hub.toml\n";
+  write(hub, {
+    ".gitignore": EXAMPLES,
+    ".malachite/hub.toml": 'id = "h_viewsgit"\nname = "lab"\nschema = 3\n',
+    "a.md": note("A", "task"),
+    "views/work.toml": view("Work board", 'kind = "task"'),
+  });
+  const git = inGit(hub);
+  const head = git("rev-parse", "HEAD");
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    assert.equal(fs.readFileSync(path.join(hub, ".gitignore"), "utf8"), `${EXAMPLES}!**/.malachite/views/\n`);
+    assert.ok(fs.existsSync(path.join(hub, ".malachite/views/work.toml")));
+    assert.equal(git("rev-parse", "HEAD"), head, "nothing committed");
+    assert.equal(git("diff", "--cached", "--name-only"), "", "nothing staged");
+    const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    await page.goto(url);
+    await page.locator(".toast", { hasText: "so Git keeps your views" }).waitFor();
+    assert.match(
+      await page.locator(".toast").first().innerText(),
+      /!\*\*\/\.malachite\/views\/.*\.gitignore|\.gitignore.*views/s,
+    );
+    // said once: a window opened later has no such toast
+    const later = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    await later.goto(url);
+    await later.getByRole("button", { name: "Views", exact: true }).first().click();
+    await later.locator(".views .panel-head > b", { hasText: "Work board" }).waitFor();
+    assert.equal(await later.locator(".toast", { hasText: "so Git keeps your views" }).count(), 0);
+  } finally {
+    await close();
+  }
+
+  // the whole .malachite/ ignored: the views stay, and a view saved goes to views/
+  const tmp2 = tempDir("mlc-viewsgit2-");
+  const hub2 = path.join(tmp2, "hub");
+  write(hub2, {
+    ".gitignore": ".malachite/\n",
+    ".malachite/hub.toml": 'id = "h_viewsgit2"\nname = "lab"\nschema = 3\n',
+    "a.md": note("A", "task"),
+    "views/work.toml": view("Work board", 'kind = "task"'),
+  });
+  inGit(hub2);
+  const two = await startApp(hub2, { tmp: tmp2 });
+  try {
+    assert.ok(fs.existsSync(path.join(hub2, "views/work.toml")), "stayed");
+    const page = await (await two.browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    await page.goto(two.url);
+    await page.getByRole("button", { name: "Views", exact: true }).first().click();
+    await page.locator(".views .panel-head > b", { hasText: "Work board" }).waitFor();
+    assert.equal(await page.locator(".toast", { hasText: "so Git keeps your views" }).count(), 0, "nothing was added");
+    await viewsMenu(page).click();
+    await page.getByRole("menuitem", { name: "New view…" }).click();
+    await page.getByRole("textbox").fill("Mine");
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Save view" }).click();
+    await page.getByRole("textbox").fill("Mine");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await waitFor(() => fs.existsSync(path.join(hub2, "views/mine.toml")));
+    assert.ok(!fs.existsSync(path.join(hub2, ".malachite/views")), "never in the place Git ignores");
+    // and renamed, it stays in views/
+    await page.getByRole("button", { name: "Mine actions" }).click();
+    await page.getByRole("menu", { name: "View actions" }).getByRole("menuitem", { name: "Rename…" }).click();
+    await page.getByRole("dialog", { name: "Rename view" }).getByRole("textbox").fill("Mine, again");
+    await page
+      .getByRole("dialog", { name: "Rename view" })
+      .getByRole("button", { name: "Rename", exact: true })
+      .click();
+    await waitFor(
+      () =>
+        fs.existsSync(path.join(hub2, "views/mine-again.toml")) && !fs.existsSync(path.join(hub2, "views/mine.toml")),
+    );
+    assert.ok(!fs.existsSync(path.join(hub2, ".malachite/views")));
+  } finally {
+    await two.close();
   }
 });

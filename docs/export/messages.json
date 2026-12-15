@@ -917,6 +917,19 @@
       "fix": "Fix the file (or remove it); Views reads it again as it changes."
     },
     {
+      "id": "malachite.msg.gitignore-views-added",
+      "level": "done",
+      "from": "server",
+      "title": "Added {line} to {file}, so Git keeps your views",
+      "detail": "the hub's own .gitignore hid .malachite/views/",
+      "params": {
+        "line": "the line added",
+        "file": "the hub's .gitignore"
+      },
+      "meaning": "The hub's .gitignore hid everything in .malachite/ but its settings, so a commit would have dropped every view. Malachite added one line after the rest of the file (nothing else in it was changed, and nothing in the repository was staged or committed), and the views are in .malachite/views/.",
+      "fix": "Nothing to do; commit the views with the rest."
+    },
+    {
       "id": "malachite.msg.view-name-taken",
       "level": "error",
       "from": "page",

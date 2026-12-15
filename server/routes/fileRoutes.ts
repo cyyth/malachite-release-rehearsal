@@ -318,7 +318,7 @@ export const fileRoutes: Routes<HubCtx> = {
   "GET /api/tree": async ({ hub }) => withIcons(hub.shown(), readIcons(hub.root)),
   // the Views page's files, `.malachite/views/*.toml` and any still in `views/` with their text, and its own write: the
   // only one that may write in `.malachite/views/` (malachite#477)
-  "GET /api/views": async ({ hub }) => hub.views(),
+  "GET /api/views": async ({ hub }) => ({ home: hub.viewsHome, files: hub.views() }),
   "PUT /api/view": async ({ body, q, hub }) => {
     hub.writeView(q("path"), String(body.text ?? ""));
     return {};

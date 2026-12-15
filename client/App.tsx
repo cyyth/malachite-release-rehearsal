@@ -61,7 +61,8 @@ import { hasTocBlock, useHubContents } from "./tocLook.ts";
 import { tocFixes } from "./tocFixes.ts";
 import { type FilesOrder, hasToctree, NO_GHOSTS, ordered } from "./treeOrder.ts";
 import { hubLinks } from "./Graph.tsx";
-import { docsAt, HELP } from "./help.ts";
+import { docsAt, HELP, news } from "./help.ts";
+import type { MessageId } from "../shared/messages.ts";
 import { HubBanners } from "./HubBanners.tsx";
 import { HubDialogs } from "./HubDialogs.tsx";
 import { opened, useHubFlow } from "./hubFlow.ts";
@@ -311,8 +312,10 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         setWs(r.workspace);
         setHome(r.home);
         if (r.notHub) setNotHub(r.notHub);
+        // what the hub has to say once it has opened (a line added to its .gitignore), as the catalogue words it
+        for (const n of r.notices ?? []) show(news({ id: n.id as MessageId, title: n.title, detail: n.detail }));
       }, fail),
-    [fail],
+    [fail, show],
   );
   useEffect(() => {
     loadWs();

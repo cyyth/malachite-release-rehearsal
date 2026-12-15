@@ -623,6 +623,11 @@
       "title": "Couldn't read a view"
     },
     {
+      "id": "malachite.msg.gitignore-views-added",
+      "kind": "message",
+      "title": "Added {line} to {file}, so Git keeps your views"
+    },
+    {
       "id": "malachite.msg.view-name-taken",
       "kind": "message",
       "title": "A view is called {name} already"

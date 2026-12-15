@@ -6,7 +6,7 @@ import { DEFAULT, type View, viewPath, viewToml } from "./viewFiles.ts";
 
 export function useViewEdit(o: { readOnly?: boolean; fail: (e: Error) => void }) {
   const v = useViews();
-  const { view, files, patch } = v;
+  const { view, files, home, patch } = v;
   const update = (change: Partial<View>) => {
     patch(change);
     if (view.path && !o.readOnly) api.saveView(view.path, viewToml({ ...view, ...change })).catch(o.fail);
@@ -18,7 +18,7 @@ export function useViewEdit(o: { readOnly?: boolean; fail: (e: Error) => void })
     update({ filter: f });
   };
   const save = (name: string) => {
-    const path = viewPath(name, (p) => files.includes(p)),
+    const path = viewPath(name, (p) => files.includes(p), home),
       next = { ...view, name, path };
     api.saveView(path, viewToml(next)).then(() => v.saved(next), o.fail);
   };
