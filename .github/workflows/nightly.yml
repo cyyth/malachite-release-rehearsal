@@ -8,10 +8,13 @@ name: nightly
 # and the tarball is malachite-<that version>.tar.gz, as a release's. A night when main hasn't changed since the
 # nightly is skipped (Run workflow with force builds it again). The beta channel never takes it: it is told by its tag
 # and version. Linux x86_64 only, as the releases; no journeys, they gate the releases.
+# The PM's automation starts this workflow at 00:00 Europe/Rome (workflow_dispatch); the schedule is its backup, as
+# GitHub starts scheduled runs hours late: a scheduled run skips when the nightly is under 20 hours old.
 
 on:
   schedule:
-    - cron: "41 2 * * *"
+    - cron: "0 0 * * *"
+      timezone: "Europe/Rome"
   workflow_dispatch:
     inputs:
       force: { description: "Build even if main hasn't changed", type: boolean, default: false }
@@ -40,8 +43,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force || github.event_name == 'pull_request' }}
+          EVENT: ${{ github.event_name }}
         run: |
           commit=$(git rev-parse HEAD)
+          # a late scheduled run, the backup of the midnight dispatch, never replaces that night's nightly
+          if [ "$EVENT" = schedule ]; then
+            at=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json publishedAt -q .publishedAt 2>/dev/null || true)
+            if [ -n "$at" ] && [ $(( $(date -u +%s) - $(date -u -d "$at" +%s) )) -lt 72000 ]; then
+              echo "nightly was published at $at, under 20 hours ago: skipped"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           last=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || true)
           if [ "${last##*.g}" = "${commit:0:7}" ] && [ "$FORCE" != true ]; then
             echo "main is still at ${commit:0:7}, as nightly $last: skipped"
