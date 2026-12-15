@@ -1,6 +1,7 @@
 // A note's parts around its text: the properties table (the front matter, time and author set by the app) and a
 // cell's run card and output, which Blocks draws under a snippet and for a run card's embed.
 import {
+  commandKey,
   clockTime,
   formatBytes,
   shortWhen,
@@ -462,7 +463,7 @@ export function RunCard({
       role="group"
       aria-label={`Run card ${file}`}
       onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.shiftKey) {
+        if (commandKey(e) && e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           e.stopPropagation();
           go();

@@ -5,6 +5,7 @@
 // docs panel: the page alone, no bar, contents, On this page or foot), and the <malachite-reader> element (element.ts).
 // A docs build (stage 11.9) adds the kit's docs frame: the guides and the version from the site's list, the Unreleased
 // banner on a next build, and search across guides from the site's merged search, whose results link out.
+import { commandKey } from "@paperboatlab/ui";
 import {
   type GuideHit,
   normalizeReaderMargin,
@@ -225,7 +226,7 @@ export function SiteReader({
     const on: Pick<HTMLElement, "addEventListener" | "removeEventListener"> = host ?? window;
     const key = (e: Event) => {
       const k = e as KeyboardEvent;
-      if ((k.ctrlKey || k.metaKey) && !k.altKey && !k.shiftKey && k.key.toLowerCase() === "k") {
+      if (commandKey(k) && !k.altKey && !k.shiftKey && k.key.toLowerCase() === "k") {
         k.preventDefault();
         setSearching((s) => !s);
       }

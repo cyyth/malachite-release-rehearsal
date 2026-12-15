@@ -6,6 +6,7 @@
 // its languages, the plot, the canvas layout; Malachite brings the hub, its notes and cells. Files are the record.
 import type { EditorView } from "@codemirror/view";
 import {
+  commandKey,
   DocsScope,
   type Example,
   HelpScope,
@@ -402,7 +403,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // Ctrl S, wherever the key is heard (the editor's own key, the window's Save): the save comes first, then the version
   useEffect(() => {
     const save = (e: KeyboardEvent) => {
-      if (e.repeat || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "s") return;
+      if (e.repeat || !commandKey(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "s") return;
       setTimeout(() => {
         const p = currentRef.current;
         void flush.current().then(() => {

@@ -29,7 +29,7 @@ import {
   type NodeProps,
   type OnConnect,
 } from "@xyflow/react";
-import { describe, Key } from "@paperboatlab/ui";
+import { commandKey, describe, Key } from "@paperboatlab/ui";
 import { useUndo } from "@paperboatlab/ui/canvas";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -151,7 +151,7 @@ function TextInput({
       onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        if (e.key === "Enter" && commandKey(e)) {
           e.preventDefault();
           end(e.currentTarget.value);
         } else if (e.key === "Escape") {
@@ -449,7 +449,7 @@ function Surface({ diagram, path, readOnly: ro = false, done, onDone, onCancel, 
     }
     // Ctrl Z is the drawing's here, not the note's (whose editor the surface sits in): once, not again at the window
     const k0 = e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && (k0 === "z" || k0 === "y")) {
+    if (commandKey(e) && (k0 === "z" || k0 === "y")) {
       e.preventDefault();
       e.stopPropagation();
       if (k0 === "y" || e.shiftKey) redo();

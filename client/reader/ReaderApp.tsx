@@ -2,7 +2,7 @@
 // reader frame (@paperboatlab/ui/reader). Read-only by construction: it asks only the reader's GET routes (and
 // /api/settings and /api/raw, also GETs), and follows the hub live through the server's events. Search (Ctrl K) goes
 // over the pages' titles, headings and words; a link to a page moves within the reader, one to another file opens it.
-import { Search, useScale, useTheme, type Scale, type Theme } from "@paperboatlab/ui";
+import { commandKey, Search, useScale, useTheme, type Scale, type Theme } from "@paperboatlab/ui";
 import { normalizeReaderMargin, Reader, type ReaderHeading, type ReaderMargin } from "@paperboatlab/ui/reader";
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { bookContents, type BookContents, type SearchPage } from "../../shared/reader/book.ts";
@@ -105,7 +105,7 @@ export function ReaderApp() {
   // Ctrl K: search
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      if (commandKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearching((s) => !s);
       }
