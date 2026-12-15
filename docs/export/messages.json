@@ -64,7 +64,7 @@
         "name": "the package",
         "version": "its version",
         "hub": "the hub",
-        "addons": "how many add-ons it added"
+        "addons": "how many app packages it added"
       },
       "meaning": "The hub needs this package, and it is now installed for you. It stays after the hub closes.",
       "fix": "Nothing to do."
@@ -79,7 +79,7 @@
         "name": "the package",
         "version": "its new version",
         "hub": "the hub",
-        "addons": "how many add-ons"
+        "addons": "how many app packages"
       },
       "meaning": "The hub's own copy of the package changed, and the version you have followed it.",
       "fix": "Nothing to do."
@@ -2174,7 +2174,7 @@
       "params": {
         "name": "the package and its version",
         "place": "its folder",
-        "count": "how many add-ons"
+        "count": "how many app packages"
       },
       "meaning": "The package is made, not installed (Install it now was off).",
       "fix": "Show in Packages installs it; Save as .pbpkg… makes a file to share."
@@ -2215,9 +2215,9 @@
       "params": {
         "name": "the package and its version",
         "place": "its folder",
-        "count": "how many add-ons went in"
+        "count": "how many app packages went in"
       },
-      "meaning": "The package is made and installed: its add-ons are in every app that takes them.",
+      "meaning": "The package is made and installed: its app packages are in every app that takes them.",
       "fix": "Nothing to do."
     },
     {
@@ -2225,13 +2225,13 @@
       "level": "warning",
       "from": "kit",
       "title": "{name} made",
-      "detail": "in {place} · installed, but no add-on went in · paperboat package status {package}",
+      "detail": "in {place} · installed, but no app package went in · paperboat package status {package}",
       "params": {
         "name": "the package and its version",
         "place": "its folder",
         "package": "the package's name"
       },
-      "meaning": "The package installed, but none of its add-ons went in: they were skipped or wait for something.",
+      "meaning": "The package installed, but none of its app packages went in: they were skipped or wait for something.",
       "fix": "Run paperboat package status with its name to see why."
     },
     {

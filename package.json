@@ -32,7 +32,7 @@
     "@biomejs/biome": "2.6.10",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#c8af477cee442f3ce2ac534c75fae29d52f3d4e5",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#1ee7a0d7b7c5bf2050a17db19c34aa792cc932e2",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",

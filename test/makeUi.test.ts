@@ -81,7 +81,7 @@ test("Make a package from these… on a note, and Make a package… in Settings 
     await shoot(page, "make-package");
     await dlg.getByRole("button", { name: "Make package" }).click();
     await page.getByText("labnotes 0.2.0 made").waitFor({ timeout: 10_000 }); // the version make's answer says
-    await page.getByText("in Pump study/packages/labnotes · installed for you · 2 add-ons").waitFor(); // the count the install's answer says
+    await page.getByText("in Pump study/packages/labnotes · installed for you · 2 app packages").waitFor(); // the count the install's answer says
     await page.getByRole("button", { name: "Show in Packages" }).first().waitFor();
     // New note › From a template lists what it made at once, no reload or focus needed (QA 0.4.0 N1)
     await page.getByRole("button", { name: "New note: more" }).click();

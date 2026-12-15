@@ -60,12 +60,12 @@ test("the toasts: installed or updated from the hub, a clash that changed nothin
   assert.deepEqual(installedToast("Pump study", { name: "mytools", version: "0.2.0", update: false, addons: 2 }), {
     id: "malachite.msg.hub-package-installed",
     title: "mytools 0.2.0 installed from hub Pump study",
-    detail: "2 add-ons",
+    detail: "2 app packages",
   });
   assert.deepEqual(installedToast("Pump study", { name: "mytools", version: "0.3.0", update: true, addons: 1 }), {
     id: "malachite.msg.hub-package-updated",
     title: "mytools updated to 0.3.0 from hub Pump study",
-    detail: "the hub changed it · 1 add-on",
+    detail: "the hub changed it · 1 app package",
   });
   assert.equal(fromWords("git:https://github.com/ana/mytools"), "git (github.com/ana/mytools)");
   assert.equal(fromWords("index:paperboat-index"), "the index paperboat-index");

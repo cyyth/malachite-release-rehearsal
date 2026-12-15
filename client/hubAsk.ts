@@ -57,13 +57,13 @@ export const installedToast = (hub: string, x: Installed): Said =>
         name: x.name,
         version: x.version,
         hub,
-        addons: count(x.addons, "add-on"),
+        addons: count(x.addons, "app package"),
       })
     : say("malachite.msg.hub-package-installed", {
         name: x.name,
         version: x.version,
         hub,
-        addons: count(x.addons, "add-on"),
+        addons: count(x.addons, "app package"),
       });
 
 export const clashToast = (hub: string, x: { name: string; have: string | null; from: string | null }): Said =>
