@@ -2402,6 +2402,38 @@ test("Blocks: typing while an arrow has selected an embed keeps the embed: the t
   });
 });
 
+test("Blocks: End and Home on a heading before an embed keep the caret in the heading (⌘ → and ⌘ ← on a Mac, malachite#461)", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  await gapHub("lineend", async ({ page, open, saved }) => {
+    const doc = page.locator(".pm-doc"),
+      f = "embeds.md";
+    await open(f);
+    await doc.getByText("The head falls with flow.").waitFor();
+    const where = () =>
+      page.evaluate(() => {
+        const n = getSelection()?.anchorNode;
+        const el = n && (n.nodeType === 1 ? (n as Element) : n.parentElement);
+        return el?.closest(".pm-doc > h1") ? "heading" : `${el?.tagName}.${el?.className}`;
+      });
+    // End in the heading, and End again there: still in the heading, and what's typed goes on it
+    await doc.locator(":scope > h1").click();
+    await page.keyboard.press(END);
+    assert.equal(await where(), "heading", "End: the caret still in the heading");
+    await page.keyboard.press(END);
+    assert.equal(await where(), "heading", "End again: the caret still in the heading");
+    await page.keyboard.type("ank");
+    await saved(f, "# Tank\n\n![[Pump notes]]\n\n![The loop](diagrams/loop.diagram.svg)\n");
+    // Home, then Shift End: the heading's words selected, typed over
+    await page.keyboard.press(HOME);
+    assert.equal(await where(), "heading", "Home: the caret still in the heading");
+    await page.keyboard.press(`Shift+${END}`);
+    await page.keyboard.type("Pump");
+    await saved(f, "# Pump\n\n![[Pump notes]]\n\n![The loop](diagrams/loop.diagram.svg)\n");
+  });
+});
+
 test("Blocks: Ctrl Home and Ctrl End go to the note's start and end, the gap cursor where the first or last block has no line (QA 0.4.0 N3)", {
   skip,
   timeout: 120_000,

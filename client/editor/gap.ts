@@ -6,7 +6,15 @@
 // makes the line, and a line left empty is the editor's empty paragraph, which is never written. Read-only: none.
 import { GapCursor, gapCursor } from "prosemirror-gapcursor";
 import { keymap } from "prosemirror-keymap";
-import { NodeSelection, Plugin, PluginKey, Selection, type Command, type EditorState } from "prosemirror-state";
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type Command,
+  type EditorState,
+} from "prosemirror-state";
 import type { ResolvedPos } from "prosemirror-model";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
@@ -136,7 +144,25 @@ const toEdge =
     dispatch?.(state.tr.setSelection(at(state)).scrollIntoView());
     return true;
   };
+/** A Mac's ⌘ → and ⌘ ← (its End and Home) on a line's last or first visual line: that line's end or start, kept in the
+ *  textblock. Chrome's own line move, with a block that has no line (an embed) next to it, put the caret between the
+ *  blocks, out of the line (malachite#461). On other lines the browser's move stays in the line and is left to it. */
+const onMac = typeof navigator !== "undefined" && /Mac|iP(hone|[oa]d)/.test(navigator.platform);
+const lineEdge =
+  (dir: 1 | -1, extend: boolean): Command =>
+  (state, dispatch, view) => {
+    const { $head, $anchor } = state.selection;
+    if (!onMac || !view || !(state.selection instanceof TextSelection) || !$head.parent.isTextblock) return false;
+    if (!view.endOfTextblock(dir > 0 ? "down" : "up")) return false;
+    const to = dir > 0 ? $head.end() : $head.start();
+    dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, extend ? $anchor.pos : to, to)).scrollIntoView());
+    return true;
+  };
 export const gapKeys = keymap({
+  "Meta-ArrowRight": lineEdge(1, false),
+  "Meta-ArrowLeft": lineEdge(-1, false),
+  "Shift-Meta-ArrowRight": lineEdge(1, true),
+  "Shift-Meta-ArrowLeft": lineEdge(-1, true),
   ArrowUp: fromGap(-1),
   ArrowLeft: fromGap(-1),
   ArrowDown: fromGap(1),
