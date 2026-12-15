@@ -4,6 +4,7 @@
 // server's routes use it for Read mode, and the site export for its files.
 import type { ReaderEntry, ReaderHeading } from "@paperboatlab/ui/reader";
 import type { Contents, Entry } from "./contents.ts";
+import { wikiLink } from "../wikilink.ts";
 
 export const CONTENTS_SCHEMA = "malachite-reader-contents/1";
 export const SEARCH_SCHEMA = "malachite-reader-search/1";
@@ -143,7 +144,7 @@ export function searchPage(path: string, title: string, body: string): SearchPag
       return !/^(`{3,}|~{3,})/.test(l) && !/^#\s/.test(l);
     })
     .join(" ")
-    .replace(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_m, t: string, label?: string) => label ?? t)
+    .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[#*_`>|$~]+/g, " ")
     .replace(/\s+/g, " ")

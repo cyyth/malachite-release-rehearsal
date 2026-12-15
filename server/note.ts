@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { cellHashInput, fenceAt } from "../shared/cells.ts";
 import { join, split, type Props } from "../shared/frontmatter.ts";
 import { LANGS, type Lang } from "../shared/langs.ts";
+import { wikiLink } from "../shared/wikilink.ts";
 import { toctreeLines } from "../shared/reader/contents.ts";
 import { REFERENCE_KINDS, referenceOf } from "../shared/reader/reference.ts";
 import type { Cell } from "../shared/types.ts";
@@ -75,7 +76,7 @@ export function parse(text: string, name = ""): Note {
       const h = /^#\s+(.+)$/.exec(line);
       if (h) title = h[1].trim();
     }
-    for (const l of line.matchAll(/(!?)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
+    for (const l of line.matchAll(wikiLink("g"))) {
       links.push(l[2].trim());
       if (l[1] && fileLang(l[2].trim())) embeds.push({ target: l[2].trim(), line: i });
     }

@@ -16,6 +16,7 @@ import { DiffView } from "@paperboatlab/ui/diff";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { VersionDiffFile, VersionDiffResponse } from "../shared/types.ts";
+import { wikiLink } from "../shared/wikilink.ts";
 import { api, type LogEvent, type Links, type Version } from "./api.ts";
 import { FileGlyph } from "./files.tsx";
 import { HELP } from "./help.ts";
@@ -27,15 +28,16 @@ function Context({ text, self }: { text: string; self: string }) {
   return (
     <p>
       {text.split(/(\[\[[^\]]+\]\])/).map((part, i) => {
-        const m = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]$/.exec(part);
+        const m = wikiLink("", { bang: "", start: true, end: true }).exec(part);
         if (!m) return part.replace(/(\*\*|__|\*|`)(.+?)\1/g, "$2"); // the line as read, not its Markdown marks
-        const target = baseName(m[1]).replace(/\.md$/i, "").trim().toLowerCase();
+        const words = m[4] || m[2],
+          target = baseName(m[2]).replace(/\.md$/i, "").trim().toLowerCase();
         return target === me ? (
           <mark key={i} className="me">
-            {m[2] ?? m[1]}
+            {words}
           </mark>
         ) : (
-          <b key={i}>{m[2] ?? m[1]}</b>
+          <b key={i}>{words}</b>
         );
       })}
     </p>

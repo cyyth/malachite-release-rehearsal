@@ -37,6 +37,7 @@ import { codeHighlight, highlightKey } from "./highlight.ts";
 import { FindBar, findMarks } from "./find.tsx";
 import type { DocStates, EditorPalette } from "@paperboatlab/ui/editor";
 import { calloutKind } from "../../shared/reader/callouts.ts";
+import { wikiLink } from "../../shared/wikilink.ts";
 import { icon } from "../../shared/reader/render.ts";
 import {
   COPY_NONCE,
@@ -114,8 +115,8 @@ function missingLinks(look: (target: string, wiki: boolean) => string | undefine
       link = schema.marks.link;
     doc.descendants((n, pos) => {
       if (n.type === schema.nodes.lit && n.attrs.kind === "wiki" && !(n.attrs.src as string).startsWith("!")) {
-        const m = /^\[\[([^\]|#]*)/.exec(n.attrs.src as string),
-          title = m ? look(m[1].trim(), true) : undefined;
+        const m = wikiLink("", { bang: "", empty: true, start: true }).exec(n.attrs.src as string),
+          title = m ? look(m[2].trim(), true) : undefined;
         if (title) out.push(Decoration.node(pos, pos + n.nodeSize, { class: "miss", title }));
       }
       const mk = n.isText ? n.marks.find((x) => x.type === link) : undefined,
@@ -419,7 +420,7 @@ function litView(
     return { dom: el, stopEvent: (e) => e.type === "mousedown" && view.editable };
   }
   if (kind === "wiki") {
-    const m = /^(!?)\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/.exec(src);
+    const m = wikiLink("", { empty: true, start: true, end: true }).exec(src);
     // a picture, a video or a sound embedded mid-sentence: drawn in its line (a note or a file embedded so: its link)
     if (m?.[1] && embeds && mediaOf(m[2].trim()))
       return inlineMedia(embeds, { wiki: true, target: m[2].trim(), alt: (m[4] ?? "").trim() }, acts, view.editable);

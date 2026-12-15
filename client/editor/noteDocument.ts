@@ -17,6 +17,7 @@ import {
 import { tableNodes } from "prosemirror-tables";
 import { split } from "../../shared/frontmatter.ts";
 import { guideHref, guideLink } from "../../shared/reader/guides.ts";
+import { wikiLink } from "../../shared/wikilink.ts";
 import { formatTable, type Align, type Table } from "../pipeTable.ts";
 /** The comment after a table that keeps its columns' widths (pipeTable.ts WIDTHS). */
 const TABLE_WIDTHS = /^<!-- table widths: ([\w ]+) -->$/;
@@ -97,7 +98,7 @@ const shownHref = (href: string) => guideHref(href.trim()) ?? href;
 /** What an inline literal reads as: a link's words (its alias, or the note › its section), an escape's character. */
 export function litWords(src: string, kind: string) {
   if (kind === "escape") return src.slice(1);
-  const m = kind === "wiki" && /^(!?)\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/.exec(src);
+  const m = kind === "wiki" && wikiLink("", { empty: true, start: true, end: true }).exec(src);
   return m ? (m[4] ?? (m[3] ? `${m[2]} › ${m[3].slice(1)}` : m[2])).trim() : src;
 }
 nodes = nodes.update("doc", {
@@ -411,13 +412,13 @@ export function asEmbed(n: Node): Node | null {
       title: c.attrs.title,
     });
   const m =
-    c.type === schema.nodes.lit && /^!\[\[([^\]|#]+)(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/.exec(c.attrs.src as string);
+    c.type === schema.nodes.lit && wikiLink("", { bang: "!", start: true, end: true }).exec(c.attrs.src as string);
   return m
     ? schema.nodes.embed.create({
         wiki: true,
-        target: m[1].trim(),
-        part: (m[2] ?? "").slice(1).trim(),
-        alt: m[3] ?? "",
+        target: m[2].trim(),
+        part: (m[3] ?? "").slice(1).trim(),
+        alt: m[4] ?? "",
       })
     : null;
 }

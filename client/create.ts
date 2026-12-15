@@ -2,6 +2,7 @@
 // created (Note › Create all missing). The starters themselves are the server's (shared/starters.ts).
 import { createPath, decoded, dirOf } from "../shared/reader/paths.ts";
 import { startable } from "../shared/starters.ts";
+import { wikiLink } from "../shared/wikilink.ts";
 
 export { createPath, decoded, startable };
 /** Where a Create “name” from an embed picker makes its file (as `![[name]]` finds it, `createPath`), or null: no
@@ -31,10 +32,10 @@ export function missingIn(body: string, here: string, resolve: (link: string) =>
     )
     .replace(/`[^`\n]*`/g, "");
   for (const m of text.matchAll(
-    /!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]|!?\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g,
+    new RegExp(`${wikiLink().source}|!?\\[[^\\]]*\\]\\(<?([^)\\s>]+)>?(?:\\s+"[^"]*")?\\)`, "g"),
   )) {
-    const wiki = m[1] !== undefined,
-      target = (m[1] ?? m[2]).trim();
+    const wiki = m[2] !== undefined,
+      target = (m[2] ?? m[5]).trim();
     if (!wiki && (/^[a-z][\w+.-]*:/i.test(target) || target.startsWith("#"))) continue; // a web address, a heading
     const p = createPath(target, wiki, here);
     if (/^(\.malachite|~)(\/|$)/.test(p)) continue; // the hub's own, a home path: never Malachite's to make

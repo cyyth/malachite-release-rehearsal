@@ -9,6 +9,7 @@ import { mediaOf } from "@paperboatlab/ui/files";
 import { Marked, type Tokens } from "marked";
 import { LANGS } from "../langs.ts";
 import { startable } from "../starters.ts";
+import { wikiLink } from "../wikilink.ts";
 import { calloutKind } from "./callouts.ts";
 import {
   cellHtml,
@@ -112,7 +113,7 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
         level: "inline",
         start: (src: string) => src.match(/!?\[\[/)?.index,
         tokenizer(src: string) {
-          const x = /^(!?)\[\[([^\]|#]+)(#[^\]|]*)?(?:\|([^\]]*))?\]\]/.exec(src);
+          const x = wikiLink("", { start: true }).exec(src);
           // `#part`: a heading, a flow's group; a link names it in its text (`x.psf › Spin`), an embed draws only it
           if (!x) return;
           const part = (x[3] ?? "").slice(1).trim();

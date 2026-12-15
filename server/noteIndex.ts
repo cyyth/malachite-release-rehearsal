@@ -9,6 +9,7 @@ import { destText, diagramLinks, mdDests, parse, unread } from "./note.ts";
 import { mdTarget } from "../shared/reader/paths.ts";
 import type { Hub } from "./hub.ts";
 import type { Item } from "../shared/types.ts";
+import { wikiLink } from "../shared/wikilink.ts";
 
 export type { Item };
 
@@ -224,8 +225,8 @@ export class Index {
     if (!it || it.type !== "md") return "";
     const text = fs.readFileSync(this.hub.resolve(from), "utf8");
     for (const line of text.split("\n")) {
-      for (const m of line.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
-        if (this.resolve(m[1].trim(), from) === to) return line.trim().slice(0, 240);
+      for (const m of line.matchAll(wikiLink("g"))) {
+        if (this.resolve(m[2].trim(), from) === to) return line.trim().slice(0, 240);
       }
       if (it.mdLinks && line.includes("]("))
         for (const d of mdDests(line)) if (this.resolveMd(d.path, from) === to) return line.trim().slice(0, 240);
@@ -333,9 +334,9 @@ export function rewriteLinks(
     for (const m of src.matchAll(/`[^`]*`/g)) code.push([m.index, m.index + m[0].length]);
     const inCode = (a: number, b: number) => code.some(([x, y]) => a < y && b > x);
     if (map.size)
-      for (const m of src.matchAll(/!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
+      for (const m of src.matchAll(wikiLink("g"))) {
         if (inCode(m.index, m.index + m[0].length)) continue;
-        const raw = m[1],
+        const raw = m[2],
           core = raw.trim(),
           next = map.get(core);
         if (next === undefined) continue;

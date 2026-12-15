@@ -8,6 +8,7 @@
 // walk (`at`), so Files in contents order draws it where it stands; a line naming a folder (`[[reference]]` where
 // reference/ is a folder) is flagged as such, its fix `[[reference/index]]`: a link always names a note.
 import { fenceAt } from "../cells.ts";
+import { wikiLink } from "../wikilink.ts";
 
 /** A toctree line: its line in the body, the link it names (`[[x]]`, `[[x|label]]`, `[[x#part]]`), or none. */
 export type TocLine = { line: number; text: string; target?: string };
@@ -23,8 +24,8 @@ export function toctreeLines(body: string): TocLine[] {
       for (let j = i + 1; j < fence.close; j++) {
         const text = lines[j].trim();
         if (!text) continue;
-        const m = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/.exec(text);
-        out.push(m ? { line: j, text, target: m[1].trim() } : { line: j, text });
+        const m = wikiLink("", { bang: "", start: true, end: true }).exec(text);
+        out.push(m ? { line: j, text, target: m[2].trim() } : { line: j, text });
       }
     i = fence.close;
   }
