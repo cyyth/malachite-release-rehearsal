@@ -16,8 +16,11 @@ import {
   ReactFlow,
   ReactFlowProvider,
   ViewportPortal,
+  getNodesBounds,
+  getViewportForBounds,
   useInternalNode,
   useReactFlow,
+  useStoreApi,
   useUpdateNodeInternals,
   type Edge,
   type EdgeProps,
@@ -288,6 +291,7 @@ function Surface({ diagram, path, readOnly: ro = false, done, onDone, onCancel, 
   const [editing, setEditing] = useState<string | null>(null);
   const [guides, setGuides] = useState<{ v?: number; h?: number }[]>([]);
   const flow = useReactFlow<SN, AE>();
+  const store = useStoreApi<SN, AE>();
   const { undo, redo, canUndo, canRedo } = useUndo(nodes, edges, setNodes, setEdges, path, !readOnly, states);
   const sel = nodes.filter((n) => n.selected).map((n) => n.id);
   const box = useRef<HTMLDivElement>(null);
@@ -357,21 +361,24 @@ function Surface({ diagram, path, readOnly: ro = false, done, onDone, onCancel, 
   };
   const three = () => {
     const ids = ["Plan", "Do", "Check"].map((t, k) => ({ id: `n${k + 1}`, t }));
-    setNodes(
-      ids.map(({ id, t }, k) => ({
-        id,
-        type: "shape",
-        position: { x: k * 176, y: 0 },
-        width: 120,
-        height: 44,
-        data: { kind: "box", text: t },
-      })),
-    );
+    const made: SN[] = ids.map(({ id, t }, k) => ({
+      id,
+      type: "shape",
+      position: { x: k * 176, y: 0 },
+      width: 120,
+      height: 44,
+      data: { kind: "box", text: t },
+    }));
+    // fitted from their known sizes before they are drawn, and only here: the canvas fits by itself only a drawing
+    // it opened with (`fitView`), else that fit, run when the shapes came, centred Plan and left Check off a narrow
+    // canvas (malachite#460)
+    const { width, height } = store.getState();
+    void flow.setViewport(getViewportForBounds(getNodesBounds(made), width, height, 0.3, 1, 0.3));
+    setNodes(made);
     setEdges([
       { id: "n1>n2", type: "arrow", source: "n1", target: "n2", data: { text: "" } },
       { id: "n2>n3", type: "arrow", source: "n2", target: "n3", data: { text: "" } },
     ]);
-    window.setTimeout(() => flow.fitView({ padding: 0.3, maxZoom: 1 }), 50);
   };
 
   // a move snaps to the grid, then to the other shapes' edges and centres, with a guide where it snapped
@@ -645,7 +652,7 @@ function Surface({ diagram, path, readOnly: ro = false, done, onDone, onCancel, 
             zoomOnDoubleClick={false}
             minZoom={0.3}
             maxZoom={2}
-            fitView={n > 0}
+            fitView={init[0].length > 0}
             fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
             defaultViewport={{ x: 40, y: 40, zoom: 1 }}
             proOptions={{ hideAttribution: true }}
