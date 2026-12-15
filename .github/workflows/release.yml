@@ -1,12 +1,16 @@
 name: release
 
-# A tag v<version> publishes malachite-<version>.tar.gz (one top folder: bin/, server/, dist/, ...), the asset
-# `paperboat app install malachite` unpacks (scripts/pack.sh: with the one kit module the server imports, malachite#209).
-# A tag with a pre-release part (v0.1.0-beta.1) is a prerelease: only the beta channel sees it.
+# A tag v<version> publishes the archives `paperboat app install malachite` unpacks (one top folder: bin/, server/,
+# dist/, ...; scripts/pack.sh: with the one kit module the server imports, malachite#209), one per machine as paperboat
+# picks them (paperboat#605): malachite-<version>.tar.gz for Linux x86_64 (the plain name, as earlier releases) and
+# malachite-<version>-darwin-arm64.tar.gz for a Mac. A tag with a pre-release part (v0.1.0-beta.1) is a prerelease:
+# only the beta channel sees it.
 
 on:
   push:
     tags: ['v*']
+  pull_request:  # a change to this file builds the archives at package.json's version, never publishes them
+    paths: [.github/workflows/release.yml]
 
 concurrency:  # a release is never cancelled
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}  # off a pull request a run is its own group: nothing queued is ever cancelled
@@ -26,31 +30,56 @@ jobs:
       - run: npm ci && npm run build
       - name: Pack
         run: |
-          v=${GITHUB_REF_NAME#v}
-          [ "${v%%-*}" = "$(node -p 'require("./package.json").version')" ] || { echo "tag $GITHUB_REF_NAME isn't package.json's version"; exit 1; }
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "${GITHUB_REF_NAME%%-*}" = "v$(node -p 'require("./package.json").version')" ] ||
+            { echo "tag $GITHUB_REF_NAME isn't package.json's version"; exit 1; }
           t=$(scripts/pack.sh .)
           scripts/sandbox.sh -- scripts/pack-check.sh "$t"  # it starts from the tarball alone, before journeys install it
           echo "TARBALL=$(basename "$t")" >> $GITHUB_ENV
       - uses: actions/upload-artifact@v4
         with: { name: release, path: "${{ env.TARBALL }}", if-no-files-found: error }
 
+  # the Mac's archive: the same files, packed and started on an arm64 Mac (the app is Node's: nothing in it is built
+  # for one machine, so this checks the archive runs there)
+  macos-arm:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build
+      - name: Pack
+        run: |
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "${GITHUB_REF_NAME%%-*}" = "v$(node -p 'require("./package.json").version')" ] ||
+            { echo "tag $GITHUB_REF_NAME isn't package.json's version"; exit 1; }
+          [ "$(uname -m)" = arm64 ] || { echo "not an arm64 Mac: $(uname -m)"; exit 1; }
+          t=$(scripts/pack.sh .)
+          mac=${t%.tar.gz}-darwin-arm64.tar.gz
+          mv "$t" "$mac"
+          scripts/sandbox.sh -- scripts/pack-check.sh "$mac"  # it starts from the archive alone, on the Mac
+          echo "TARBALL=$(basename "$mac")" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with: { name: release-darwin-arm64, path: "${{ env.TARBALL }}", if-no-files-found: error }
+
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
-  # pass (paperboat-examples journeys/), so a failure stops the release here
+  # pass (paperboat-examples journeys/), so a failure stops the release here. Linux's archive only: they run on Linux
   # (pinned at paperboat-examples dev 942b81e, after #101 and #102: the journeys the 0.5.0 apps take)
   journeys:
     needs: tarball
+    if: github.event_name != 'pull_request'
     permissions: { contents: read }
     uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@942b81eab9ff00a57fb843769d197b5dff02442f
     with: { app: malachite, artifacts: release, ref: 942b81eab9ff00a57fb843769d197b5dff02442f }  # the same pin: the specs that go with the workflow
 
   publish:
-    needs: journeys
+    needs: [journeys, macos-arm]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: release }
+        with: { pattern: "release*", merge-multiple: true }
       - run: gh release create "$GITHUB_REF_NAME" malachite-*.tar.gz --repo "$GITHUB_REPOSITORY" --generate-notes $(case $GITHUB_REF_NAME in *-*) echo --prerelease ;; esac)
         env:
           GH_TOKEN: ${{ github.token }}
