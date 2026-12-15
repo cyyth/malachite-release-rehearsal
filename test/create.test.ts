@@ -205,7 +205,7 @@ test("in the page: a missing link or embed creates in one click, Undo trashes it
     );
     // to its source and back (Ctrl K › Edit source, Back to the note): the page stays up
     for (const cmd of ["Edit source", "Back to the note"]) {
-      await one.keyboard.press("Control+k");
+      await one.keyboard.press("ControlOrMeta+k");
       await one.keyboard.type(cmd);
       await one.keyboard.press("Enter");
       await one.locator(".crumb").getByText("a.md").waitFor();
@@ -407,7 +407,7 @@ test("in the page: keys typed at once after New note's Enter go into the new not
     await page.getByRole("treeitem", { name: /^motor\.md/ }).click();
     await page.locator(".pm-doc p", { hasText: "The rack." }).click();
     await page.locator(".pm-doc.ProseMirror-focused").waitFor({ timeout: 5000 });
-    await page.keyboard.press("Control+n");
+    await page.keyboard.press("ControlOrMeta+n");
     await page.getByRole("dialog", { name: "New file" }).waitFor();
     await page.keyboard.type("Fast");
     await page.keyboard.press("Enter");

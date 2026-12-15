@@ -246,12 +246,12 @@ test("<malachite-reader>: two on a page, chapter, title and icon, the host's sty
 
   // Ctrl B in A folds A's contents, not B's
   await docA.locator("h1").click();
-  await page.keyboard.press("Control+b");
+  await page.keyboard.press("ControlOrMeta+b");
   await a.locator(".pb-reader-contents.hidden").waitFor();
   assert.equal(await b.locator(".pb-reader-contents.hidden").count(), 0);
 
   // search (Ctrl K) in A, over the words of the pages
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("flange");
   await a.getByText(/one flange coupling/).waitFor();
   await page.keyboard.press("Enter");
@@ -531,7 +531,7 @@ test("a docs site: two versions of a guide and another guide, the picker, the ba
   await banner.waitFor({ timeout: 15_000 });
 
   // search across guides: this guide's results first, then the plots guide's, which link out
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("flange");
   const heads = page.locator(".search-group");
   await heads.filter({ hasText: "Plots guide" }).waitFor();

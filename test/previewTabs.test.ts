@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { standInCli } from "./standIn.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { END, tempDir, skip, startApp } from "./browser.ts";
 
 /** The strip as names, the preview marked with *: "c *a". */
 const strip = (page: Page) =>
@@ -65,7 +65,7 @@ test("preview tabs: a click looks, the next look takes its place, a double click
     await until("c *a"); // a new preview opens right of the shown tab
 
     await page.locator(".pm-doc", { hasText: "The words of a." }).first().click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" More.");
     await until("c a"); // the first edit keeps it
 
@@ -92,13 +92,13 @@ test("preview tabs: a click looks, the next look takes its place, a double click
       await r.fallback();
     });
     await page.locator(".pm-doc", { hasText: "The words of d." }).first().click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" Later.");
     await row("e").click();
     await shows("e");
     await until("c a b d *e");
     await page.locator(".pm-doc", { hasText: "The words of e." }).first().click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" Too.");
     await until("c a b d e");
   } finally {

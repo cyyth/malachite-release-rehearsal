@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pastedMarkdown } from "../client/editor/noteDocument.ts";
-import { makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+import { END, makeHub, tempDir, skip, startApp, waitForFile } from "./browser.ts";
 
 const MD = "## Plan\n\n- one **bold**\n- [[Valve log]]\n\nSee `code` here.";
 const CODE_EDITOR = (lines: string[]) =>
@@ -75,7 +75,7 @@ test("Blocks: pasted Markdown that comes with HTML is rendered: a code editor's,
       }, data);
     const newLine = async () => {
       await start.click();
-      await page.keyboard.press("End");
+      await page.keyboard.press(END);
       await page.keyboard.press("Enter");
     };
     // a code editor's: coloured lines of Markdown (VS Code says so in vscode-editor-data)
@@ -89,13 +89,13 @@ test("Blocks: pasted Markdown that comes with HTML is rendered: a code editor's,
     await saved(FROM_EDITOR);
     assert.equal(await doc.locator("h2", { hasText: "Plan" }).count(), 1, "a heading, not the text ## Plan");
     assert.equal(await doc.locator("ul li strong", { hasText: "bold" }).count(), 1, "a list with bold in it");
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await saved(NOTE_P);
     // a text page's <pre>
     await newLine();
     await paste({ "text/html": `<pre style="white-space: pre-wrap">${MD}</pre>`, "text/plain": MD });
     await saved(FROM_EDITOR);
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await saved(NOTE_P);
     // a chat's plain <p>s, and a task list
     await newLine();
@@ -113,7 +113,7 @@ test("Blocks: pasted Markdown that comes with HTML is rendered: a code editor's,
         await page.locator(".note").screenshot({ path: path.join(shots, `paste-markdown-${scheme}.png`) });
       }
     }
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await saved(NOTE_P);
     // a rendered copy (a web page's headings and links): its HTML, as before
     await newLine();
@@ -122,7 +122,7 @@ test("Blocks: pasted Markdown that comes with HTML is rendered: a code editor's,
       "text/plain": "Plan\nsee the site and this",
     });
     await saved("# Paste\n\nStart.\n\n## Plan\n\nsee [the site](https://example.org) and **this**\n");
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await saved(NOTE_P);
     // another language's code from the editor: not Markdown (its # lines are not headings)
     await newLine();

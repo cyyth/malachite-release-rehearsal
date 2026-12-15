@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { shoot } from "./shots.ts";
-import { filesMore, skip, startApp, tempDir } from "./browser.ts";
+import { END, filesMore, tempDir, skip, startApp } from "./browser.ts";
 
 const write = (root: string, files: Record<string, string>) => {
   for (const [f, text] of Object.entries(files)) {
@@ -53,16 +53,16 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     // Blocks: type, look at another note, come back, Ctrl Z
     await show("a.md", ".pm-doc h1");
     await doc.getByText("first line").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" typed");
     await waitFor(() => read("a.md").includes("first line typed"));
     await show("b.md", ".pm-doc h1:text('Beta')");
     await show("a.md", ".pm-doc h1:text('Alpha')");
     await doc.getByText("first line typed").waitFor();
     await doc.click({ position: { x: 5, y: 5 } }).catch(() => {});
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await doc.getByText("first line", { exact: true }).waitFor({ timeout: 4000 });
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await doc.getByText("first line typed").waitFor({ timeout: 4000 });
     await new Promise((r) => setTimeout(r, 1500)); // the redo's own save first: what is typed wins over the disk
     assert.match(read("a.md"), /first line typed/);
@@ -71,26 +71,26 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     fs.writeFileSync(path.join(hub, "a.md"), "# Alpha\n\nfirst line typed\n\nadded by git\n");
     await doc.getByText("added by git").waitFor({ timeout: 6000 });
     await doc.getByText("first line typed").click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(async () => (await doc.getByText("added by git").count()) === 0);
     if (shots) await page.screenshot({ path: path.join(shots, "undo-note.png") });
 
     // the code editor: the same across a switch
     await show("fit.jl", ".cm-content");
     await page.locator(".cm-content").click();
-    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type("y = 2");
     await waitFor(() => read("fit.jl").includes("y = 2"));
     await show("b.md", ".pm-doc h1:text('Beta')");
     await show("fit.jl", ".cm-content");
     await page.locator(".cm-content").click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(async () => !(await page.locator(".cm-content").innerText()).includes("y = 2"));
 
     // renamed while it shows: its history goes with it (it stayed under the old name, and the new one started afresh)
     await show("b.md", ".pm-doc h1:text('Beta')");
     await doc.getByText("other").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" more");
     await waitFor(() => read("b.md").includes("other more"));
     await page.getByRole("treeitem", { name: /^b\.md/ }).focus();
@@ -100,12 +100,12 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     await waitFor(() => fs.existsSync(path.join(hub, "c.md")));
     await page.locator(".crumb").getByText("c.md").waitFor();
     await doc.getByText("other more").click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await doc.getByText("other", { exact: true }).waitFor({ timeout: 4000 });
 
     // trashed while it shows, then restored: it starts a new history (its old one was kept again as its tab closed)
     await doc.getByText("other", { exact: true }).click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" again");
     await waitFor(() => read("c.md").includes("other again"));
     await page.getByRole("treeitem", { name: /^c\.md/ }).focus();
@@ -123,7 +123,7 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     await filesMore(page, "Back to the hub");
     await show("c.md", ".pm-doc h1:text('Beta')");
     await doc.getByText("other again").click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await new Promise((r) => setTimeout(r, 800));
     assert.equal(await doc.getByText("other again").count(), 1, "nothing to undo: a new history");
     assert.deepEqual(errors, [], "no error in the page");
@@ -160,7 +160,7 @@ test("another hub in the window keeps nothing of the last one's: Ctrl Z in a not
     const doc = page.locator(".pm-doc");
     await page.getByRole("treeitem", { name: /^a\.md/ }).click();
     await doc.getByText("from hub one").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" typed");
     await waitFor(() => read(one).includes("from hub one typed"));
 
@@ -173,7 +173,7 @@ test("another hub in the window keeps nothing of the last one's: Ctrl Z in a not
     await page.getByRole("treeitem", { name: /^a\.md/ }).click();
     await doc.getByText("from hub two").waitFor({ timeout: 8000 });
     await doc.getByText("from hub two").click();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(await doc.getByText("from hub one").count(), 0, "nothing of hub one's note in hub two's");
     assert.equal(read(two), "# Alpha\n\nfrom hub two\n");

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+import { END, HOME, makeHub, tempDir, skip, startApp, waitForFile } from "./browser.ts";
 import { shoot } from "./shots.ts";
 
 test("Blocks: Backspace, Delete and typing at a to-do's box never leave a ghost box or `- [ ]x`", {
@@ -37,7 +37,7 @@ test("Blocks: Backspace, Delete and typing at a to-do's box never leave a ghost 
 
     // M7: Enter at the end of a to-do, then one Backspace: the new empty to-do is gone, the caret back on "alpha"
     await line("alpha").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Enter");
     await saved(NOTE.replace("- [ ] alpha\n", "- [ ] alpha\n- [ ] \n"));
     await page.keyboard.press("Backspace");
@@ -59,20 +59,20 @@ test("Blocks: Backspace, Delete and typing at a to-do's box never leave a ghost 
 
     // M5: Backspace before a nested to-do's box: lifted into the list around it, still a to-do, the caret after the box
     await line("nested").click();
-    await page.keyboard.press("Home");
+    await page.keyboard.press(HOME);
     await page.keyboard.press("Backspace");
     await saved(NOTE.replace("  - [ ] nested", "- [ ] nested"));
     await page.keyboard.type("X");
     await saved(NOTE.replace("  - [ ] nested", "- [ ] Xnested"));
     assert.equal(await ghosts(), 0);
     await shoot(page, "todo-backspace-nested");
-    await page.keyboard.press("Control+z");
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await saved(NOTE);
 
     // typed before a box (Home on its line): the words go after the box, never `- Y[ ] beta`
     await line("beta").click();
-    await page.keyboard.press("Home");
+    await page.keyboard.press(HOME);
     await page.keyboard.type("Y");
     await saved(NOTE.replace("- [ ] beta", "- [ ] Ybeta"));
     await page.keyboard.press("Backspace");
@@ -80,7 +80,7 @@ test("Blocks: Backspace, Delete and typing at a to-do's box never leave a ghost 
 
     // M6: Delete at the end of the line above the list: no box is left outside a list item
     await line("Intro line.").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Delete");
     await page.keyboard.type("X");
     await page.waitForTimeout(200);
@@ -89,14 +89,14 @@ test("Blocks: Backspace, Delete and typing at a to-do's box never leave a ghost 
     assert.equal(await ghosts(), 0, "no box in a paragraph");
     assert.doesNotMatch(after, /^\[[ x]\]/m, "no line of the file opens with a box outside a list");
     await shoot(page, "todo-delete-above");
-    await page.keyboard.press("Control+z");
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await saved(NOTE);
     assert.equal(await boxes(), 4);
 
     // L1: Enter on an empty nested to-do lifts it into the list around it as a to-do, not a plain bullet
     await line("nested").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Enter");
     await saved(NOTE.replace("  - [ ] nested\n", "  - [ ] nested\n  - [ ] \n"));
     await page.keyboard.press("Enter");
@@ -148,7 +148,7 @@ test("Blocks: what a to-do list shows is what is saved: Enter, Delete and Backsp
 
     // R2: Enter twice on an empty nested to-do with a sibling after it: a to-do, the sibling under it
     await line("nested").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
     await page.keyboard.type("X");
@@ -158,7 +158,7 @@ test("Blocks: what a to-do list shows is what is saved: Enter, Delete and Backsp
     // R1: Delete at the end of a to-do before a to-do: the words join, no box in the text
     await reset();
     await line("alpha").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Delete");
     await page.keyboard.type("X");
     await saved(NOTE.replace("- [ ] alpha\n- [ ] beta", "- [ ] alphaXbeta"));
@@ -167,7 +167,7 @@ test("Blocks: what a to-do list shows is what is saved: Enter, Delete and Backsp
     await same();
     await reset();
     await line("deep").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Delete");
     await saved(NOTE.replace("deep\n- [x] gamma", "deepgamma"));
     await same();
@@ -175,7 +175,7 @@ test("Blocks: what a to-do list shows is what is saved: Enter, Delete and Backsp
     // R3: Enter then one Backspace on a to-do with children: the new to-do goes, the caret back at nested2's end
     await reset();
     await line("nested2").click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Enter");
     await saved(NOTE.replace("  - [x] nested2\n", "  - [x] nested2\n  - [ ] \n"));
     await page.keyboard.press("Backspace");

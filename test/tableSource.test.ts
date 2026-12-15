@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { findTables, parseTable } from "../client/pipeTable.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { END, tempDir, skip, startApp } from "./browser.ts";
 
 const TABLE = `| Step | Valve | Level (cm) |
 | ---- | :---: | ---------: |
@@ -86,7 +86,7 @@ test("a table in its source: the toolbar, Tab and Enter keep it an aligned GFM t
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     const command = async (p: Page, name: string) => {
-      await p.keyboard.press("Control+k");
+      await p.keyboard.press("ControlOrMeta+k");
       await p.keyboard.type(name);
       await p.keyboard.press("Enter");
     };
@@ -130,7 +130,7 @@ test("a table in its source: the toolbar, Tab and Enter keep it an aligned GFM t
     // Insert table (the Note menu), in the note: a 3 × 3 where the caret is, its first header cell typed over
     await page.getByRole("treeitem", { name: /^new/ }).click();
     await page.locator(".pm-doc p", { hasText: "A line." }).click({ position: { x: 4, y: 8 } });
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Enter");
     await page.getByRole("menubar").getByRole("menuitem", { name: "Note", exact: true }).click();
     await page.getByRole("menuitem", { name: "Insert table" }).click();

@@ -154,7 +154,7 @@ console.log(JSON.stringify(s));
     const max = () => col.evaluate((el) => getComputedStyle(el).maxWidth);
     assert.equal(await max(), "760px", "Normal: today's column");
 
-    await page.keyboard.press("Control+,");
+    await page.keyboard.press("ControlOrMeta+,");
     await page
       .getByRole("button", { name: "Malachite", exact: true })
       .or(page.getByRole("tab", { name: "Malachite" }))

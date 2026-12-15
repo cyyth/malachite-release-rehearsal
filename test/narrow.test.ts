@@ -55,14 +55,14 @@ test("below 860 px the note column spans the window and the rail is a bar at the
       [
         "collapsed",
         async () => {
-          await page.keyboard.press("Control+Alt+KeyB");
+          await page.keyboard.press("ControlOrMeta+Alt+KeyB");
         },
       ], // Links hidden by hand
       [
         "focus",
         async () => {
           await page.locator(".pm-doc").click();
-          await page.keyboard.press("Control+Shift+KeyF");
+          await page.keyboard.press("ControlOrMeta+Shift+KeyF");
         },
       ],
     ] as const;
@@ -234,13 +234,13 @@ test("a narrow window: Files and Links fold so the note keeps its width, and not
     await inNote();
     await settle();
     assert.equal(await page.locator(".panel.overlay").count(), 0, "a click in the note folds it again");
-    await page.keyboard.press("Control+Alt+KeyB");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyB");
     await settle();
     assert.equal(await page.locator('.panel.overlay[aria-label="Links"]').count(), 1, "Ctrl Alt B: over the note");
-    await page.keyboard.press("Control+Alt+KeyB");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyB");
     await settle();
     assert.equal(await page.locator(".panel.overlay").count(), 0, "Ctrl Alt B again: folded");
-    await page.keyboard.press("Control+Alt+KeyB");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyB");
     await settle();
     await page.keyboard.press("Escape");
     await settle();
@@ -263,13 +263,13 @@ test("a narrow window: Files and Links fold so the note keeps its width, and not
 
     // focus mode at 480 folds both, and gives them back as they were
     await inNote();
-    await page.keyboard.press("Control+Shift+KeyF");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
     await settle();
     await shot("focus-480");
     let f = await cards(page);
     assert.ok(slim(f.files) && slim(f.links), "focus mode at 480: Files and Links folded");
     assert.deepEqual(await past(page), [], "focus mode at 480: nothing past the edge");
-    await page.keyboard.press("Control+Shift+KeyF");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
     await settle();
 
     // wide again: the layout the user had, both docked

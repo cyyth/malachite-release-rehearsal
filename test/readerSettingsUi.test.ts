@@ -41,7 +41,7 @@ test("Settings › Hub › Reader: the five rows write reader.toml; a picture th
     const page = await (await browser.newContext()).newPage();
     await page.goto(url);
     await page.waitForFunction(() => document.title.startsWith("Guide hub"), null, { timeout: 10_000 });
-    await page.keyboard.press("Control+,");
+    await page.keyboard.press("ControlOrMeta+,");
     await page
       .getByRole("button", { name: "Hub", exact: true })
       .or(page.getByRole("tab", { name: "Hub" }))
@@ -153,7 +153,7 @@ test("Settings › Hub › Reader › Margin: the reader's column, 24 px beside 
     // set in the pane, the reader follows at once
     await page.goto(url);
     await page.waitForFunction(() => document.title.startsWith("Guide hub"), null, { timeout: 10_000 });
-    await page.keyboard.press("Control+,");
+    await page.keyboard.press("ControlOrMeta+,");
     await page
       .getByRole("button", { name: "Hub", exact: true })
       .or(page.getByRole("tab", { name: "Hub" }))

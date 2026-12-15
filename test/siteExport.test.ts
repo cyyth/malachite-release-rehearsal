@@ -126,7 +126,7 @@ test("Ctrl K › Export hub as a site…: the folder asked, the toast, Open in b
       .getByRole("treeitem", { name: /^index/ })
       .first()
       .waitFor();
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Export hub as a site");
     await page.keyboard.press("Enter");
     // no Paperboat window here: the folder is typed

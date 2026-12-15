@@ -705,7 +705,7 @@ test("Files: dragging a picture into a folder keeps the note's ![](path) drawing
     // Ctrl Z in Files: the picture and the note's paths go back, and the sealed note's links name it again: the
     // warning that they don't leaves with the undo (QA L-a)
     await row("media").focus();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitForFile(path.join(dir, "trip.md"), note);
     assert.ok(fs.existsSync(path.join(dir, "photo.png")));
     await page.locator(".toast", { hasText: "back" }).first().waitFor();

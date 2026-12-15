@@ -50,7 +50,7 @@ test("F1: the docs' page of the focused panel or dialog; Learn more on a refusal
     assert.deepEqual(await opened(), [`${DOCS}malachite.panel.note.html`]);
 
     // a dialog: Settings (Ctrl ,), over the note that had the focus
-    await page.keyboard.press("Control+Comma");
+    await page.keyboard.press("ControlOrMeta+Comma");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.waitFor();
     await settings.locator("button").first().focus();
@@ -64,7 +64,7 @@ test("F1: the docs' page of the focused panel or dialog; Learn more on a refusal
     await settings.waitFor({ state: "detached" });
 
     // Ctrl K, the kit's Search
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     const box = page.locator("[role=dialog] input, [role=combobox]").first();
     await box.waitFor();
     await box.focus();

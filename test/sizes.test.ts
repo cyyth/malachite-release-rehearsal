@@ -75,7 +75,7 @@ test("Open file…'s preview gives a note's size in the kit's steps: 20 kB, not 
       .getByRole("treeitem", { name: /big\.md/ })
       .first()
       .waitFor();
-    await page.keyboard.press("Control+o");
+    await page.keyboard.press("ControlOrMeta+o");
     await page
       .locator(".open-tree")
       .getByRole("treeitem", { name: /big\.md/ })

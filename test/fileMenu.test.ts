@@ -77,10 +77,10 @@ test("a folder's Set icon…: the kit's picker, a search, a pick; drawn, in .mal
     await page.getByText("Set the icon of Literature").first().waitFor({ timeout: 5000 });
     // one step of undo in Files
     await folder.focus();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await until(() => !icons().includes("Literature"), `undone: ${icons()}`);
     await folder.locator(".file-emoji").waitFor({ state: "detached", timeout: 5000 });
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await folder.locator(".file-emoji", { hasText: "📚" }).waitFor({ timeout: 5000 });
     // Reset icon
     await folder.click({ button: "right" });

@@ -71,7 +71,7 @@ test("Read mode: contents, previous and next, search, Other pages, the hub's bar
     await doc.getByRole("heading", { name: "Getting started", level: 1 }).waitFor();
 
     // search: titles and headings, then the words in the pages
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("flange");
     await page.getByText(/one flange coupling/).waitFor(); // the words around it, once the pages' words are read
     await page.keyboard.press("Enter");
@@ -95,7 +95,7 @@ test("Read mode: contents, previous and next, search, Other pages, the hub's bar
     await page.setViewportSize({ width: 480, height: 800 });
     await page.locator(".pb-reader-contents.hidden:not(.overlay)").waitFor(); // folded to its slim bar
     await page.locator(".pb-reader-doc").click();
-    await page.keyboard.press("Control+b");
+    await page.keyboard.press("ControlOrMeta+b");
     await page.locator(".pb-reader-contents.overlay").waitFor(); // over the page
     await shoot(page, "reader-narrow");
     await toc.getByRole("button", { name: "Wiring a station" }).click();

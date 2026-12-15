@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+import { END, makeHub, tempDir, skip, startApp, waitForFile } from "./browser.ts";
 
 const NOTE = "# Tank\n\nThe level\n";
 
@@ -35,7 +35,7 @@ test("Blocks: typing '`' makes an inline code span, the closing '`' ends it, the
     await para.waitFor();
     // '`code`': the span is drawn as code, the backticks themselves never show
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" is `code` and more");
     await saved("# Tank\n\nThe level is `code` and more\n");
     assert.equal(await para.locator("code").count(), 1, "the code span is drawn as code");
@@ -53,13 +53,13 @@ test("Blocks: typing '`' makes an inline code span, the closing '`' ends it, the
     await page.emulateMedia({ colorScheme: "light" });
     // the span in the middle of a line: 'a `b` c' is a span in a line
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(", and `x` too");
     await saved("# Tank\n\nThe level is `code` and more, and `x` too\n");
     assert.equal(await para.locator("code").count(), 2, "two spans");
     // a backtick in the middle of a word: the span opens there too, and the file closes it as Markdown reads it
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" then `y");
     await saved("# Tank\n\nThe level is `code` and more, and `x` too then `y`\n");
     // a backslash before a backtick: the backtick is the text's, not a span
@@ -95,7 +95,7 @@ test("Blocks: '```' at the start of an empty paragraph makes a code block, the f
     await para.waitFor();
     // an empty line, then '```': the code block, drawn as a snippet
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.press("Enter");
     await page.keyboard.type("```");
     await doc.locator(".pm-code").waitFor();
@@ -134,7 +134,7 @@ test("Blocks: right after an inline code span the note is normal again: '$' open
       pop = page.locator(".pm-mathpop");
     await para.waitFor();
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" `code`");
     await saved("# Tank\n\nThe level `code`\n");
     // the caret is right after the span: the code mark is over, the note is normal again
@@ -203,7 +203,7 @@ test("Blocks: '``' with text on the line opens and closes an empty span, the tex
     await para.waitFor();
     // 'foo `` bar': the first backtick opens a span, the second one closes it at once: no code, 'bar' is plain text
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" foo `` bar");
     await waitForFile(file, (t) => /^# Tank\n\nThe level foo {2}bar\n$/.test(t));
     assert.equal(await para.locator("code").count(), 0, "the empty span left no code");
@@ -240,7 +240,7 @@ test("Blocks: two code spans typed one after the other, '`a``b`': both are code,
     await para.waitFor();
     // '`a``b` then': the second span opens right where the first one closed
     await para.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" `a``b` then");
     // the second span opens right where the first one closed: 'a' and 'b' are both code (side by side they are drawn
     // as one code element), 'then' is plain text again

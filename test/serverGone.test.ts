@@ -91,8 +91,8 @@ test("in the page: its server stopped, nothing on the port: the card at once, an
     const card = page.getByRole("dialog", { name: "Malachite stopped" });
     await card.waitFor({ timeout: 10_000 });
     assert.match((await card.textContent()) ?? "", /nothing answers at its address/);
-    await page.keyboard.press("Control+k");
-    await page.keyboard.press("Control+n");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("ControlOrMeta+n");
     await page.keyboard.type("stale");
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(await page.getByRole("dialog").count(), 1, "no search, no New file: the card only");

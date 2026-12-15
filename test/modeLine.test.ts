@@ -36,7 +36,7 @@ test("a long note: the mode line stays at the pane's bottom while editing mid-no
 
     // the note's source (Ctrl K › Edit source): Vim's mode line held at the pane's bottom
     await page.locator(".pm-doc").waitFor();
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Edit source");
     await page.keyboard.press("Enter");
     {

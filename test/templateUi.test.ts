@@ -91,7 +91,7 @@ else console.log("[]");
       .click();
 
     // the command search finds it; the dialog lists them by package
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("from a template");
     await page
       .getByRole("option", { name: /New note from a template…/ })

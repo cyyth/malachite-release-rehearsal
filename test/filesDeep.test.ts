@@ -67,7 +67,7 @@ test("a deep hub's Files: the band, a note opened from search revealed, a rename
     await row(`${DEEP}/thermocouple-readings-south.md`).waitFor({ state: "detached" });
     await row("top.md").click();
     await page.locator(".pm-doc", { hasText: "Top" }).first().waitFor();
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Thermocouple readings south");
     await page
       .getByRole("option", { name: /Thermocouple readings south/ })

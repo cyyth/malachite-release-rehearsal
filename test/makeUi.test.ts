@@ -102,7 +102,7 @@ test("Make a package from these… on a note, and Make a package… in Settings 
     assert.ok(lines.includes(`package install --from ${path.join(hub, "packages", "labnotes")} --hub ${hub}`), lines);
 
     // Settings › Hub › Packages: Make a package… with the hub's files to pick
-    await page.keyboard.press("Control+,");
+    await page.keyboard.press("ControlOrMeta+,");
     await page
       .getByRole("button", { name: "Hub", exact: true })
       .or(page.getByRole("tab", { name: "Hub" }))

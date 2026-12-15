@@ -80,7 +80,7 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
     };
     const searched = async (page: Page, q: string) => {
       // what Ctrl K offers for q, in its Files and Notes
-      await page.keyboard.press("Control+k");
+      await page.keyboard.press("ControlOrMeta+k");
       await page.keyboard.type(q);
       // read the list once it is q's (the whole query typed, and its hits' letters marked, or Nothing matches “q”), never
       // the one drawn before it (a slow machine reads that one: the flake)
@@ -172,7 +172,7 @@ test("Important files by default, All by the toggle, kept for every window; Ctrl
     await two.getByRole("treeitem", { name: /^Project\.toml/ }).waitFor();
     assert.equal(await important(two), false, "All: no chip");
     await two.getByRole("treeitem", { name: /^Project\.toml/ }).click(); // open while shown
-    await two.keyboard.press("Control+k");
+    await two.keyboard.press("ControlOrMeta+k");
     await two.keyboard.type("Show important files");
     await two.getByRole("option", { name: /Show important files/ }).click();
     await waitFor(() => shownIn() === "important");

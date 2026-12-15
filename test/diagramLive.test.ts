@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { fromSvg, toSvg } from "../shared/diagram.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { END, tempDir, skip, startApp } from "./browser.ts";
 
 const MERMAID =
   "```mermaid\nflowchart LR\n  Z[Zero check] --> F[Fill]\n  F --> C{Overshoot?}\n  C -- yes --> N[Next step]\n  C -- no --> F\n```";
@@ -92,7 +92,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     // '/' Diagram on a new line under it
     const slashDiagram = async (under: typeof line) => {
       await under.click({ position: { x: 4, y: 8 } });
-      await page.keyboard.press("End");
+      await page.keyboard.press(END);
       await page.keyboard.press("Enter");
       await page.keyboard.type("/");
       await page.locator(".search.line").waitFor();
@@ -122,7 +122,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     const check = (await surf.locator(".dg-n", { hasText: "Check" }).boundingBox())!;
     await page.mouse.click(check.x + check.width / 2 + 37, check.y + 140); // under Check, a little off its centre
     await surf.locator("textarea.dg-in").fill("Retune");
-    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("ControlOrMeta+Enter");
     const node = (t: string) => surf.locator(".dg-n", { hasText: t });
     await node("Retune").waitFor();
     // from Check's bottom port to Retune: the drop near it snaps
@@ -153,10 +153,10 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     const aligned = await tops();
     await page.waitForTimeout(800); // the kit's undo takes a step once the canvas settles
     await page.mouse.click(pane.x + 20, pane.y + 20); // the canvas clicked: its Ctrl Z, not the note's
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await page.waitForTimeout(100);
     assert.notDeepEqual(await tops(), aligned, "Ctrl Z takes the align back");
-    await page.keyboard.press("Control+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await page.waitForTimeout(100);
     assert.deepEqual(await tops(), aligned, "and Ctrl Shift Z does it again");
     await shoot(page, "draw");
@@ -183,7 +183,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
 
     // Search finds the note by its diagram's label
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Retune");
     await page.getByRole("option", { name: /Retune.*Tank · in its diagram/ }).waitFor();
     await page.keyboard.press("Escape");
@@ -232,7 +232,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     await page.keyboard.press("Enter");
     await page.keyboard.type("Line two");
     await page.waitForTimeout(200);
-    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("ControlOrMeta+Enter");
     await page.waitForTimeout(200);
     const taller = (await plan.boundingBox())!;
     assert.ok(taller.height > before.height + 8, "the shape is taller");
@@ -288,7 +288,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     );
     assert.equal(fromSvg(read(path.join(hub, "notes", "diagrams", "tank-2.diagram.svg")))!.shapes.length, 4);
     await page.locator(".pm-embed .dg-fig img").nth(1).waitFor();
-    await page.keyboard.press("Control+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await waitFor(
       () => read(note).includes("```mermaid"),
       "Ctrl Z: the fence again",

@@ -23,7 +23,7 @@ test("Ctrl K: Restart the Julia and the Python session once each, and no two row
     await page.goto(url);
     await page.getByRole("treeitem", { name: /^a/ }).first().click();
     await page.locator(".pm-doc").waitFor();
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     const list = page.locator("#pb-search-list");
     await list.waitFor();
     const ids = await list.locator("[id^=pb-search-]").evaluateAll((els) => els.map((e) => e.id));

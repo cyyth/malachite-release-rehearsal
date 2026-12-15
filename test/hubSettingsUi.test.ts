@@ -60,7 +60,7 @@ test("Settings › Hub › Packages: the table, Install, Trust this hub; removin
     const page = await (await browser.newContext()).newPage();
     await page.goto(url);
     await page.getByRole("note", { name: /needs 2 packages/ }).waitFor({ timeout: 10_000 }); // the hub is open
-    await page.keyboard.press("Control+,");
+    await page.keyboard.press("ControlOrMeta+,");
     // Settings › Malachite says the mode a note opens in, by its name today
     await page
       .getByRole("button", { name: "Malachite", exact: true })

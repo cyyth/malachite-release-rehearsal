@@ -95,7 +95,7 @@ test("run cards: never run, Run and Ctrl Enter, cached, stale, Run all, Clear, s
       .waitFor();
     // Ctrl Enter in a card runs it
     await card(one, "fit.py").locator(".rsrc").focus();
-    await one.keyboard.press("Control+Enter");
+    await one.keyboard.press("ControlOrMeta+Enter");
     await card(one, "fit.py").locator(".out").getByText("fit_one").waitFor();
     assert.deepEqual(evals, ["step_one\n", "fit_one\n"], "each ran once");
 

@@ -57,7 +57,7 @@ test("a text file shown after another shows its own text, and an edit saves its 
     /** Typing at the end of the shown file saves it as its own text plus the typing. */
     const typeInto = async (n: string, words: string) => {
       await page.locator(".fedit .cm-content").first().click();
-      await page.keyboard.press("Control+End");
+      await page.keyboard.press("ControlOrMeta+End");
       await page.keyboard.type(words);
       const want = `${FILES[n]}${words}`;
       for (let i = 0; i < 50 && disk(n) !== want; i++) await page.waitForTimeout(100);
@@ -86,7 +86,7 @@ test("a text file shown after another shows its own text, and an edit saves its 
     // by Ctrl K
     await row("a.txt").click();
     await shows("a.txt");
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("b.txt");
     await page.keyboard.press("Enter");
     await shows("b.txt");

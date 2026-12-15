@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { standInCli } from "./standIn.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { HOME, tempDir, skip, startApp } from "./browser.ts";
 
 const NOTE = "x\n\n```python\n6 * 7\n```\n";
 
@@ -55,7 +55,7 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Ctrl Ent
       await page.getByRole("treeitem", { name: /^a/ }).first().click();
       // the Markdown as it is (Ctrl K › Edit source): the cell is text the cursor goes in
       await page.locator(".pm-doc").waitFor();
-      await page.keyboard.press("Control+k");
+      await page.keyboard.press("ControlOrMeta+k");
       await page.keyboard.type("Edit source");
       await page.keyboard.press("Enter");
       await page.locator(".cm-content").waitFor();
@@ -64,7 +64,7 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Ctrl Ent
     };
     const choose = async (page: Page, keys: string) => {
       // Settings › Editor › Keys
-      await page.keyboard.press("Control+Comma");
+      await page.keyboard.press("ControlOrMeta+Comma");
       await page.getByRole("dialog").getByText("Editor", { exact: true }).click();
       // the kit's dropdown: a well with the choice and a chevron, opening a menu (a bare <select> read as a text field)
       await page.getByRole("dialog").getByRole("button", { name: "Keys", exact: true }).click();
@@ -117,13 +117,13 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Ctrl Ent
     );
     const run = two.waitForRequest((r) => r.url().endsWith("/api/run") && r.method() === "POST");
     await two.keyboard.type("Gk"); // the last line is the closing fence: one up is the code
-    await two.keyboard.press("Control+Enter");
+    await two.keyboard.press("ControlOrMeta+Enter");
     assert.equal(JSON.parse((await run).postData() ?? "{}").path, "a.md");
 
     // Helix: its `:w` saves too
     await choose(two, "helix");
     await two.locator(".cm-line").first().click();
-    await two.keyboard.press("Home");
+    await two.keyboard.press(HOME);
     await two.keyboard.type("iz");
     await two.keyboard.press("Escape");
     await two.keyboard.type(":w");

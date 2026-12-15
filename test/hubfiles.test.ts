@@ -41,7 +41,7 @@ test("the Files key shows and focuses the hub's tree; Alt A switches to the app 
 
     // Files hidden (Ctrl B), then the well's Files key: shown, and the focus on a row of it
     await page.locator("body").click({ position: { x: 5, y: 300 } });
-    await page.keyboard.press("Control+b");
+    await page.keyboard.press("ControlOrMeta+b");
     await page
       .getByRole("treeitem", { name: /step\.md/ })
       .first()

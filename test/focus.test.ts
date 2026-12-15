@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { standInCli } from "./standIn.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { END, tempDir, skip, startApp } from "./browser.ts";
 
 type Box = { name: string; cls: string; x: number; y: number; w: number; h: number };
 const boxes = (page: Page) =>
@@ -48,19 +48,19 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
     await page.getByRole("treeitem", { name: /^a/ }).first().click();
     await page.locator(".pm-doc").waitFor();
     // a layout of the user's own: Links hidden (Ctrl Alt B)
-    await page.keyboard.press("Control+Alt+KeyB");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyB");
     const at = (bs: Box[], n: string) => bs.find((b) => b.name === n)!;
     for (const where of ["blocks", "source"] as const) {
       if (where === "source") {
         // the Markdown as it is (Ctrl K › Edit source)
-        await page.keyboard.press("Control+k");
+        await page.keyboard.press("ControlOrMeta+k");
         await page.keyboard.type("Edit source");
         await page.keyboard.press("Enter");
         await page.locator(".cm-content").waitFor();
       }
       const editor = page.locator(where === "blocks" ? ".pm-doc" : ".cm-content");
       await editor.click();
-      await page.keyboard.press("End");
+      await page.keyboard.press(END);
       await page.waitForTimeout(900); // the panels' slide
       const before = await boxes(page),
         text = await editor.innerText();
@@ -70,7 +70,7 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
         `${where}: Files open, Links hidden by hand`,
       );
 
-      await page.keyboard.press("Control+Shift+KeyF");
+      await page.keyboard.press("ControlOrMeta+Shift+KeyF");
       await page.waitForTimeout(900);
       const on = await boxes(page);
       for (const n of ["Files", "Links"])
@@ -94,7 +94,7 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
         await page.screenshot({ path: path.join(process.env.PB_SHOTS, "malachite-focus.png") });
 
       await editor.click();
-      await page.keyboard.press("Control+Shift+KeyF");
+      await page.keyboard.press("ControlOrMeta+Shift+KeyF");
       await page.waitForTimeout(900);
       const after = await boxes(page);
       assert.deepEqual(
@@ -107,12 +107,12 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
           assert.ok(Math.abs(after[i][k] - b[k]) < 0.5, `${where}: ${b.name} ${k}: ${b[k]} → ${after[i][k]}`);
     }
     // Ctrl Shift Enter is still Run all cells (the watch above sees it), and leaves the panels alone
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Back to the note");
     await page.keyboard.press("Enter");
     await page.locator(".pm-doc").click();
     sent.length = 0;
-    await page.keyboard.press("Control+Shift+Enter");
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await waitFor(() => sent.includes("POST /api/run-all"));
     assert.ok(!/\bhidden\b/.test(at(await boxes(page), "Files").cls), "Files still open");
     // the page loaded again in focus mode (a reload, or Back through a morph): still in it, and the key still leaves
@@ -120,7 +120,7 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
     {
       await page.locator(".pm-doc").click();
       const before = await boxes(page);
-      await page.keyboard.press("Control+Shift+KeyF");
+      await page.keyboard.press("ControlOrMeta+Shift+KeyF");
       await page.waitForTimeout(900);
       await page.reload();
       await page.locator(".pm-doc").waitFor(); // its tab, kept (Files is collapsed: no tree to click)
@@ -135,7 +135,7 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
       );
       await page.keyboard.press("Escape");
       await page.locator(".pm-doc").click();
-      await page.keyboard.press("Control+Shift+KeyF");
+      await page.keyboard.press("ControlOrMeta+Shift+KeyF");
       await page.waitForTimeout(900);
       assert.deepEqual(
         (await boxes(page)).map((b) => [b.name, b.cls]),

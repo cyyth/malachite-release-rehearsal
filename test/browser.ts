@@ -1,7 +1,7 @@
 // What the browser tests share: the Chrome to drive, why a test is skipped without one, a temporary folder and hub, and the
 // app itself (the server on a free port, its environment kept inside the test's folder, and a browser).
 // A browser test needs the built page (npm run build) and a Chrome or Chromium: set CHROME, or have one where Linux
-// keeps it. Without either it is skipped.
+// or macOS keeps it. Without either it is skipped.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type http from "node:http";
@@ -13,23 +13,32 @@ import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
 import { standInCli } from "./standIn.ts";
 
-// the browser itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser)
-export const chrome = [
-  process.env.CHROME,
-  "/usr/bin/google-chrome",
-  "/usr/lib64/chromium-browser/chromium-browser",
-  "/usr/lib/chromium/chromium",
-  "/usr/bin/chromium",
-].find((p) => p && fs.existsSync(p));
+/** The Chrome to drive: CHROME, else the first Chrome or Chromium found where Linux or macOS keeps it. The browser
+ *  itself, not a wrapper script that outlives close() (Fedora's /usr/bin/chromium-browser). */
+export function findChrome(
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = fs.existsSync,
+): string | undefined {
+  return [
+    env.CHROME,
+    "/usr/bin/google-chrome",
+    "/usr/lib64/chromium-browser/chromium-browser",
+    "/usr/lib/chromium/chromium",
+    "/usr/bin/chromium",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  ].find((p) => p && exists(p));
+}
+export const chrome = findChrome();
 const built = fs.existsSync(new URL("../dist/main.js", import.meta.url));
 
+/** A line's start and end keys: Home and End, on a Mac Cmd ← and Cmd → (there Home and End scroll the page, and Shift
+ *  End selects to the note's end). */
+export const HOME = process.platform === "darwin" ? "Meta+ArrowLeft" : "Home";
+export const END = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
+
 /** Why a browser test can't run here, or false when it can: the `skip` option of `test`. */
-export const skip =
-  process.platform !== "linux"
-    ? "Linux only"
-    : !built
-      ? "no dist/ (npm run build)"
-      : !chrome && "no Chrome (set CHROME)";
+export const skip = !built ? "no dist/ (npm run build)" : !chrome && "no Chrome (set CHROME)";
 
 /** The window keys of a Paperboat window, for `addInitScript`: the page then draws its own minimise, maximise and close. */
 export const PAPERBOAT_WINDOW = `window.paperboatWindow = { platform: "linux", minimize() {}, toggleMaximize() {}, close() {}, setZoom() {}, onMaximized(fn) { fn(false); return () => {}; } };`;

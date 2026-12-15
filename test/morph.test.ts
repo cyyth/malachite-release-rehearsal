@@ -8,7 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { launched } from "../server/hub.ts";
-import { skip, startApp, tempDir } from "./browser.ts";
+import { END, tempDir, skip, startApp } from "./browser.ts";
 
 test("Open in Julix morphs the page into Julix at the file, after a save; a failed save stays", {
   skip,
@@ -55,7 +55,7 @@ test("Open in Julix morphs the page into Julix at the file, after a save; a fail
         : r.continue(),
     );
     await page.locator(".fedit .cm-line").first().click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(END);
     await page.keyboard.type(" + 1");
     await openIn.click();
     await page.getByText("Couldn't save fit.jl").first().waitFor();
