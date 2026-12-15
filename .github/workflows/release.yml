@@ -63,13 +63,13 @@ jobs:
 
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
   # pass (paperboat-examples journeys/), so a failure stops the release here. Linux's archive only: they run on Linux
-  # (pinned at paperboat-examples dev 5501727, after #106: they install a release's Linux archive only)
+  # (pinned at paperboat-examples dev ea86b86, after #109: the Files step takes 0.7.2's panel; #106: they install a release's Linux archive only)
   journeys:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@550172750f1cc620e364a1ebe8436d86efc7ddf8
-    with: { app: malachite, artifacts: release, ref: 550172750f1cc620e364a1ebe8436d86efc7ddf8 }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@ea86b86af2428580a0ec0c83ba9df98811bd4edb
+    with: { app: malachite, artifacts: release, ref: ea86b86af2428580a0ec0c83ba9df98811bd4edb }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm]
