@@ -15,7 +15,7 @@ const GUIDE: Record<string, string> = {
     "# Getting started\n\n## Install\n\nInstall it.\n\n## First run\n\nSee [[stations/wiring|the wiring]].\n\n```julia\nx = 1 + 1\n```\n",
   "stations/index.md": "# Stations\n\nA station is one rig.\n\n```toctree\n[[placing]]\n[[wiring]]\n```\n",
   "stations/placing.md": "# Placing blocks\n\nDrag a block in.\n",
-  "stations/wiring.md": "# Wiring a station\n\n## Ports\n\nA port takes one flange coupling.\n",
+  "stations/wiring.md": `# Wiring a station\n\n${"A wire runs from block to block.\n\n".repeat(60)}## Ports\n\nA port takes one flange coupling.\n\n## Ports\n\nA second one.\n`,
   "glossary.md": "# Glossary\n\nPort: where a wire goes.\n",
 };
 
@@ -79,6 +79,25 @@ test("Read mode: contents, previous and next, search, Other pages, the hub's bar
     await toc.getByRole("button", { name: "Glossary" }).click();
     await doc.getByRole("heading", { name: "Glossary", level: 1 }).waitFor();
     await page.getByText("not in the contents").waitFor();
+
+    // a heading in the results opens its page at that heading, the second of two of a name at its own
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("Ports");
+    const second = page.locator('[id="pb-search-stations/wiring#1"]');
+    await second.waitFor();
+    await second.click();
+    await doc.locator("h2#ports-2").waitFor();
+    assert.equal(new URL(page.url()).hash, "#ports-2");
+    // the scroll to it follows the page's drawing: wait for it
+    let seen = false;
+    for (let i = 0; i < 50 && !seen; i++) {
+      seen = await doc.locator("h2#ports-2").evaluate((h) => {
+        const r = h.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight;
+      });
+      if (!seen) await page.waitForTimeout(100);
+    }
+    assert.ok(seen, "the heading is on screen");
 
     // the hub's own bar, and Other pages hidden (reader.toml, read again as the page opens)
     fs.writeFileSync(path.join(hub, ".malachite", "reader.toml"), 'title = "The rig book"\nother_pages = "hidden"\n');

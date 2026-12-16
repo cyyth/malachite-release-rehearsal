@@ -103,6 +103,9 @@ function writeSite(dir: string) {
         page,
         title: TITLES[page],
         headings: [...html.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1]),
+        ids: withHeadingIds(html)
+          .anchors.filter((a) => a.level === 2)
+          .map((a) => a.id),
         text: html.replace(/<[^>]*>/g, " "),
       })),
     }),
@@ -258,6 +261,25 @@ test("<malachite-reader>: two on a page, chapter, title and icon, the host's sty
   await a.getByText(/one flange coupling/).waitFor();
   await page.keyboard.press("Enter");
   await docA.getByRole("heading", { name: "Wiring a station", level: 1 }).waitFor();
+  // a heading in the results: its page, scrolled to that heading
+  await a.getByRole("navigation", { name: "Previous and next" }).locator("button.pv").click();
+  await docA.getByRole("heading", { name: "Placing blocks", level: 1 }).waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Wires");
+  const wires = a.locator('[id="pb-search-stations/wiring#1"]');
+  await wires.waitFor();
+  await page.keyboard.press("Enter");
+  await docA.locator("h2#wires").waitFor();
+  // the scroll to it follows the page's drawing: wait for it
+  let seen = false;
+  for (let i = 0; i < 50 && !seen; i++) {
+    seen = await docA.locator("h2#wires").evaluate((h) => {
+      const r = h.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight;
+    });
+    if (!seen) await page.waitForTimeout(100);
+  }
+  assert.ok(seen, "the heading is on screen");
   assert.deepEqual(failures(page), []);
 });
 

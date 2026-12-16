@@ -108,9 +108,11 @@ function ReaderPage({ first }: { first: Look }) {
     document.title = page ? `${page.title} · ${name}` : name;
   }, [page, name]);
 
+  const [jump, setJump] = useState(0); // a move to a heading of the page already shown scrolls again
   const go = useCallback((id: string, hash = "") => {
     history.pushState(null, "", `?page=${encodeURIComponent(id)}${hash}`);
     setCurrent(id);
+    setJump((n) => n + 1);
   }, []);
 
   // Ctrl K: search
@@ -154,8 +156,9 @@ function ReaderPage({ first }: { first: Look }) {
   // a page's #heading (a link to it, or the address) scrolled to once the page is drawn
   useEffect(() => {
     if (!page || !location.hash) return;
-    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: "start" });
-  }, [page]);
+    const id = decodeURIComponent(location.hash.slice(1));
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
+  }, [page, jump]);
 
   if (!book)
     return <div className="reader-failed">{failed ? `Malachite reader couldn't open the hub: ${failed}` : null}</div>;

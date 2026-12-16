@@ -273,6 +273,7 @@ test("search across guides: other guides' pages holding the words, this guide's 
       page: "plots",
       title: "Plots",
       headings: ["Wiring a plot"],
+      ids: ["wiring-a-plot-2"],
       text: "",
       url: "../julix/0.3.0/plots.html",
     },
@@ -293,7 +294,7 @@ test("search across guides: other guides' pages holding the words, this guide's 
       id: "0.3.0:plots",
       label: "Plots",
       detail: "Wiring a plot",
-      url: "https://docs.example.org/julix/0.3.0/plots.html#wiring-a-plot",
+      url: "https://docs.example.org/julix/0.3.0/plots.html#wiring-a-plot-2",
     },
     {
       guide: "develop",

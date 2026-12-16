@@ -246,11 +246,12 @@ export function otherHits(
       continue;
     }
     if (url.href.startsWith(root)) continue;
-    const heading = p.headings?.find((h) => h.toLowerCase().includes(t));
+    const found = p.headings?.findIndex((h) => h.toLowerCase().includes(t)) ?? -1;
+    const heading = found < 0 ? undefined : p.headings[found];
     const inTitle = p.title.toLowerCase().includes(t);
     const at = p.text?.toLowerCase().indexOf(t) ?? -1;
     if (!inTitle && !heading && at < 0) continue;
-    if (heading && !inTitle) url.hash = slug(heading);
+    if (heading && !inTitle) url.hash = p.ids?.[found] ?? slug(heading);
     out.push({
       guide: p.guide,
       id: `${p.version ?? ""}:${p.page}`,

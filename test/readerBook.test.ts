@@ -51,7 +51,35 @@ test("headings get ids for On this page; a page's words for search", () => {
   ]);
   assert.deepEqual(
     searchPage("a/b.md", "B", "# B\n\n## Ports\n\nA **port**, see [[wiring|the wiring]].\n\n```julia\nx = 1\n```\n"),
-    { page: "a/b", title: "B", headings: ["Ports"], text: "Ports A port , see the wiring. x = 1" },
+    { page: "a/b", title: "B", headings: ["Ports"], ids: ["ports"], text: "Ports A port , see the wiring. x = 1" },
+  );
+});
+
+test("a fence closes at a fence as long as its opening and nothing after it: a longer one holds a shorter example", () => {
+  const body =
+    "## A\n\n````md\n```sh\n## not a heading\n```\n## nor this\n```` trailing\nstill code\n````\n\n## B\n\n~~~\n```\n## in tildes\n~~~\n\n## C\n";
+  const sp = searchPage("f.md", "F", body);
+  assert.deepEqual(sp.headings, ["A", "B", "C"]);
+  assert.deepEqual(sp.ids, ["a", "b", "c"]);
+  assert.ok(sp.text.includes("not a heading") && sp.text.includes("still code"), "code words are searchable");
+  // a toctree block of four backticks, holding three, ends at the four
+  const t = searchPage("t.md", "T", "````toctree\n[[a]]\n```\n[[b]]\n````\n\n## After\n\nwords\n");
+  assert.equal(t.text, "After words");
+  assert.deepEqual(t.headings, ["After"]);
+});
+
+test("search's headings carry the ids the page gives them: duplicates, links, code, and none inside a fence", () => {
+  const body =
+    "# T\n\n## Ports\n\n```sh\n## not a heading\n```\n\n### The [[wiring|wiring]] and `code` ###\n\n## Ports\n\n#### See [x](https://e.org/)\n";
+  const sp = searchPage("t.md", "T", body);
+  assert.deepEqual(sp.headings, ["Ports", "The wiring and code", "Ports", "See x"]);
+  assert.deepEqual(sp.ids, ["ports", "the-wiring-and-code", "ports-2", "see-x"]);
+  // the page's own HTML gives the same ids
+  const html =
+    "<h1>T</h1><h2>Ports</h2><h3>The <a>wiring</a> and <code>code</code></h3><h2>Ports</h2><h4>See <a>x</a></h4>";
+  assert.deepEqual(
+    withHeadingIds(html).anchors.map((a) => a.id),
+    sp.ids,
   );
 });
 

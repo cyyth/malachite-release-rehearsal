@@ -3,8 +3,11 @@
 import type { SearchItem } from "@paperboatlab/ui";
 import type { SearchPage } from "../../shared/reader/book.ts";
 
-/** The titles and headings of the pages, each going to its page. */
-export function searchItems(words: readonly SearchPage[] | null, go: (page: string) => void): SearchItem[] {
+/** The titles and headings of the pages, each going to its page, a heading to its place on it (`go(page, "#id")`). */
+export function searchItems(
+  words: readonly SearchPage[] | null,
+  go: (page: string, hash?: string) => void,
+): SearchItem[] {
   return (words ?? []).flatMap((p) => [
     { id: p.page, label: p.title, group: "Pages", icon: "file" as const, run: () => go(p.page) },
     ...p.headings.map((h, i) => ({
@@ -12,7 +15,7 @@ export function searchItems(words: readonly SearchPage[] | null, go: (page: stri
       label: h,
       group: "Headings",
       detail: p.title,
-      run: () => go(p.page),
+      run: () => (p.ids?.[i] ? go(p.page, `#${encodeURIComponent(p.ids[i])}`) : go(p.page)),
     })),
   ]);
 }

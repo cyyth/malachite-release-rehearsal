@@ -146,31 +146,47 @@ export type SearchPage = {
   page: string;
   title: string;
   headings: string[];
+  /** The id of each heading on its page (`headings[i]` is `#ids[i]`), as the page's HTML has it; older files have none. */
+  ids?: string[];
   text: string;
   guide?: string;
   version?: string;
   url?: string;
 };
 
+/** A heading's words as the page shows them: a link or a wiki link as its text, no code or emphasis marks. */
+const headingWords = (raw: string) =>
+  raw
+    .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[`*]/g, "")
+    .trim();
+
 /** search.json's entry for a note: its words without the Markdown's marks (fences, links' brackets, emphasis). */
 export function searchPage(path: string, title: string, body: string): SearchPage {
   const headings: string[] = [];
-  let toctree = ""; // inside a toctree block (its lines are the contents' words, not the page's): the fence that closes it
+  // a fenced block: opened by 3 or more backticks or tildes, closed by a fence of the same mark at least as long and
+  // nothing after it. Its lines are code words, but no heading; a toctree block's are the contents' words, not the page's
+  let fence: { mark: string; size: number; toctree: boolean } | null = null;
   const text = body
     .split("\n")
     .filter((l) => {
-      if (toctree) {
-        if (l.trim().startsWith(toctree)) toctree = "";
+      if (fence) {
+        const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l)?.[1];
+        if (close && close[0] === fence.mark && close.length >= fence.size) {
+          fence = null;
+          return false;
+        }
+        return !fence.toctree;
+      }
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
+      if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+        fence = { mark: open[1][0], size: open[1].length, toctree: /^\s*toctree\s*$/i.test(open[2]) };
         return false;
       }
-      const open = /^(`{3,}|~{3,})\s*toctree\s*$/i.exec(l);
-      if (open) {
-        toctree = open[1];
-        return false;
-      }
-      const h = /^#{2,6}\s+(.*)$/.exec(l);
-      if (h) headings.push(h[1].trim());
-      return !/^(`{3,}|~{3,})/.test(l) && !/^#\s/.test(l);
+      const h = /^#{2,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(l);
+      if (h) headings.push(headingWords(h[1]));
+      return !/^#\s/.test(l);
     })
     .join(" ")
     .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
@@ -178,5 +194,5 @@ export function searchPage(path: string, title: string, body: string): SearchPag
     .replace(/[#*_`>|$~]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return { page: pageId(path), title, headings, text };
+  return { page: pageId(path), title, headings, ids: anchorIds(headings.map((text) => ({ text }))).ids, text };
 }
