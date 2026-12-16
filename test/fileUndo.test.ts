@@ -200,3 +200,42 @@ test("what is typed goes with a move or Move to trash, never back to the old pat
     await close();
   }
 });
+
+test("⌘ Backspace in Files (a Mac) moves a note to the trash and the toast offers Undo, as Delete does", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const dir = tempDir("mlc-fmac-"),
+    hub = path.join(dir, "hub");
+  write(hub, {
+    ".malachite/hub.toml": 'id = "h_fmactest"\nname = "fmac"\nschema = 3\n',
+    "a.md": "# Alpha\n\none\n",
+    "b.md": "# Beta\n\ntwo\n",
+  });
+  const { browser, url, close } = await startApp(hub, { tmp: dir });
+  const there = (p: string) => fs.existsSync(path.join(hub, p));
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    // the page takes this machine for a Mac (its key is ⌘ Backspace, not Delete)
+    await ctx.addInitScript(() =>
+      Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }) }),
+    );
+    const page: Page = await ctx.newPage();
+    await page.goto(url);
+    const row = (name: string) => page.getByRole("treeitem", { name: new RegExp(`^${name.replace(".", "\\.")}`) });
+    // the note is open and was typed in; the focus goes to its row in Files
+    await row("a.md").click();
+    await page.locator(".livecol .pm-doc").first().click();
+    await page.keyboard.type(" typed");
+    await row("a.md").focus();
+    await page.keyboard.press("Meta+Backspace");
+    await waitFor(() => !there("a.md"));
+    const toast = page.locator(".toast", { hasText: "Moved a.md to the trash" });
+    await toast.waitFor({ timeout: 6000 });
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await waitFor(() => there("a.md"));
+    assert.match(fs.readFileSync(path.join(hub, "a.md"), "utf8"), /typed/, "what was typed comes back with it");
+  } finally {
+    await close();
+  }
+});
