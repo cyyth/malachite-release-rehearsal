@@ -96,6 +96,12 @@ export type FileActionsOf = {
   wsId: string | null;
 };
 
+/** How long keys typed after New note's Enter are held at most (the kit's holdKeys lets go after it, and drops them). */
+const HOLD_MS = 90_000;
+/** How long after the note is made its editor may take to be ready; then what was typed is let go (the note is not
+ *  coming: it failed to open, or was never shown). */
+const READY_MS = 20_000;
+
 export function useFileActions(o: FileActionsOf) {
   const {
     allLinks,
@@ -227,14 +233,32 @@ export function useFileActions(o: FileActionsOf) {
   // then is held (the kit's holdKeys) and typed there: meanwhile the old note's editor has the focus back, and keys
   // typed at once went into it. A file of another kind takes no caret: they are dropped.
   const made = useRef<{ path: string; release: (replay?: boolean) => void } | null>(null);
+  /** The keys typed after Enter are held until the new note is ready (or the creation fails), however long that takes
+   *  (malachite#272: the kit's default let go after 3 s, and what was typed went nowhere); the limit is only for a hold
+   *  that nothing ends (a minute and a half: the note never came). */
+  const holdTyping = () => holdKeys({ ms: HOLD_MS });
   const madeNote = (release: (replay?: boolean) => void, note: boolean) => (r: { path: string; expect?: unknown }) => {
     reload();
     made.current?.release(false);
-    if (note) made.current = { path: r.path, release };
-    else release(false);
+    if (note) {
+      const mine = { path: r.path, release };
+      made.current = mine;
+      setTimeout(() => {
+        if (made.current !== mine) return;
+        made.current = null;
+        release(false);
+      }, READY_MS);
+    } else release(false);
     open(r.path);
     step({ kind: "create", items: [{ path: r.path, expect: r.expect }] });
   };
+  // another file shown before the new note is ready: what was typed was for a note that is not coming
+  useEffect(() => {
+    if (made.current && current && current !== made.current.path) {
+      made.current.release(false);
+      made.current = null;
+    }
+  }, [current]);
   const notMade = (release: (replay?: boolean) => void) => (e: unknown) => {
     release(false);
     fail(e);
@@ -248,7 +272,7 @@ export function useFileActions(o: FileActionsOf) {
         ok: "Create",
         choices: { label: "Type", options: newFileTypes(apps), value: type },
         run: (name, ext = ".md") => {
-          const release = holdKeys();
+          const release = holdTyping();
           return (ext === ".md" ? api.create(dir, name) : api.createFile(newFilePath(dir, name, ext))).then(
             madeNote(release, ext === ".md"),
             notMade(release),
@@ -282,7 +306,7 @@ export function useFileActions(o: FileActionsOf) {
       label: "Name",
       ok: "Make the note",
       run: (name) => {
-        const release = holdKeys();
+        const release = holdTyping();
         return api
           .createFrom(dir, name, { name: t.name, file: t.file })
           .then(madeNote(release, true), notMade(release));
