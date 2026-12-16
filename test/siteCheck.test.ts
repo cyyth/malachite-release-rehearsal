@@ -501,14 +501,14 @@ test("only platform = true makes a hub the paperboat guide; a name that starts w
   const named = write(path.join(tmp, "Paperboat notes"), files);
   await siteOf(named, path.join(tmp, "plain"), "/no-dist");
   const plain = fs.readFileSync(path.join(tmp, "plain", "index.html"), "utf8");
-  assert.ok(!plain.includes('data-wl="other.md"'), "not a link to its own page");
+  assert.doesNotMatch(plain, /data-wl="other\.md"[^>]*>b</, "not a link to its own page");
   const marked = write(path.join(tmp, "platform"), {
     ...files,
     ".malachite/reader.toml": "platform = true\n",
   });
   await siteOf(marked, path.join(tmp, "own"), "/no-dist");
   const own = fs.readFileSync(path.join(tmp, "own", "index.html"), "utf8");
-  assert.match(own, /data-wl="other\.md"/, "a link to its own page");
+  assert.match(own, /data-wl="other\.md"[^>]*>b</, "a link to its own page");
 });
 
 test("a note named reader or help, and a folder of either name, is a page like any other", { skip }, async () => {

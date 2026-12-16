@@ -200,7 +200,7 @@ test("<malachite-reader>: two on a page, chapter, title and icon, the host's sty
   assert.equal(await a.locator(".ws-well .nm").innerText(), "Rig guide");
   assert.match(
     await a.getByRole("navigation", { name: "Contents" }).innerText(),
-    /^Introduction\s*Getting started\s*1\s*Stations\s*2\s*Other pages\s*Glossary$/i,
+    /^Rig guide\s*Getting started\s*1\s*Stations\s*2\s*Other pages\s*Glossary$/i,
   );
   // its mark loads from beside reader.js, not beside the host page
   const mark = a.locator(".pb-reader-lockup img.app-mark");
@@ -383,7 +383,7 @@ test("a hub exported by the site export: the reader over its pages, its contents
   assert.equal(await page.locator(".pb-reader-title").innerText(), "Rig handbook");
   assert.match(
     await toc.innerText(),
-    /^Introduction\s*Getting started\s*1\s*Stations\s*2\s*Wiring a station\s*2\.1\s*Other pages\s*Glossary$/i,
+    /^Rig guide\s*Getting started\s*1\s*Stations\s*2\s*Wiring a station\s*2\.1\s*Other pages\s*Glossary$/i,
   );
   await page.getByText("page 4 of 4").waitFor();
   await toc.getByText("Getting started").click();

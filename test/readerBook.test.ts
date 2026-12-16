@@ -102,6 +102,16 @@ test("a heading's id never depends on the aliases: Ports, Ports, Ports 1 keep po
   assert.deepEqual(free.aliases, ["a-b-1"]);
 });
 
+test("search leaves a toctree block's lines out of a page's words, and keeps its heading and other code", () => {
+  const page = searchPage(
+    "guides/index.md",
+    "Guides",
+    "# Guides\n\n## Write\n\nPick one.\n\n```toctree\n[[guides/use-the-console]]\n[[guides/run-code]]\n```\n\n~~~toctree\n[[guides/x]]\n~~~\n\n```julia\nconsole = 1\n```\n",
+  );
+  assert.equal(page.text, "Write Pick one. console = 1");
+  assert.deepEqual(page.headings, ["Write"]);
+});
+
 test("the reader's routes are GETs only: the page can't change the hub", () => {
   for (const r of Object.keys(readerRoutes)) assert.match(r, /^GET \/api\/reader\//);
 });

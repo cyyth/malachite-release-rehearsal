@@ -167,6 +167,7 @@ function ReaderPage({ first }: { first: Look }) {
         onGo={(id) => go(id)}
         hub={book.hub}
         title={book.title}
+        intro={book.contents.root.title}
         icon={book.icon}
         headings={page?.id === shown ? page.headings : []}
         onSearch={() => setSearching(true)}

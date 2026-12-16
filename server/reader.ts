@@ -59,6 +59,13 @@ export function readerHub(
       own: ownGuide(hub),
       platform: platformIn(readerText(hub)),
       resolve: (link, from) => index.resolve(link, from ?? rel),
+      title: (p) => {
+        try {
+          return parse(hub.read(p), path.basename(p, ".md")).title;
+        } catch {
+          return undefined;
+        }
+      },
       file: (p) => {
         try {
           const abs = hub.resolve(p),

@@ -167,6 +167,12 @@ ${CELL}
 print("<i>hi</i>")
 \`\`\`
 `,
+  // a toctree block is the list of its notes' titles, under the heading that names the group (malachite#435, #375)
+  "guides/index.md":
+    "# Guides\n\n## Write\n\n```toctree\n[[guides/new-script]]\n[[guides/split-into-cells|Cells]]\n[[guides/missing]]\n```\n\n## Run\n\n```toctree\n[[guides/run-code]]\n```\n",
+  "guides/new-script.md": "# New script\n",
+  "guides/split-into-cells.md": "# Split into cells\n",
+  "guides/run-code.md": "---\ntitle: Run code\n---\nRuns.\n",
   "evil.csv": 'name,"<img src=x onerror=alert(1)>"\n<script>,x\n',
   "fit.py": FIT,
   "models/old.jl": OLD,
@@ -438,4 +444,16 @@ test("the page gives the same: the bundle in a browser, from the same hub, makes
     await browser.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("a toctree block is the list of its notes' titles, a link each, never code", { skip: built }, async () => {
+  const dir = tempDir("malachite-toctree-");
+  const { hub, index, sessions } = fixture(dir);
+  const html = (await readerPage({ hub, index, sessions }, "guides/index.md")).html;
+  assert.ok(!html.includes("<pre"), "no code block");
+  assert.ok(!html.includes("[["), "no wiki text");
+  assert.match(
+    html,
+    /<h2>Write<\/h2>\s*<ul class="toctree">\s*<li><a class="wl" data-wl="guides\/new-script\.md">New script<\/a><\/li>\s*<li><a class="wl" data-wl="guides\/split-into-cells\.md">Cells<\/a><\/li>\s*<\/ul>\s*<h2>Run<\/h2>\s*<ul class="toctree">\s*<li><a class="wl" data-wl="guides\/run-code\.md">Run code<\/a><\/li>/,
+  );
 });

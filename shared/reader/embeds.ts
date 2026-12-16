@@ -36,6 +36,9 @@ export type ReaderHub = {
   src?: (path: string) => string;
   /** Where a link to a hub file goes (the export's page); none unless given: the page opens `data-wl` itself. */
   href?: (path: string) => string | undefined;
+  /** A note's title (its front matter title, else its first heading): the words of a `toctree` block's list; none given
+   *  (the editor's embedded notes), the block stays the code it is in Markdown. */
+  title?: (path: string) => string | undefined;
   /** The app that opens a file of another kind (`Simplicial`), installed or not. */
   owner?: (path: string) => string | undefined;
   /** Where a link into another guide (`pb:`) goes in this build (guides.ts): the address given, else `next/` of an

@@ -155,9 +155,19 @@ export type SearchPage = {
 /** search.json's entry for a note: its words without the Markdown's marks (fences, links' brackets, emphasis). */
 export function searchPage(path: string, title: string, body: string): SearchPage {
   const headings: string[] = [];
+  let toctree = ""; // inside a toctree block (its lines are the contents' words, not the page's): the fence that closes it
   const text = body
     .split("\n")
     .filter((l) => {
+      if (toctree) {
+        if (l.trim().startsWith(toctree)) toctree = "";
+        return false;
+      }
+      const open = /^(`{3,}|~{3,})\s*toctree\s*$/i.exec(l);
+      if (open) {
+        toctree = open[1];
+        return false;
+      }
       const h = /^#{2,6}\s+(.*)$/.exec(l);
       if (h) headings.push(h[1].trim());
       return !/^(`{3,}|~{3,})/.test(l) && !/^#\s/.test(l);

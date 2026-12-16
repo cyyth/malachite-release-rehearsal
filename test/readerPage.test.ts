@@ -44,11 +44,9 @@ test("Read mode: contents, previous and next, search, Other pages, the hub's bar
     // the start note first; the contents by title, numbered; the Other page apart
     const doc = page.locator(".reader-doc");
     await doc.getByRole("heading", { name: "Rig guide", level: 1 }).waitFor();
-    assert.match(
-      await toc.innerText(),
-      /^Introduction\s*Getting started\s*1\s*Stations\s*2\s*Other pages\s*Glossary$/i,
-    );
+    assert.match(await toc.innerText(), /^Rig guide\s*Getting started\s*1\s*Stations\s*2\s*Other pages\s*Glossary$/i);
     assert.ok(!(await toc.innerText()).includes("getting-started.md"), "titles, never file names");
+    await shoot(page, "reader-start");
 
     // previous and next walk the reading order
     const next = page.getByRole("navigation", { name: "Previous and next" }).locator("button.nx");

@@ -97,6 +97,18 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
     }
     return referenceHtml(d, { help: hub.help, platformAt, kit: !!hub.platform });
   };
+  /** A `toctree` block as the list of its notes' titles, each a link; the heading above it (a group's caption) is the
+   *  note's own. A line that names no note is the check's, not drawn. */
+  const toctree = (text: string) => {
+    const items = text.split("\n").flatMap((raw) => {
+      const w = wikiLink("", { bang: "", start: true, end: true }).exec(raw.trim());
+      const p = w && resolve(w[2].trim());
+      if (!w || !p) return [];
+      const label = (w[4] ?? "").trim() || hub.title?.(p) || p.replace(/\.md$/i, "");
+      return [`<li>${fileLink(hub, p, esc(label))}</li>`];
+    });
+    return items.length ? `<ul class="toctree">\n${items.join("\n")}\n</ul>\n` : "";
+  };
   const m = new Marked({ gfm: true });
   m.use({
     extensions: [
@@ -169,6 +181,7 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
       // the app's keys, commands, settings or messages from its export file (reference.ts), where the hub gives files (not
       // the editor's embedded notes: there it stays code, as in Blocks)
       code(t: Tokens.Code) {
+        if (!flat && hub.title && /^toctree$/i.test((t.lang ?? "").trim())) return toctree(t.text);
         const ref = referenceOf(t.lang);
         if (ref && !flat && hub.file) return reference(ref.kind, ref.file, t.lang ?? "");
         const lang = LANGS[(t.lang ?? "").trim().split(/\s/)[0].toLowerCase()];

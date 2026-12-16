@@ -326,6 +326,7 @@ export function SiteReader({
           onGo={(id) => go(id)}
           hub={contents.root.title}
           title={own}
+          intro={opts.chapter ? undefined : contents.root.title}
           icon={opts.icon ?? (file.icon ? new URL(file.icon, root).href : undefined)}
           headings={page && page.id === shown ? page.headings : []}
           onSearch={() => setSearching(true)}
