@@ -193,6 +193,8 @@ a.wl.miss:hover, .wl.miss:hover, .pm-doc .miss:hover, .pm-doc .miss a:hover, .pm
 .embedcard .chd { flex-wrap: nowrap; }
 .embedcard .rpath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .embedcard .nudge > span { flex: 1; min-width: 0; }
+/* a CSV's static plot (shared/reader/plotSvg.ts, drawn 640 wide) takes its card's width, its height following (malachite#372) */
+.rd-plot { display: block; max-width: 100%; height: auto; }
 .notebody { margin: 0 8px 8px; padding: 2px 14px; border-left: 2px solid var(--line-strong); max-height: 480px; overflow: auto; }
 .notebody > :first-child { margin-top: 6px; }
 .notebody img { max-width: 100%; }
