@@ -184,6 +184,7 @@ test("the site export and its check: a table's labelled link is a link to its no
     const page = fs.readFileSync(path.join(out, "index.html"), "utf8");
     assert.match(page, /data-wl="other\.md"[^>]*>label</);
     assert.match(page, /data-wl="other\.md"[^>]*>part words</);
+    assert.match(page, /data-wl="other\.md" href="other\.html#part">part words</), "the heading is in the href only";
     assert.match(page, /data-wl="spaced\.md"[^>]*>nothing missing</);
     assert.doesNotMatch(page, /class="wl miss"/);
   } finally {

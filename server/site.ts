@@ -324,8 +324,8 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
       guides: pageGuides(so.guides, out),
     });
     const body = withHeadingIds(page.html);
-    headings.set(rel, new Set(body.headings.map((h) => h.id)));
-    for (const h of body.headings) headingText.set(`${pageId(rel)}#${h.id}`, h.text);
+    headings.set(rel, new Set([...body.anchors.map((h) => h.id), ...body.aliases]));
+    for (const h of body.anchors) headingText.set(`${pageId(rel)}#${h.id}`, h.text);
     const { prev, next } = neighbours(c, rel),
       at = c.order.indexOf(rel);
     const near = (p?: string) => (p ? { path: p, title: titles.get(p) ?? p } : undefined);

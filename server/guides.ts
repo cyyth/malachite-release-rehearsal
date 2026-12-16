@@ -6,7 +6,7 @@
 //     "simplicial": { "url": "https://paperboatlab.org/docs/simplicial/0.9/", "export": "out/simplicial" } }
 import fs from "node:fs";
 import path from "node:path";
-import { CONTENTS_SCHEMA, SEARCH_SCHEMA, slug } from "../shared/reader/book.ts";
+import { anchorIds, CONTENTS_SCHEMA, SEARCH_SCHEMA } from "../shared/reader/book.ts";
 import type { Guides } from "../shared/reader/guides.ts";
 import { say } from "../shared/messages.ts";
 import { HubError } from "./hub.ts";
@@ -97,14 +97,13 @@ export function readExport(folder: string): GuideExport | { bad: string } {
     for (const p of Array.isArray(search.pages) ? search.pages : []) {
       if (typeof p?.page !== "string") continue;
       pages.add(p.page);
-      // each heading's id as the export gives it (book.ts withHeadingIds): its slug, a second one -2
-      const ids = new Set<string>();
-      for (const h of Array.isArray(p.headings) ? p.headings : []) {
-        if (typeof h !== "string") continue;
-        let id = slug(h);
-        for (let n = 2; ids.has(id); n++) id = `${slug(h)}-${n}`;
-        ids.add(id);
-      }
+      // each heading's id as the export gives it (book.ts withHeadingIds: anchorIds), and GitHub's
+      const { ids: own, aliases } = anchorIds(
+        (Array.isArray(p.headings) ? p.headings : [])
+          .filter((h): h is string => typeof h === "string")
+          .map((text) => ({ text })),
+      );
+      const ids = new Set<string>([...own, ...aliases.filter(Boolean)]);
       headings.set(p.page, ids);
     }
     // a reference block's message sections: their heading's id is the help id, as help.json says (optional)

@@ -5,6 +5,7 @@
 import type { ReaderEntry, ReaderHeading } from "@paperboatlab/ui/reader";
 import type { Contents, Entry } from "./contents.ts";
 import { wikiLink } from "../wikilink.ts";
+import { anchorIds, githubSlug, slug } from "./slug.ts";
 
 export const CONTENTS_SCHEMA = "malachite-reader-contents/1";
 export const SEARCH_SCHEMA = "malachite-reader-search/1";
@@ -97,27 +98,45 @@ const textOf = (html: string) =>
     .replace(/&amp;/g, "&")
     .trim();
 
-/** A heading's id from its words: lower case, letters and digits, `-` between ("Wiring a station" → wiring-a-station). */
-export const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "") || "section";
+export { anchorIds, githubSlug, slug };
 
-/** The page's HTML with an id on each `<h2>` and `<h3>` (a second "Notes" is notes-2), and those headings, for On this
- *  page and links to `page#heading`. A heading that has its id keeps it (a message's section: its help id). */
-export function withHeadingIds(html: string): { html: string; headings: ReaderHeading[] } {
+/** A heading of the page: its id, words and level (2 to 6). */
+export type Anchor = { id: string; text: string; level: number };
+
+/** The page's HTML with an id on each heading from `<h2>` to `<h6>` (a second "Notes" is notes-2), the h2 and h3 for
+ *  On this page and links to `page#heading`, and every anchor the page has (`anchors`, any level: a help id or a link
+ *  may name one). A heading that has its id keeps it (a message's section: its help id). Where GitHub's id for a
+ *  heading differs from ours ("(pb#85)" is pb-85 here, pb85 there), GitHub's is an empty anchor in the heading too,
+ *  and its id is in `aliases`, so a link written for GitHub lands. */
+export function withHeadingIds(html: string): {
+  html: string;
+  headings: ReaderHeading[];
+  anchors: Anchor[];
+  aliases: string[];
+} {
+  const found = [...html.matchAll(/<h([2-6])(?: id="([^"]*)")?>([\s\S]*?)<\/h\1>/g)].map((m) => ({
+    level: m[1],
+    own: m[2] === undefined ? undefined : textOf(m[2]),
+    raw: m[2],
+    inner: m[3],
+    text: textOf(m[3]),
+  }));
+  const { ids, aliases: alias } = anchorIds(found);
   const headings: ReaderHeading[] = [],
-    taken = new Set<string>();
-  const out = html.replace(/<h([23])(?: id="([^"]*)")?>([\s\S]*?)<\/h\1>/g, (_m, level: string, own, inner: string) => {
-    const text = textOf(inner);
-    let id = own ? textOf(own) : slug(text);
-    for (let n = 2; !own && taken.has(id); n++) id = `${slug(text)}-${n}`;
-    taken.add(id);
-    headings.push({ id, text, level: Number(level) });
-    return `<h${level} id="${own ?? id}">${inner}</h${level}>`;
+    anchors: Anchor[] = [];
+  found.forEach((h, i) => {
+    anchors.push({ id: ids[i], text: h.text, level: Number(h.level) });
+    if (h.level === "2" || h.level === "3") headings.push({ id: ids[i], text: h.text, level: Number(h.level) });
   });
-  return { html: out, headings };
+  let i = 0;
+  const out = html.replace(
+    /<h([2-6])(?: id="([^"]*)")?>([\s\S]*?)<\/h\1>/g,
+    (_m, level: string, own, inner: string) => {
+      const k = i++;
+      return `<h${level} id="${own ?? ids[k]}">${alias[k] ? `<span id="${alias[k]}"></span>` : ""}${inner}</h${level}>`;
+    },
+  );
+  return { html: out, headings, anchors, aliases: alias.filter(Boolean) };
 }
 
 /** A page for search: its id, title, headings and plain words. A docs build adds its `version` and the page's `url`

@@ -119,3 +119,34 @@ test("Ctrl K › Open in reader is in commands.json, with no menu and no shortcu
   );
   assert.deepEqual(c, { id: "reader.open", label: "Open in reader", menu: [], keys: [], when: "a hub is open" });
 });
+
+test("Read mode opens in the hub's theme every time, even where the system's is the other (malachite#385 L8)", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const tmp = tempDir("malachite-reader-theme-");
+  const hub = makeHub(path.join(tmp, "hub"), { id: "h_readertheme", name: "Rig hub" });
+  fs.writeFileSync(path.join(hub, "index.md"), "# Rig guide\n");
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const put = await fetch(`${url}api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", origin: url.slice(0, -1) },
+      body: JSON.stringify({ theme: "dark" }),
+    });
+    assert.equal(put.status, 200);
+    const context = await browser.newContext({ colorScheme: "light" });
+    const themes: (string | undefined)[] = [];
+    for (let i = 0; i < 8; i++) {
+      const page = await context.newPage();
+      await page.goto(`${url}reader/`);
+      await page.locator(".reader-doc").waitFor();
+      await page.waitForTimeout(500);
+      themes.push(await page.evaluate(() => document.documentElement.dataset.theme));
+      await page.close();
+    }
+    assert.deepEqual(themes, Array(8).fill("dark"));
+  } finally {
+    await close();
+  }
+});

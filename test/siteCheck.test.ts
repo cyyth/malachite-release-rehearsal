@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { readGuides } from "../server/guides.ts";
+import { readExport, readGuides } from "../server/guides.ts";
 import { Hub, type HubError } from "../server/hub.ts";
 import { RENDER_JS } from "../server/reader.ts";
 import { MARK, siteOf } from "../server/site.ts";
@@ -558,4 +558,55 @@ test("--guides takes a localhost preview and a relative path; a relative one is 
   assert.ok(
     fs.readFileSync(path.join(tmp, "site", "index.html"), "utf8").includes('href="../simplicial/next/blocks.html"'),
   );
+});
+
+test("a link to a heading: a wiki link's `#Heading`, a deep heading, and GitHub's id for it all land", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-anchors-");
+  const root = write(path.join(tmp, "docs"), {
+    ...DOCS,
+    "getting-started.md":
+      "---\nhelp: [rig.page.start, 'rig.dialog.run#First run']\n---\n# Getting started\n\n## First run\n\n### Read-only: examples (pb#85)\n\n#### Deep one\n\nSee [the wiring](stations/wiring.md).\n",
+    "stations/wiring.md":
+      "---\nhelp: rig.panel.wires\n---\n# Wiring\n\n[[getting-started#First run]] and [[getting-started#deep-one|deep]] and [gh](../getting-started.md#read-only-examples-pb85) and [ours](../getting-started.md#read-only-examples-pb-85)\n",
+  });
+  const r = await siteOf(root, path.join(tmp, "site"), "/no-dist");
+  assert.deepEqual(r.problems, []);
+  const page = fs.readFileSync(path.join(tmp, "site", "stations/wiring.html"), "utf8");
+  assert.ok(page.includes('href="../getting-started.html#first-run"'), "a wiki link keeps its heading");
+  assert.ok(page.includes('href="../getting-started.html#deep-one"'));
+  const target = fs.readFileSync(path.join(tmp, "site", "getting-started.html"), "utf8");
+  assert.ok(target.includes('<h4 id="deep-one">Deep one</h4>'), "an h4 has its id");
+  assert.ok(target.includes('<span id="read-only-examples-pb85"></span>'), "GitHub's id lands too");
+});
+
+test("another guide's export is read with the ids the export gives, aliases and all (one rule)", { skip }, async () => {
+  const tmp = tempDir("malachite-ids-");
+  const root = write(path.join(tmp, "docs"), {
+    ".malachite/hub.toml": 'id = "h_ids"\nname = "Ids"\nschema = 3\n',
+    "index.md":
+      "# Ids\n\n## Ports\n\n## Ports\n\n## Ports 1\n\n### Ports 1\n\n## Read-only (pb#85)\n\n## Read-only (pb#85)\n\n#### Deep\n",
+  });
+  const out = path.join(tmp, "site");
+  await siteOf(root, out, "/no-dist");
+  const page = fs.readFileSync(path.join(out, "index.html"), "utf8");
+  const real = new Set([...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+  const read = readExport(out);
+  assert.ok(!("bad" in read));
+  const ids = [...(read as { headings: Map<string, Set<string>> }).headings.get("index")!];
+  for (const id of ids) assert.ok(real.has(id), `${id}: the export's read ids are the page's`);
+  for (const id of real) assert.ok(ids.includes(id), `${id}: the page's ids are the ones read`);
+  for (const id of [
+    "ports",
+    "ports-2",
+    "ports-1",
+    "ports-1-2",
+    "read-only-pb-85",
+    "read-only-pb-85-2",
+    "read-only-pb85",
+    "read-only-pb85-1",
+    "deep",
+  ])
+    assert.ok(real.has(id), id);
 });

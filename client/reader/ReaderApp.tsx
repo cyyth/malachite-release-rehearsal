@@ -22,8 +22,23 @@ const get = async <T,>(url: string): Promise<T> => {
 };
 const pageOfUrl = () => new URLSearchParams(location.search).get("page");
 
+type Look = { theme: Theme; scale: Scale };
+
+/** The page, once the hub's theme and scale are known: applied at the first paint, never as a change from the system's
+ *  (the kit cross-fades a change, and a page that opens as light and then goes dark could stay light, malachite#385). */
 export function ReaderApp() {
-  const [look, setLook] = useState<{ theme: Theme; scale: Scale }>({ theme: "system", scale: 1 as Scale });
+  const [look, setLook] = useState<Look | null>(null);
+  useEffect(() => {
+    get<{ theme?: Theme; scale?: Scale }>("/api/settings").then(
+      (s) => setLook({ theme: s.theme ?? "system", scale: s.scale ?? (1 as Scale) }),
+      () => setLook({ theme: "system", scale: 1 as Scale }),
+    );
+  }, []);
+  return look && <ReaderPage first={look} />;
+}
+
+function ReaderPage({ first }: { first: Look }) {
+  const [look, setLook] = useState<Look>(first);
   useTheme(look.theme);
   useScale(look.scale);
   const [book, setBook] = useState<Book | null>(null);
@@ -35,10 +50,6 @@ export function ReaderApp() {
   const [fresh, setFresh] = useState(0); // the hub changed: the contents and the page again
 
   useEffect(() => {
-    get<{ theme?: Theme; scale?: Scale }>("/api/settings").then(
-      (s) => setLook({ theme: s.theme ?? "system", scale: s.scale ?? (1 as Scale) }),
-      () => {},
-    );
     const events = new EventSource("/events");
     events.onmessage = (m) => {
       const e = JSON.parse(m.data);

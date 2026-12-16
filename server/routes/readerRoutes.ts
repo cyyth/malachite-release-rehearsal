@@ -35,9 +35,15 @@ export const readerRoutes: Routes<HubCtx> = {
       rel = pagePath(id);
     if (!pages.includes(rel)) throw new HubError(say("malachite.msg.reader-no-page", { page: id }), 404);
     const page = await readerPage(ctx, rel, {
-      href: (p) => (pages.includes(p) ? `?page=${encodeURIComponent(pageId(p))}` : raw(p)),
+      // a page, or a page's heading (`page.md#heading`)
+      href: (p) => {
+        const at = p.indexOf("#"),
+          file = at < 0 ? p : p.slice(0, at);
+        return pages.includes(file) ? `?page=${encodeURIComponent(pageId(file))}${at < 0 ? "" : p.slice(at)}` : raw(p);
+      },
     });
-    return { id, path: rel, title: page.title, ...withHeadingIds(page.html) };
+    const { html, headings } = withHeadingIds(page.html);
+    return { id, path: rel, title: page.title, html, headings };
   },
   "GET /api/reader/search": async (ctx) => readerSearch(ctx, shown(ctx)),
 };

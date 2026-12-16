@@ -9,7 +9,7 @@ import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
 import { RENDER_JS } from "../server/reader.ts";
 import { readerRoutes } from "../server/routes/readerRoutes.ts";
-import { bookContents, searchPage, slug, withHeadingIds } from "../shared/reader/book.ts";
+import { bookContents, githubSlug, searchPage, slug, withHeadingIds } from "../shared/reader/book.ts";
 
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 process.env.PAPERBOAT_HOME = tmp("book-pb-");
@@ -42,7 +42,7 @@ test("headings get ids for On this page; a page's words for search", () => {
   );
   assert.equal(
     html,
-    '<h1>T</h1><h2 id="ports">Ports</h2><p>x</p><h3 id="a-b-c">A <em>b</em> &amp; c</h3><h2 id="ports-2">Ports</h2>',
+    '<h1>T</h1><h2 id="ports">Ports</h2><p>x</p><h3 id="a-b-c"><span id="a-b--c"></span>A <em>b</em> &amp; c</h3><h2 id="ports-2"><span id="ports-1"></span>Ports</h2>',
   );
   assert.deepEqual(headings, [
     { id: "ports", text: "Ports", level: 2 },
@@ -53,6 +53,53 @@ test("headings get ids for On this page; a page's words for search", () => {
     searchPage("a/b.md", "B", "# B\n\n## Ports\n\nA **port**, see [[wiring|the wiring]].\n\n```julia\nx = 1\n```\n"),
     { page: "a/b", title: "B", headings: ["Ports"], text: "Ports A port , see the wiring. x = 1" },
   );
+});
+
+test("every heading level has an id; GitHub's id answers too where it differs from ours", () => {
+  const { html, headings, anchors, aliases } = withHeadingIds(
+    "<h2>Read-only projects: examples (pb#85)</h2><h4>A deep one</h4><h5>Deeper</h5><h4>A deep one</h4><h2>Plain</h2>",
+  );
+  assert.equal(
+    html,
+    '<h2 id="read-only-projects-examples-pb-85"><span id="read-only-projects-examples-pb85"></span>Read-only projects: examples (pb#85)</h2>' +
+      '<h4 id="a-deep-one">A deep one</h4><h5 id="deeper">Deeper</h5><h4 id="a-deep-one-2"><span id="a-deep-one-1"></span>A deep one</h4><h2 id="plain">Plain</h2>',
+  );
+  assert.deepEqual(
+    headings.map((h) => h.id),
+    ["read-only-projects-examples-pb-85", "plain"],
+    "On this page keeps h2 and h3",
+  );
+  assert.deepEqual(
+    anchors.map((a) => [a.level, a.id]),
+    [
+      [2, "read-only-projects-examples-pb-85"],
+      [4, "a-deep-one"],
+      [5, "deeper"],
+      [4, "a-deep-one-2"],
+      [2, "plain"],
+    ],
+  );
+  assert.deepEqual(aliases, ["read-only-projects-examples-pb85", "a-deep-one-1"]);
+  assert.equal(githubSlug("A (B), c_d: e-f!"), "a-b-c_d-e-f");
+});
+
+test("a heading's id never depends on the aliases: Ports, Ports, Ports 1 keep ports, ports-2, ports-1", () => {
+  const { html, anchors, aliases } = withHeadingIds("<h2>Ports</h2><h2>Ports</h2><h2>Ports 1</h2><h3>Ports 1</h3>");
+  assert.deepEqual(
+    anchors.map((a) => a.id),
+    ["ports", "ports-2", "ports-1", "ports-1-2"],
+  );
+  // GitHub's ports-1 (the second "Ports") is the third heading's own id here, so it is no alias; its ports-1-1 is free
+  assert.deepEqual(aliases, ["ports-1-1"]);
+  assert.ok(html.includes('<h2 id="ports-2">Ports'));
+  assert.ok(html.includes('<h2 id="ports-1">Ports 1'));
+  // where an alias is free, it is added after every heading has its own
+  const free = withHeadingIds("<h2>A (b)</h2><h2>A (b)</h2>");
+  assert.deepEqual(
+    free.anchors.map((a) => a.id),
+    ["a-b", "a-b-2"],
+  );
+  assert.deepEqual(free.aliases, ["a-b-1"]);
 });
 
 test("the reader's routes are GETs only: the page can't change the hub", () => {

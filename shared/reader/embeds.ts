@@ -70,9 +70,10 @@ export const icon = (name: IconName, cls = "") => {
 const sizeOf = (b: number) =>
   b < 1e3 ? `${b} B` : b < 1e6 ? `${Math.round(b / 1e3)} kB` : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`;
 
-/** A link to a hub file: `data-wl` for the page, `href` where the hub gives one. */
-export const fileLink = (hub: ReaderHub, p: string, text: string, cls = "wl") => {
-  const h = hub.href?.(p);
+/** A link to a hub file: `data-wl` for the page, `href` where the hub gives one, at `heading` when one is given (the
+ *  file stays in `data-wl`, which the editor opens as a path). */
+export const fileLink = (hub: ReaderHub, p: string, text: string, cls = "wl", heading?: string) => {
+  const h = hub.href?.(heading ? `${p}#${heading}` : p);
   return `<a class="${cls}" data-wl="${esc(p)}"${h ? ` href="${esc(h)}"` : ""}>${text}</a>`;
 };
 

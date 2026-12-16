@@ -24,6 +24,7 @@ import {
 } from "./embeds.ts";
 import { guideBase, guideLink, guideUrl, isGuideHref, PLATFORM } from "./guides.ts";
 import { createPath, decoded, dirOf, normal } from "./paths.ts";
+import { slug } from "./slug.ts";
 import { REFERENCE_KINDS, type ReferenceKind, readReference, referenceHtml, referenceOf } from "./reference.ts";
 
 export { EMBED_MAX, icon, type ReaderHub, type Resolve } from "./embeds.ts";
@@ -147,7 +148,8 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
             return missLink(can(to) ? to : target, esc(label));
           }
           if (isEmbed) return embed(p, part, label === target ? "" : label, label);
-          return fileLink(hub, p, esc(label));
+          // a note's heading (`[[page#Heading]]`, or its id): the page at that heading, and the export checks it
+          return fileLink(hub, p, esc(label), "wl", part && /\.md$/i.test(p) ? slug(part) : undefined);
         },
       },
     ],
