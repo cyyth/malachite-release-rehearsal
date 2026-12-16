@@ -168,7 +168,6 @@ a.wl.miss:hover, .wl.miss:hover, .pm-doc .miss:hover, .pm-doc .miss a:hover, .pm
 .out .screen img { display: block; max-width: 100%; margin: 0 auto; }
 .ofoot { padding: 0 12px 8px; font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
 /* a run card (Note.tsx RunCard): a .jl or .py file the note embeds, run in place */
-.run-slot { display: block; }
 .runcard .chd { flex-wrap: wrap; height: auto; min-height: 36px; padding-block: 4px; }
 .runcard .rpath { all: unset; cursor: pointer; font: 500 var(--size-xs) var(--font-mono); color: var(--text); }
 .runcard .rpath:hover { text-decoration: underline; }
@@ -354,7 +353,6 @@ table.t tbody tr:hover { background: var(--row-hover); }
 .mfiles .panel-body > .trash { flex: 1; min-height: 0; height: auto; }
 
 /* media (Media.tsx): a picture with its keys on hover, a video or a sound in the kit's player */
-.media-slot { display: block; }
 .media { display: block; margin: 12px 0; }
 figure.media.img { position: relative; width: fit-content; max-width: 100%; margin: 12px auto; }
 figure.media.img img { display: block; max-width: 100%; max-height: 70vh; border-radius: var(--radius-md); background: var(--surface-sunken); }
@@ -400,12 +398,6 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 .cm-table .gt input.ce { font: inherit; color: inherit; background: none; border: 0; outline: none; margin: 0; max-width: 60ch; }
 .cm-table .gt.ed .ce { cursor: text; }
 .cm-table .gt.ed th .ce { padding-right: 24px; }
-.cm-table .gt .tg-col { background: color-mix(in srgb, var(--accent) 5%, var(--surface-raised)); }
-.cm-table .gt th.tg-col { background: color-mix(in srgb, var(--accent) 8%, var(--surface-panel)); }
-.cm-table .gt .tg-cur { outline: 2px solid var(--focus); outline-offset: -1px; z-index: 1; }
-.cm-table .cmk { position: absolute; right: 3px; top: 4px; width: 18px; height: 18px; border: 0; border-radius: 4px; background: none; display: grid; place-items: center; color: var(--text-muted); opacity: 0; cursor: pointer; line-height: 1; padding: 0 0 4px; transition: opacity var(--motion); }
-.cm-table .cmk:hover { background: var(--surface-sunken); color: var(--text); }
-.cm-table .gt th:hover .cmk, .cm-table .gt th.tg-cur .cmk, .cm-table .cmk:focus-visible { opacity: 1; }
 .cm-table .rsz { position: absolute; right: -4px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 3; }
 .cm-table .rsz:hover { background: linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat; }
 :is(.cm-table, .cm-tbar) .tmenu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 40; font-weight: 400; text-align: left; }
@@ -423,14 +415,9 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 :is(.cm-table, .cm-tbar) .tbar { flex-wrap: wrap; max-width: 100cqw; box-sizing: border-box; }
 @container (max-width: 640px) { :is(.cm-table, .cm-tbar) .tbar .thint { display: none; } }
 
-/* a note's quick diagram (Diagram.tsx, lineKeys.ts): the line's + in the margin, the figure with its
-   Edit, the drawing surface (React Flow, the house's canvas look) and Mermaid's Convert */
+/* a note's quick diagram (Diagram.tsx, lineKeys.ts): the figure with its Edit, the drawing surface
+   (React Flow, the house's canvas look) */
 .livecol > .pb-editor > .cm-editor { position: relative; }
-.cm-plus { position: absolute; left: -32px; top: 0; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm, 4px); background: none; color: var(--text-muted); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--motion); z-index: 3; }
-.cm-plus svg { width: 14px; height: 14px; fill: currentColor; }
-.cm-plus.on { opacity: 1; pointer-events: auto; }
-.cm-plus:hover { background: var(--surface-sunken); color: var(--text); border-color: var(--line); }
-.cm-convert { margin-left: 8px; }
 .dg-fig { margin: 4px 0 12px; display: inline-flex; flex-direction: column; gap: 6px; max-width: 100%; }
 .dg-fig img { max-width: 100%; height: auto; align-self: flex-start; color-scheme: inherit; }
 .dg-fig figcaption { display: flex; align-items: center; gap: var(--space-2); font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
@@ -471,15 +458,6 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 .dg-empty b { font: 600 var(--size-md) var(--font-display); color: var(--text); }
 .dg-empty .dg-acts { display: flex; gap: 6px; pointer-events: auto; }
 .dg-empty small { font: var(--size-3xs) var(--font-mono); }
-/* the line's + menu: Table, its size picked on a grid (SourceTableBar.tsx TableSize) */
-.tsize { padding: 4px 6px 6px; }
-.tsize-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: var(--size-sm); }
-.tsize-head span { font: var(--size-3xs) var(--font-mono); color: var(--text-muted); }
-.tsize-head small { flex-basis: 100%; font-size: var(--size-3xs); color: var(--text-muted); }
-.tgrid { display: grid; grid-template-columns: repeat(6, 22px); gap: 3px; padding-top: 6px; }
-.tgrid button { height: 18px; padding: 0; border: 1px solid var(--line-strong, var(--line)); border-radius: 3px; background: none; cursor: pointer; }
-.tgrid button:disabled { opacity: .35; cursor: default; }
-.tgrid button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
 .dg-n .dg-body.react-flow__handle { position: absolute; border: 0; border-radius: 6px; background: transparent; opacity: 1; cursor: crosshair; z-index: 1; }
 .dg-n .dg-body.connectingto, .dg-n .dg-body.valid { box-shadow: 0 0 0 2px var(--accent); }
 .dg-err { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: var(--size-sm); color: var(--text); }
