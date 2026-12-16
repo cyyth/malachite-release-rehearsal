@@ -78,7 +78,11 @@ test("Edit opens the picture editor; the pen and the crop are saved to the file;
       "P picks the pen",
     );
     await page.getByRole("button", { name: "Large pen" }).click();
-    await page.getByRole("button", { name: "Gold colour" }).click();
+    // the pen's colour key opens the kit's wheel; gold is one of its ready colours, and Escape closes the panel only
+    await page.getByRole("button", { name: /^Colour #/ }).click();
+    await page.getByRole("button", { name: "Gold", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await editor.waitFor();
     await drag(page, [
       [0.2, 0.5],
       [0.5, 0.5],
