@@ -150,6 +150,8 @@ export function useWindowCommands(o: WindowCommandsOf) {
     app: "malachite",
     folder: hub?.name,
     save: ws && !ro ? screenshotSave(api.upload) : null,
+    // the hub's files, minor ones too: the name offered is free, and one that is there asks before it is replaced
+    existing: () => items.map((i) => i.path),
     notify: show,
   });
 

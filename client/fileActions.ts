@@ -1,5 +1,5 @@
 // The file tree's actions: undo in Files (a move, the trash and a new file as the window's steps), New note and From template, rename, move, trash, copy path, Open in, and a tab's menu.
-import { commandKey, holdKeys, type useToasts } from "@paperboatlab/ui";
+import { commandKey, dialogOpen, holdKeys, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, tabMenu } from "@paperboatlab/ui/editor";
 import {
   editUndoLabels,
@@ -207,11 +207,12 @@ export function useFileActions(o: FileActionsOf) {
     return () => window.removeEventListener("focusin", f);
   }, []);
   // the Views page has no editor, so Edit › Undo and Ctrl Z there are the window's steps: a view's rename or delete too.
-  // The key is heard on the page (the file tree has its own); a text field keeps it for its own text
+  // The key is heard on the page (the file tree has its own); a text field keeps it for its own text, and behind a
+  // dialog it does nothing
   useEffect(() => {
     if (page !== "views") return;
     const on = (e: KeyboardEvent) => {
-      if (e.repeat || e.altKey || !commandKey(e) || e.defaultPrevented) return;
+      if (e.repeat || e.altKey || !commandKey(e) || e.defaultPrevented || dialogOpen()) return;
       const k = e.key.toLowerCase();
       if (k !== "z" && !(k === "y" && !e.shiftKey)) return;
       if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable], .cm-editor")) return;

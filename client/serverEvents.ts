@@ -1,5 +1,5 @@
 // The server's events, live: the hub switched here or in another window, files changed by anyone, cells, sessions and the log.
-import type { useToasts } from "@paperboatlab/ui";
+import type { useEngineNotices, useToasts } from "@paperboatlab/ui";
 import type { useOpening } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect } from "react";
 import type { MessageId } from "../shared/messages.ts";
@@ -22,7 +22,9 @@ import type { Draft } from "./useDraft.ts";
 
 export type ServerEventsOf = {
   currentRef: RefObject<string | null>;
+  dismiss: ReturnType<typeof useToasts>["dismiss"];
   draft: RefObject<Draft | null>;
+  engine: ReturnType<typeof useEngineNotices>;
   fail: (e: unknown, title?: string) => number;
   load: (p: string | null, disk?: boolean) => void;
   loadShelf: () => Promise<void>;
@@ -45,7 +47,9 @@ export type ServerEventsOf = {
 export function useServerEvents(o: ServerEventsOf) {
   const {
     currentRef,
+    dismiss,
     draft,
+    engine,
     fail,
     load,
     loadShelf,
@@ -114,7 +118,9 @@ export function useServerEvents(o: ServerEventsOf) {
           // a session starting is background work (a container may be pulled): one toast, working, then its end
           const lang = e.lang as Lang,
             said = sessionNews(e, sessionNote.current[lang]);
-          if (said) {
+          // a download that failed is already on the kit's toast, in plain words: the session's own goes (one toast)
+          if (said?.id && e.state === "failed" && engine.said(String(e.error))) dismiss(said.id);
+          else if (said) {
             const id = show({
               ...(said.id && { id: said.id }),
               ...toast(said.msg, said.values),
