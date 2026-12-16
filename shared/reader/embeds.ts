@@ -42,6 +42,8 @@ export type ReaderHub = {
   /** A note's title (its front matter title, else its first heading): the words of a `toctree` block's list; none given
    *  (the editor's embedded notes), the block stays the code it is in Markdown. */
   title?: (path: string) => string | undefined;
+  /** Whether the reader leaves this hub path out (reader.toml's `hidden`): no link to it, no line of a toctree list. */
+  hidden?: (path: string) => boolean;
   /** The app that opens a file of another kind (`Simplicial`), installed or not. */
   owner?: (path: string) => string | undefined;
   /** Where a link into another guide (`pb:`) goes in this build (guides.ts): the address given, else `next/` of an
@@ -80,6 +82,8 @@ const sizeOf = (b: number) =>
  *  file stays in `data-wl`, which the editor opens as a path). */
 export const fileLink = (hub: ReaderHub, p: string, text: string, cls = "wl", heading?: string) => {
   const h = hub.href?.(heading ? `${p}#${heading}` : p);
+  // a file the hub hides is no page and no link: its words alone, without its path (an embed's head keeps its place)
+  if (hub.hidden?.(p.split("#")[0])) return cls === "rpath" ? `<span class="rpath">${text}</span>` : text;
   return `<a class="${cls}" data-wl="${esc(p)}"${h ? ` href="${esc(h)}"` : ""}>${text}</a>`;
 };
 

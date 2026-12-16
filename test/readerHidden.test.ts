@@ -212,10 +212,10 @@ test("the export without the hidden pages, with the pictures a shown page embeds
   // the pictures a shown page embeds still go; the others of the hidden folders do not
   assert.ok(has("assets/shot.png") && has("diagrams/flow.svg"), "embedded pictures are copied");
   assert.ok(!has("assets/unused.png") && !has("diagrams/other.svg"));
-  // the hidden note, embedded, draws in the page; its link is no link out
+  // the hidden note, embedded, draws in the page; a link to it is no link
   const start = fs.readFileSync(path.join(out, "start.html"), "utf8");
   assert.match(start, /THE-HIDDEN-WORDS inline/);
-  assert.match(start, /<a class="wl" data-wl="notes\/draft.md">the draft<\/a>/);
+  assert.match(start, /See the draft and /, "a link to it is its words, no link and no path");
   // not in the contents, the search, or previous and next
   const book = JSON.parse(fs.readFileSync(path.join(out, "reader/contents.json"), "utf8"));
   assert.deepEqual(
@@ -302,5 +302,55 @@ test("the reader's routes: a hidden note is no page (404), not in the reader's c
     if (was === undefined) delete process.env.PAPERBOAT_HOME;
     else process.env.PAPERBOAT_HOME = was;
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// malachite#522: nothing a shown page or the export prints of a hidden note, its title above all. The notes are named
+// apart from what the pages write of them, so a name or a path that gets out is seen.
+const SECRET: Record<string, string> = {
+  ".malachite/reader.toml": 'hidden = ["sealed", "notes/kept-back.md"]\n',
+  "index.md": "# Guide\n\n```toctree\n[[open]]\n[[kept-back]]\n[[sealed/zq-one]]\n[[wrapper]]\n```\n",
+  "open.md":
+    "# Open\n\n```toctree\n[[sealed/zq-one]]\n[[notes/kept-back]]\n```\n\nSee [[kept-back|the plan]] and [the other](sealed/zq-one.md).\n\n![[wrapper]]\n",
+  "wrapper.md": "# Wrapper\n\nWords.\n\n```toctree\n[[sealed/zq-one]]\n[[open]]\n```\n",
+  "notes/kept-back.md": "---\nhelp: hidden.page.plan\n---\n# Zebraquartz plan\n\n## Zebraquartz heading\n",
+  "sealed/zq-one.md": "# Zebraquartz draft\n",
+};
+
+test("a hidden note leaves no trace: its title and its path in no page, no file of the export, no answer of the reader", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-hidden-trace-");
+  const out = path.join(tmp, "site");
+  const was = process.env.PAPERBOAT_HOME;
+  process.env.PAPERBOAT_HOME = path.join(tmp, "home");
+  const root = hubWith(SECRET);
+  const { server } = serve(root, 0, new Control(path.join(tmp, "none.sock"), false));
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  // neither title, nor the paths as the page would write them
+  const trace = /zebraquartz|data-wl="(sealed|notes\/kept-back)|sealed\/zq-one\.html|kept-back\.html/i;
+  try {
+    await exportSite(open(root), out, path.join(tmp, "no-dist"));
+    for (const f of fs.readdirSync(out, { recursive: true, encoding: "utf8" })) {
+      const abs = path.join(out, f);
+      if (fs.statSync(abs).isFile()) assert.doesNotMatch(fs.readFileSync(abs, "utf8"), trace, `export: ${f}`);
+    }
+    const page = fs.readFileSync(path.join(out, "open.html"), "utf8");
+    // the links keep their words, without a link or a path; the toctree of hidden notes is no list
+    assert.match(page, /See the plan and the other\./);
+    assert.doesNotMatch(page, /class="toctree"/, "a list of nothing but hidden notes is not drawn");
+    assert.match(fs.readFileSync(path.join(out, "index.html"), "utf8"), /<ul class="toctree">\s*<li><a[^>]*>Open</);
+    for (const route of [
+      "/api/reader/page?page=index",
+      "/api/reader/page?page=open",
+      "/api/reader/contents?reader=1",
+      "/api/reader/search",
+    ])
+      assert.doesNotMatch(await (await fetch(base + route)).text(), trace, route);
+  } finally {
+    await new Promise((r) => (server.closeAllConnections(), server.close(r)));
+    if (was === undefined) delete process.env.PAPERBOAT_HOME;
+    else process.env.PAPERBOAT_HOME = was;
   }
 });

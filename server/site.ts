@@ -275,7 +275,8 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
     hub,
     index.list().map((i) => i.path),
   );
-  const isHidden = hiddenBy(conf.hidden);
+  const hides = hiddenBy(conf.hidden),
+    isHidden = (p: string) => p !== conf.start && hides(p);
   const c = readerContents({ hub, index }, conf.start || undefined, isHidden);
   const other = conf.other_pages === "listed" ? c.other : [];
   const pages = [...c.order, ...other.map((n) => n.path)];
@@ -335,6 +336,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
       miss: (m) => misses.push(m),
       help: (id) => sections.push({ id, note: rel }),
       guides: pageGuides(so.guides, out),
+      hidden: isHidden,
     });
     const body = withHeadingIds(page.html);
     headings.set(rel, new Set([...body.anchors.map((h) => h.id), ...body.aliases]));

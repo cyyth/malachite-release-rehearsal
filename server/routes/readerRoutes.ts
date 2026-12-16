@@ -27,7 +27,7 @@ export const readerRoutes: Routes<HubCtx> = {
   // `?reader=1` is the reader's: without the notes reader.toml's `hidden` leaves out (the editor reads them all)
   "GET /api/reader/contents": async ({ hub, index, history, url }) => {
     const conf = readerConf(hub, notes(index));
-    return withRenames(
+    const c = withRenames(
       readerContents(
         { hub, index },
         conf.start || undefined,
@@ -36,6 +36,8 @@ export const readerRoutes: Routes<HubCtx> = {
       history.renames(),
       (p) => index.items.has(p),
     );
+    // the reader's answer names no hidden note: what a toctree line hides is the check's to say
+    return url.searchParams.has("reader") ? { ...c, problems: c.problems.filter((p) => p.kind !== "lists-hidden") } : c;
   },
   // a page by its id (`stations/wiring`): only one the reader shows (an Other page hidden by the hub is not)
   "GET /api/reader/page": async (ctx) => {
@@ -43,7 +45,10 @@ export const readerRoutes: Routes<HubCtx> = {
       pages = shown(ctx),
       rel = pagePath(id);
     if (!pages.includes(rel)) throw new HubError(say("malachite.msg.reader-no-page", { page: id }), 404);
+    const conf = readerConf(ctx.hub, notes(ctx.index)),
+      hides = hiddenBy(conf.hidden);
     const page = await readerPage(ctx, rel, {
+      hidden: (p) => p !== conf.start && hides(p),
       // a page, or a page's heading (`page.md#heading`)
       href: (p) => {
         const at = p.indexOf("#"),

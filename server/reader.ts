@@ -96,7 +96,7 @@ export function readerHub(
 export async function readerPage(
   o: { hub: Hub; index: Pick<Index, "resolve">; sessions: Pick<Sessions, "cells" | "outputs"> },
   rel: string,
-  links: Pick<ReaderHub, "href" | "src" | "miss" | "help" | "guides"> = {},
+  links: Pick<ReaderHub, "href" | "src" | "miss" | "help" | "guides" | "hidden"> = {},
 ): Promise<{ title: string; html: string }> {
   const r = await renderModule(),
     { hub, title, body } = readerHub(o, rel);
