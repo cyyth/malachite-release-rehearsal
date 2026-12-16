@@ -73,6 +73,8 @@ export function useServerEvents(o: ServerEventsOf) {
     () =>
       listen((e) => {
         if (e.type === "workspace") loadWs();
+        else if (e.type === "notices")
+          for (const n of e.notices as { id: MessageId; title: string; detail?: string }[]) show(news(n));
         else if (e.type === "opening")
           opener.detail(e.detail as string); // what the server is doing: "Indexing 4 812 files"
         else if (e.type === "files") {

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { HubError, exampleAbove, exampleAt, paperboatHome, peek } from "./hub.ts";
 import { isTrusted } from "./trust.ts";
+import { diskFull } from "./disk.ts";
 import { say } from "../shared/messages.ts";
 
 export { paperboatHome };
@@ -72,7 +73,12 @@ export function known(): Known[] {
   }
   const all = out.filter((k) => k.id && k.path),
     list = all.filter((k) => !exampleAt(k.path));
-  if (list.length < all.length) save(list);
+  if (list.length < all.length)
+    try {
+      save(list);
+    } catch (e) {
+      if (!diskFull(e)) throw e; // no room: the file keeps them until a later read
+    }
   return list.map((k) => ({ ...k, place: k.place === "google-drive" ? "google-drive" : "local" }));
 }
 

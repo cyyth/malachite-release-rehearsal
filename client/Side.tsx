@@ -161,7 +161,7 @@ function Versions({
 }) {
   const [whole, setWhole] = useState(false);
   const [open, setOpen] = useState<readonly string[]>([]);
-  const [vs, setVs] = useState<{ p: string; ok: boolean; example?: boolean; versions: Version[] } | null>(null);
+  const [vs, setVs] = useState<(Awaited<ReturnType<typeof api.versions>> & { p: string }) | null>(null);
   const p = whole ? "" : path;
   useEffect(() => {
     let live = true;
@@ -193,7 +193,11 @@ function Versions({
       </div>
       {!vs.ok && (
         <p className="empty-note">
-          {vs.example ? "An example keeps no versions: a copy of it does." : "History needs Git on this computer."}
+          {vs.example
+            ? "An example keeps no versions: a copy of it does."
+            : vs.full
+              ? "No versions: the disk of your settings is full. Free some room, then open the hub again."
+              : "History needs Git on this computer."}
         </p>
       )}
       {vs.ok && vs.versions.length === 0 && <p className="empty-note">Saved changes become versions here.</p>}

@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
+import { diskFull } from "./disk.ts";
 import { withLock } from "./fileLock.ts";
 import { HubError, machine, type Hub } from "./hub.ts";
 import { paperboatHome } from "./knownHubs.ts";
@@ -36,6 +37,8 @@ export { machine };
 export class History {
   readonly gitDir: string;
   readonly ok: boolean;
+  /** No history was started for this hub, there being no room for it: `ok` is false until it opens again. */
+  readonly full: boolean = false;
   private hub: Hub;
 
   constructor(hub: Hub) {
@@ -52,13 +55,26 @@ export class History {
     this.ok = ok;
     if (!ok) return;
     // another server may open this hub at the same instant: one makes the repository, the other finds it made
+    let room = true;
     this.locked(() => {
-      if (!fs.existsSync(path.join(this.gitDir, "HEAD"))) {
-        fs.mkdirSync(this.gitDir, { recursive: true });
-        this.git("init", "-q", "-b", "main");
+      const fresh = !fs.existsSync(path.join(this.gitDir, "HEAD")),
+        there = fs.existsSync(this.gitDir);
+      try {
+        if (fresh) {
+          fs.mkdirSync(this.gitDir, { recursive: true });
+          this.git("init", "-q", "-b", "main");
+        }
+        this.excludes();
+      } catch (e) {
+        if (!diskFull(e)) throw e;
+        if (!fresh) return; // the history is there: the list of what it leaves out stays as it was
+        // half made by this open: the next one makes it. A folder that was there stays, HEAD or none: somebody's versions
+        if (!there) fs.rmSync(this.gitDir, { recursive: true, force: true });
+        room = false;
       }
-      this.excludes();
     });
+    this.ok = room;
+    this.full = !room;
   }
 
   /** `fn` while no other process runs Git in this hub's history (malachite#488: two servers on one hub raced on Git's

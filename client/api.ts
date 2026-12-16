@@ -224,7 +224,7 @@ export const api = {
   /** What runs now (`paperboat session list`): Switch app… keeps this hub's. */
   sessions: () => call<AppSession[]>("GET", "/api/sessions"),
   versions: (p: string) =>
-    call<{ ok: boolean; example?: boolean; versions: Version[] }>("GET", `/api/versions?path=${q(p)}`),
+    call<{ ok: boolean; example?: boolean; full?: boolean; versions: Version[] }>("GET", `/api/versions?path=${q(p)}`),
   restoreVersion: (id: string, p: string) =>
     call<{ id: string | null }>("POST", "/api/versions/restore", { id, path: p }),
   /** What a version would bring back, against the files now: the changed files, and one file's text on both sides.

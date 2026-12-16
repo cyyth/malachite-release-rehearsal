@@ -258,6 +258,11 @@
       "title": "{path} is a link, not a folder: Malachite didn't open the hub and wrote nothing"
     },
     {
+      "id": "malachite.msg.not-kept",
+      "kind": "message",
+      "title": "The disk of your settings is full: Malachite can't keep {what}"
+    },
+    {
       "id": "malachite.msg.hub-package-installed",
       "kind": "message",
       "title": "{name} {version} installed from hub {hub}"

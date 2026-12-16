@@ -363,6 +363,10 @@ export class Hub {
   takeNotices(): Said[] {
     return this.notices.splice(0);
   }
+  /** Something to say when the page next asks. */
+  notice(said: Said) {
+    this.notices.push(said);
+  }
 
   constructor(root: string, o: { readOnly?: boolean } = {}) {
     this.root = fs.realpathSync(root);

@@ -60,6 +60,16 @@ export const MESSAGES = msg([
     meaning: "Malachite keeps a hub's settings, history and trash in its .malachite folder, and here a link stands.",
     fix: "Put a real folder there: move what the link points to into its place. Then open the hub again.",
   },
+  {
+    id: "malachite.msg.not-kept",
+    level: "warning",
+    from: "server",
+    title: "The disk of your settings is full: Malachite can't keep {what}",
+    params: { what: "what isn't kept" },
+    meaning:
+      "What Malachite keeps beside your hubs, in the settings folder, finds no room. The hub opens and its files are read and saved as always.",
+    fix: "Free some room on that disk, then open the hub again.",
+  },
 
   // ── the hub's packages ──
   {

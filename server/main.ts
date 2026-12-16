@@ -17,6 +17,7 @@ import { History } from "./history.ts";
 import { Hub, HubError, isViewPath, launched } from "./hub.ts";
 import { addRecent, hubAbove, remember, settings, watchSettings } from "./knownHubs.ts";
 import { say } from "../shared/messages.ts";
+import { diskFull } from "./disk.ts";
 import { refusal, send, stream, TYPES } from "./responses.ts";
 import { ANSWERED, type Ctx, type Handler, type HubCtx, type Open, Reply, type Workspace } from "./routes/context.ts";
 import { cellRoutes } from "./routes/cellRoutes.ts";
@@ -81,21 +82,37 @@ export function serve(
     return real(p);
   };
 
+  const VERSIONS = "versions of this hub";
+  const notKept = (what: string) => say("malachite.msg.not-kept", { what });
+  /** What is kept beside the hub: with no room for it the hub opens all the same, and says so (malachite#535). */
+  const keep = (hub: Hub, what: string, write: () => void) => {
+    try {
+      write();
+    } catch (e) {
+      if (!diskFull(e)) throw e;
+      hub.notice(notKept(what));
+    }
+  };
+
   /** Opens a hub: its settings (made on a plain folder), the history, the index, the sessions, the watcher. */
   const work = (dir: string): Open => {
     // what the open does, for the page's Start (its words show past 2 s; sent before each long step, which
     // holds the event loop)
     const doing = (detail: string) => emit({ type: "opening", detail });
     const hub = new Hub(dir);
-    remember(hub.id, hub.root); // $PAPERBOAT_HOME/hubs.toml: every app's list of hubs (an example: never)
+    // $PAPERBOAT_HOME/hubs.toml: every app's list of hubs (an example: never)
+    keep(hub, "this hub in your list of hubs", () => remember(hub.id, hub.root));
     // while this serves the hub, `paperboat hub move` refuses to move it from under us (an example is no hub to move)
     const serving = path.join(hub.root, ".malachite", "serving.pid");
     if (!hub.example) fs.writeFileSync(serving, String(process.pid));
     // the history: other machines' pasts first, then what changed while no Malachite was watching
     doing("Reading the history");
     const history = new History(hub);
-    history.merge();
-    history.save(history.versions(".", 1).length ? "Changes while Malachite was closed" : undefined);
+    if (history.full) hub.notice(notKept(VERSIONS));
+    keep(hub, VERSIONS, () => {
+      history.merge();
+      history.save(history.versions(".", 1).length ? "Changes while Malachite was closed" : undefined);
+    });
     let packTimer: NodeJS.Timeout | undefined, saveTimer: NodeJS.Timeout | undefined;
     const pack = () => {
       clearTimeout(packTimer);
@@ -106,9 +123,11 @@ export function serve(
       }
     };
     // one version, now: whatever changed since the last one (null when nothing did)
+    let saidFull = false; // no version for want of room: said once, until one is made again
     const commit = () => {
       try {
         const id = history.save();
+        if (id) saidFull = false;
         if (id && !packTimer)
           packTimer = setTimeout(() => {
             packTimer = undefined;
@@ -117,6 +136,10 @@ export function serve(
         return id;
       } catch (e) {
         console.error(`malachite: history: ${(e as Error).message}`);
+        if (diskFull(e) && !saidFull) {
+          saidFull = true;
+          emit({ type: "notices", notices: [notKept(VERSIONS)] });
+        }
         return null;
       }
     };
@@ -214,7 +237,10 @@ export function serve(
     cur?.close();
     cur = next;
     ask = undefined;
-    if (cur) addRecent({ kind: "hub", path: cur.hub.root, hub: cur.hub.id });
+    if (cur) {
+      const { hub } = cur;
+      keep(hub, "this hub in your recent files", () => addRecent({ kind: "hub", path: hub.root, hub: hub.id }));
+    }
     emit({ type: "workspace" });
   };
   const need = (): Open => {

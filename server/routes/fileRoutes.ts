@@ -243,6 +243,7 @@ export const fileRoutes: Routes<HubCtx> = {
   "GET /api/versions": async ({ url, hub, history }) => ({
     ok: history.ok,
     example: !!hub.example,
+    full: history.full,
     versions: history.versions(url.searchParams.get("path") ?? ""),
   }),
   /** What a version would bring back, against the files on disk now: the changed files with their lines added and
