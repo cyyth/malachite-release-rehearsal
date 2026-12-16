@@ -2,8 +2,9 @@
 // reader frame (@paperboatlab/ui/reader). Read-only by construction: it asks only the reader's GET routes (and
 // /api/settings and /api/raw, also GETs), and follows the hub live through the server's events. Search (Ctrl K) goes
 // over the pages' titles, headings and words; a link to a page moves within the reader, one to another file opens it.
-import { commandKey, Search, useScale, useTheme, type Scale, type Theme } from "@paperboatlab/ui";
+import { commandKey, HelpScope, Search, useScale, useTheme, type Scale, type Theme } from "@paperboatlab/ui";
 import { normalizeReaderMargin, Reader, type ReaderHeading, type ReaderMargin } from "@paperboatlab/ui/reader";
+import { eventStream, ServerGone } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { bookContents, type BookContents, type SearchPage } from "../../shared/reader/book.ts";
 import type { Contents } from "../../shared/reader/contents.ts";
@@ -21,6 +22,9 @@ const get = async <T,>(url: string): Promise<T> => {
   if (!r.ok) throw new Error(j.title ?? j.error ?? r.statusText);
   return j as T;
 };
+/** The server's events by the kit's stream (the same as the app's), which knows which server it is: the window says so
+ *  when that server stops or another takes its port (malachite#374), instead of a bare "Failed to fetch". */
+const listen = eventStream("/events");
 const pageOfUrl = () => new URLSearchParams(location.search).get("page");
 
 type Look = { theme: Theme; scale: Scale };
@@ -53,19 +57,17 @@ function ReaderPage({ first }: { first: Look }) {
   const [fresh, setFresh] = useState(0); // the hub changed: the contents and the page again
 
   useEffect(() => {
-    const events = new EventSource("/events");
-    events.onmessage = (m) => {
-      const e = JSON.parse(m.data);
+    const stop = listen((e) => {
       if (e.type === "settings") setLook({ theme: e.settings.theme ?? "system", scale: e.settings.scale ?? 1 });
       else if (e.type === "files" || e.type === "workspace") {
         setFresh((n) => n + 1);
         setWords(null);
       }
-    };
+    });
     const back = () => setCurrent(pageOfUrl());
     addEventListener("popstate", back);
     return () => {
-      events.close();
+      stop();
       removeEventListener("popstate", back);
     };
   }, []);
@@ -163,8 +165,18 @@ function ReaderPage({ first }: { first: Look }) {
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
   }, [page, jump]);
 
+  const gone = (
+    <HelpScope id={HELP["server-gone"]}>
+      <ServerGone app="Malachite" />
+    </HelpScope>
+  );
   if (!book)
-    return <div className="reader-failed">{failed ? `Malachite reader couldn't open the hub: ${failed}` : null}</div>;
+    return (
+      <>
+        <div className="reader-failed">{failed ? `Malachite reader couldn't open the hub: ${failed}` : null}</div>
+        {gone}
+      </>
+    );
   return (
     <>
       <Reader
@@ -203,6 +215,7 @@ function ReaderPage({ first }: { first: Look }) {
           onClose={() => setSearching(false)}
         />
       )}
+      {gone}
     </>
   );
 }
