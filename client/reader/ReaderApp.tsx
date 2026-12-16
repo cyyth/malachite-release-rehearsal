@@ -85,7 +85,7 @@ function ReaderPage({ first }: { first: Look }) {
   useEffect(() => {
     // the contents (stage 8's, as the editor's Contents card reads them), how the hub names itself, and its name
     Promise.all([
-      get<Contents>("/api/reader/contents"),
+      get<Contents>("/api/reader/contents?reader=1"),
       get<ReaderConf>("/api/reader/conf"),
       get<{ name: string }>("/api/hub"),
     ]).then(

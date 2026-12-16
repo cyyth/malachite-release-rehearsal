@@ -19,6 +19,7 @@ import { say } from "../shared/messages.ts";
 import type { ReaderConf } from "../shared/types.ts";
 import { type BookBuild, bookContents, pageId, pagePath, slug, withHeadingIds } from "../shared/reader/book.ts";
 import { guideBase, PLATFORM } from "../shared/reader/guides.ts";
+import { hiddenBy } from "../shared/reader/hidden.ts";
 import { neighbours, type Contents, type Entry } from "../shared/reader/contents.ts";
 import { referenceHtml } from "../shared/reader/reference.ts";
 import { Control } from "./control.ts";
@@ -274,7 +275,8 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
     hub,
     index.list().map((i) => i.path),
   );
-  const c = readerContents({ hub, index }, conf.start || undefined);
+  const isHidden = hiddenBy(conf.hidden);
+  const c = readerContents({ hub, index }, conf.start || undefined, isHidden);
   const other = conf.other_pages === "listed" ? c.other : [];
   const pages = [...c.order, ...other.map((n) => n.path)];
   const titles = new Map<string, string>(other.map((n) => [n.path, n.title]));
@@ -301,6 +303,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
   const misses: Miss[] = [],
     headings = new Map<string, Set<string>>();
   const toHeadings: HeadingLink[] = [];
+  const hiddenLinks: { from: string; target: string }[] = []; // links of the pages to a note the hub hides
   const headingText = new Map<string, string>(); // `page#heading id` to the heading's words, for a help page's title
   const ok = (p: string) => !p.split("/").some((s) => s.startsWith(".")); // never a dot folder's file
 
@@ -318,7 +321,10 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
       // a page, or a page's heading (`page.md#heading`: the check looks for it)
       href: (p) => {
         const [file, heading] = splitHeading(p);
-        if (!pages.includes(file)) return undefined;
+        if (!pages.includes(file)) {
+          if (isHidden(file) && /\.md$/i.test(file)) hiddenLinks.push({ from: rel, target: p });
+          return undefined;
+        }
         if (heading) toHeadings.push({ from: rel, page: file, heading, target: p });
         return relUrl(out, htmlOf(file)) + (heading ? `#${encodeURIComponent(heading)}` : "");
       },
@@ -426,6 +432,8 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
     toHeadings,
     shown,
     guides: so.guides,
+    hidden: conf.hidden,
+    hiddenLinks,
   });
   return { folder, pages: pages.length, files, problems };
 }

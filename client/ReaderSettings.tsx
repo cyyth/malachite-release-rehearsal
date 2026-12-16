@@ -1,6 +1,7 @@
-// Settings › Hub › Reader: how Malachite reader shows the hub, `.malachite/reader.toml` (server/readerConf.ts). Five
-// rows: Title, Icon (a picture of the hub's), Start (a note), Other pages (Listed or Hidden) and Margin (Zen, Normal or
-// Fill, the same presets as Settings › Malachite › Margin); a key that reads as its default says why under its row.
+// Settings › Hub › Reader: how Malachite reader shows the hub, `.malachite/reader.toml` (server/readerConf.ts). Seven
+// rows: Title, Icon (a picture of the hub's), Start (a note), Other pages (Listed or Hidden), Margin (Zen, Normal or
+// Fill, the same presets as Settings › Malachite › Margin), On this page and Hidden (the folders, files and globs the
+// reader leaves out: a chip each, a picker for the hub's own and a well for a glob); a key that reads as its default says why under its row.
 // An example shows them read-only.
 import { Icon, Segmented, Select, SettingRow, SettingsSection, type SelectOption } from "@paperboatlab/ui";
 import { READER_MARGINS } from "@paperboatlab/ui/reader";
@@ -11,12 +12,14 @@ import type { Entry, ReaderConf, ReaderKey } from "../shared/types.ts";
 const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
 /** The hub's pictures and notes, by path, from its tree (not `.malachite/`). */
-export function readerChoices(tree: Entry[]): { pictures: string[]; notes: string[] } {
+export function readerChoices(tree: Entry[]): { pictures: string[]; notes: string[]; paths: string[] } {
   const pictures: string[] = [],
-    notes: string[] = [];
+    notes: string[] = [],
+    paths: string[] = []; // every folder and file, for Hidden
   const walk = (es: Entry[]) => {
     for (const e of es) {
       if (e.path === ".malachite") continue;
+      paths.push(e.path);
       if (e.kind === "dir") walk(e.children ?? []);
       else if (PICTURE.test(e.path)) pictures.push(e.path);
       else if (e.path.endsWith(".md")) notes.push(e.path);
@@ -24,7 +27,7 @@ export function readerChoices(tree: Entry[]): { pictures: string[]; notes: strin
   };
   walk(tree);
   const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  return { pictures: pictures.sort(byPath), notes: notes.sort(byPath) };
+  return { pictures: pictures.sort(byPath), notes: notes.sort(byPath), paths: paths.sort(byPath) };
 }
 
 /** A Select's options: the paths, with `now` among them even when it isn't in the hub (a missing icon shows). */
@@ -36,7 +39,12 @@ const options = (paths: string[], now: string, first?: SelectOption<string>): Se
 
 export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFail: (e: unknown) => void }) {
   const [conf, setConf] = useState<ReaderConf | null>(null);
-  const [choices, setChoices] = useState<{ pictures: string[]; notes: string[] }>({ pictures: [], notes: [] });
+  const [choices, setChoices] = useState<{ pictures: string[]; notes: string[]; paths: string[] }>({
+    pictures: [],
+    notes: [],
+    paths: [],
+  });
+  const [glob, setGlob] = useState("");
   const [title, setTitle] = useState("");
   useEffect(() => {
     api.readerConf().then((c) => {
@@ -46,7 +54,7 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
     api.tree().then((t) => setChoices(readerChoices(t)), onFail);
   }, []);
   if (!conf) return null;
-  const set = (key: ReaderKey, value: string) =>
+  const set = (key: ReaderKey, value: string): Promise<void> =>
     api.readerSet(key, value).then((c) => {
       setConf(c);
       if (key === "title") setTitle(c.written.title); // another row's answer never resets what is typed here
@@ -66,6 +74,7 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
     );
   };
   const w = conf.written;
+  const hidden: string[] = w.hidden ? JSON.parse(w.hidden) : []; // as written: a row shows what the file says
   return (
     <SettingsSection title="Reader">
       <SettingRow label="Title" hint={hint("The reader's bar names the hub this way, with its icon", "title")}>
@@ -145,6 +154,50 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
           onChange={(v) => set("margin", v)}
           options={READER_MARGINS.map((m) => ({ value: m.value, label: m.label }))}
         />
+      </SettingRow>
+      <SettingRow label="Hidden" hint={hint("Folders, files and globs the reader leaves out", "hidden")}>
+        <div className="reader-hidden">
+          {hidden.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className="chip"
+              disabled={readOnly}
+              aria-label={`Show ${p} again`}
+              title={`Show ${p} again`}
+              onClick={() => set("hidden", JSON.stringify(hidden.filter((x) => x !== p)))}
+            >
+              {p}
+              <Icon name="remove" size={12} />
+            </button>
+          ))}
+          {!readOnly && (
+            <>
+              <Select
+                label="Hide a folder or file"
+                size="sm"
+                value=""
+                options={[
+                  { value: "", label: "Hide a folder or file…" },
+                  ...choices.paths.filter((p) => !hidden.includes(p)).map((p) => ({ value: p, label: p })),
+                ]}
+                onChange={(v) => v && set("hidden", JSON.stringify([...hidden, v]))}
+              />
+              <label className="well">
+                <input
+                  aria-label="Hide a glob"
+                  value={glob}
+                  placeholder="diagrams/*.svg"
+                  onChange={(e) => setGlob(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || !glob.trim()) return;
+                    set("hidden", JSON.stringify([...hidden, glob.trim()])).then(() => setGlob(""));
+                  }}
+                />
+              </label>
+            </>
+          )}
+        </div>
       </SettingRow>
     </SettingsSection>
   );

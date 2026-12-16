@@ -103,8 +103,13 @@ export async function readerPage(
   return { title, html: r.renderNote({ ...hub, ...links }, rel, body) };
 }
 
-/** The hub's contents from its toctree blocks, from `start` (the root note, `index.md` unless the hub says). */
-export function readerContents(o: { hub: Hub; index: Pick<Index, "resolve" | "items"> }, start?: string): Contents {
+/** The hub's contents from its toctree blocks, from `start` (the root note, `index.md` unless the hub says); without
+ *  the notes `hidden` names, for the reader and the export (the editor's Contents card reads them all). */
+export function readerContents(
+  o: { hub: Hub; index: Pick<Index, "resolve" | "items"> },
+  start?: string,
+  hidden?: (path: string) => boolean,
+): Contents {
   const notes = [...o.index.items.values()]
     .filter((i) => i.path.toLowerCase().endsWith(".md"))
     .map((i) => ({ path: i.path, title: i.title }));
@@ -119,6 +124,7 @@ export function readerContents(o: { hub: Hub; index: Pick<Index, "resolve" | "it
     },
     resolve: (l, from) => o.index.resolve(l, from),
     start,
+    hidden,
   });
 }
 

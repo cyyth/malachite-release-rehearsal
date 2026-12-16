@@ -45,7 +45,7 @@ group = "Hubs"
 [[command]]
 id = "hub.config"
 name = "hub config"
-args = "<hub> [author|keep|ignore|reader.title|reader.icon|reader.start|reader.other_pages|reader.margin|reader.on_this_page [<value>]]"
+args = "<hub> [author|keep|ignore|reader.title|reader.icon|reader.start|reader.other_pages|reader.margin|reader.on_this_page|reader.hidden [<value>]]"
 desc = "Show or change a hub's settings, and how Malachite reader shows it"
 group = "Hubs"
 

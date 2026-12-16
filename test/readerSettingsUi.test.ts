@@ -178,3 +178,78 @@ test("Settings › Hub › Reader › Margin: the reader's column, 24 px beside 
     await close();
   }
 });
+
+test("Settings › Hub › Reader › Hidden: a folder picked, a glob typed, a chip each; × shows it again; the reader leaves it out", {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const tmp = tempDir("malachite-readerhidden-");
+  const hub = makeHub(path.join(tmp, "hub"), { id: "h_readerhidden", name: "Guide hub" });
+  fs.writeFileSync(path.join(hub, "index.md"), "# Guide\n\n```toctree\n[[start]]\n```\n");
+  fs.writeFileSync(path.join(hub, "start.md"), "# Start\n");
+  fs.mkdirSync(path.join(hub, "assets"));
+  fs.writeFileSync(path.join(hub, "assets", "notes.md"), "# Asset notes\n");
+  fs.mkdirSync(path.join(hub, "diagrams"));
+  fs.writeFileSync(
+    path.join(hub, "diagrams", "a.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+  );
+  const bin = path.join(tmp, "paperboat-standin");
+  fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+  const file = path.join(hub, ".malachite", "reader.toml");
+  const { browser, url, close } = await startApp(hub, { tmp, bin });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    await page.goto(url);
+    await page.waitForFunction(() => document.title.startsWith("Guide hub"), null, { timeout: 10_000 });
+    await page.keyboard.press("ControlOrMeta+,");
+    await page
+      .getByRole("button", { name: "Hub", exact: true })
+      .or(page.getByRole("tab", { name: "Hub" }))
+      .first()
+      .click();
+    const pane = page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "Reader" }) });
+    await pane.waitFor({ timeout: 10_000 });
+    await page.getByText("The hub asks for no packages", { exact: false }).waitFor({ timeout: 10_000 });
+    const row = pane.locator(".set-row").filter({ has: page.getByLabel("Hide a glob") });
+    assert.equal(await row.locator(".chip").count(), 0, "nothing hidden: no chip");
+    assert.ok(!fs.existsSync(file));
+
+    // a folder of the hub, picked
+    const well = row.getByRole("button", { name: "Hide a folder or file" });
+    await well.scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await well.click();
+    await page.locator(".select-menu .menu-item", { hasText: /^assets$/ }).click();
+    await waitForFile(file, (t) => /^hidden = \["assets"\]$/m.test(t));
+    // a glob, typed
+    await row.getByLabel("Hide a glob").fill("diagrams/*.svg");
+    await row.getByLabel("Hide a glob").press("Enter");
+    await waitForFile(file, (t) => /^hidden = \["assets", "diagrams\/\*\.svg"\]$/m.test(t));
+    await row.locator(".chip").nth(1).waitFor();
+    assert.deepEqual(await row.locator(".chip").allInnerTexts(), ["assets", "diagrams/*.svg"]);
+    assert.equal(await row.getByLabel("Hide a glob").inputValue(), "", "the well is empty for the next");
+    if (process.env.PB_SHOTS)
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.waitForTimeout(300);
+        await row.screenshot({ path: path.join(process.env.PB_SHOTS, `malachite-hidden-row-${scheme}.png`) });
+      }
+
+    // the reader leaves it out: the note of the hidden folder is no page
+    const status = async (p: string) => (await fetch(`${url}api/reader/page?page=${p}`)).status;
+    assert.equal(await status("assets%2Fnotes"), 404);
+    assert.equal(await status("start"), 200);
+
+    // × shows it again; the key goes with the last
+    await row.getByRole("button", { name: "Show assets again" }).click();
+    await waitForFile(file, (t) => /^hidden = \["diagrams\/\*\.svg"\]$/m.test(t));
+    assert.equal(await status("assets%2Fnotes"), 200, "shown again");
+    await row.getByRole("button", { name: "Show diagrams/*.svg again" }).click();
+    await waitForFile(file, () => !fs.existsSync(file) || !/hidden/.test(fs.readFileSync(file, "utf8")));
+    await row.locator(".chip").first().waitFor({ state: "detached" });
+    assert.equal(await row.locator(".chip").count(), 0);
+  } finally {
+    await close();
+  }
+});

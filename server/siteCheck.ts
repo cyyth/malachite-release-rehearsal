@@ -15,12 +15,15 @@
 //   that guide's export given (`--guides`, server/guides.ts), a page or a heading it hasn't fails; without, it warns, and
 //   says when the build has no address for the guide, so the link is shown as text (a link into the hub's own guide, the
 //   hub name's first word or the platform's, is a link to the page, checked as any link);
+// - what reader.toml's `hidden` leaves out: an entry that matches no file of the hub, and a link or toctree line of a
+//   shown page to a note it hides, only warn;
 // - pictures, as pbcheck.py checked screenshots: a `-light` picture without its `-dark` twin, or the reverse
 //   (shared/reader/pairs.ts), and a picture in the hub's `shots/` folder that no page shows.
 import fs from "node:fs";
 import path from "node:path";
 import { pageId, slug } from "../shared/reader/book.ts";
 import { problemText, type Contents } from "../shared/reader/contents.ts";
+import { hiddenUnused } from "../shared/reader/hidden.ts";
 import { twinOf } from "../shared/reader/pairs.ts";
 import { guideBase, guideLink, knownGuide } from "../shared/reader/guides.ts";
 import { readExport, type GuideExport, type SiteGuides } from "./guides.ts";
@@ -48,6 +51,8 @@ export type Section = { id: string; note: string };
 
 /** Where the hub keeps its screenshots (as Shots writes them): each one shown by a page. */
 export const SHOTS = "shots/";
+/** The hub's reader settings, where a warning of `hidden` points. */
+const READER_FILE = ".malachite/reader.toml";
 
 /** Where the hub lists the app's help ids: the app's docs/export/help-ids.json, the hub being its docs/. */
 export const HELP_IDS = "export/help-ids.json";
@@ -160,6 +165,9 @@ export function checkSite(o: {
   sections?: Section[];
   /** The other guides, and their exports to check `pb:` links against (`--guides`). */
   guides?: SiteGuides;
+  /** reader.toml's `hidden`, and the links of the shown pages to the notes it leaves out (malachite#519). */
+  hidden?: string[];
+  hiddenLinks?: { from: string; target: string }[];
 }): SiteProblem[] {
   const out: SiteProblem[] = [];
   const err = (p: Omit<SiteProblem, "level">) => out.push({ level: "error", ...p });
@@ -236,6 +244,21 @@ export function checkSite(o: {
       });
   }
 
+  // what the hub hides (reader.toml): an entry that matches no file of the hub, and a link from a shown page to a note
+  // it leaves out, which has no page to go to
+  for (const e of hiddenUnused(o.hidden ?? [], o.files))
+    warn({ kind: "hidden-unused", note: READER_FILE, message: `hidden: ${e} matches no file of the hub` });
+  for (const l of o.hiddenLinks ?? []) {
+    const key = `hidden\0${l.from}\0${l.target}`;
+    if (said.has(key)) continue;
+    said.add(key);
+    warn({
+      kind: "link-to-hidden",
+      note: l.from,
+      message: `${l.target}: a link to a note the reader hides: it has no page`,
+    });
+  }
+
   // links to a heading: one the page has
   for (const l of o.toHeadings ?? []) {
     const key = `heading\0${l.from}\0${l.target}`;
@@ -254,7 +277,7 @@ export function checkSite(o: {
     }
   };
   for (const p of o.contents.problems)
-    (p.kind === "not-listed" ? warn : err)({
+    (p.kind === "not-listed" || p.kind === "lists-hidden" ? warn : err)({
       kind: p.kind,
       note: p.note,
       ...("line" in p ? { line: p.line + above(p.note) } : {}),

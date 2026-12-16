@@ -1,4 +1,4 @@
-// How Malachite reader shows a hub: `.malachite/reader.toml`, six keys (title, icon, start, other_pages, margin, on_this_page),
+// How Malachite reader shows a hub: `.malachite/reader.toml`, seven keys (title, icon, start, other_pages, margin, on_this_page, hidden),
 // set from Settings › Hub › Reader or `paperboat hub config`, never by hand. A hub without the file reads with the
 // defaults; a key that is wrong reads as its default, and `wrong` says why (the pane shows it). Read and changed with
 // the TOML subset hubToml.ts uses: top-level `key = "value"` lines, each changed in its place, so the rest of the file
@@ -8,9 +8,18 @@ import path from "node:path";
 import { type Hub, HubError } from "./hub.ts";
 import { valueEnd } from "./hubToml.ts";
 import { say } from "../shared/messages.ts";
+import { hiddenEntry } from "../shared/reader/hidden.ts";
 import type { ReaderConf, ReaderKey } from "../shared/types.ts";
 
-export const READER_KEYS: readonly ReaderKey[] = ["title", "icon", "start", "other_pages", "margin", "on_this_page"];
+export const READER_KEYS: readonly ReaderKey[] = [
+  "title",
+  "icon",
+  "start",
+  "other_pages",
+  "margin",
+  "on_this_page",
+  "hidden",
+];
 /** Each key's default, as the file would write it ("" is no value: the reader's own title, Malachite's mark). */
 export const READER_DEFAULTS: Record<ReaderKey, string> = {
   title: "",
@@ -19,6 +28,7 @@ export const READER_DEFAULTS: Record<ReaderKey, string> = {
   other_pages: "listed",
   margin: "normal",
   on_this_page: "shown",
+  hidden: "[]", // a list of paths: its value is the list as JSON text, `["assets","diagrams/*.svg"]`
 };
 export const READER_TITLE = "Malachite reader";
 const OTHER_PAGES = ["listed", "hidden"];
@@ -40,10 +50,41 @@ const HEAD = "# How Malachite reader shows this hub. Set from Settings › Hub �
 
 export const readerFile = (root: string) => path.join(root, ".malachite", "reader.toml");
 
-type Line = { line: number; key: string; prefix: string; value: string; rest: string };
+type Line = { line: number; last: number; key: string; prefix: string; value: string; rest: string };
 const KEY = /^(\s*(?:"([\w-]+)"|([\w-]+))\s*=\s*)(.*)$/;
 
-/** The top-level `key = value` lines (before the first table), each key's first. */
+/** Where the array that opens at `lines[i]`, column `col`, closes: its text from the `[` to the `]` (comments and line
+ *  breaks as written) and the line it ends on, with what follows the `]` on that line; null when it isn't closed. */
+function arrayAt(lines: string[], i: number, col: number): { text: string; last: number; rest: string } | null {
+  let depth = 0,
+    quote = "",
+    text = "";
+  for (let j = i; j < lines.length; j++) {
+    const l = lines[j];
+    for (let k = j === i ? col : 0; k < l.length; k++) {
+      const c = l[k];
+      text += c;
+      if (quote) {
+        if (c === "\\" && quote === '"') text += l[++k] ?? "";
+        else if (c === quote) quote = "";
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === "#") {
+        text += l.slice(k + 1);
+        break;
+      } else if (c === "[") depth++;
+      else if (c === "]" && --depth === 0) {
+        const after = l.slice(k + 1);
+        return { text, last: j, rest: after };
+      }
+    }
+    if (quote) return null; // a string doesn't run over a line
+    text += "\n";
+  }
+  return null;
+}
+
+/** The top-level `key = value` lines (before the first table), each key's first. A list may run over several lines
+ *  (`last` is where it ends). */
 function linesOf(lines: string[]): { keys: Map<string, Line>; end: number } {
   const keys = new Map<string, Line>();
   let end = lines.length;
@@ -56,8 +97,14 @@ function linesOf(lines: string[]): { keys: Map<string, Line>; end: number } {
     if (!m) continue;
     const key = m[2] ?? m[3],
       at = valueEnd(m[4]);
+    if (m[4].trimStart().startsWith("[") && at <= 0) {
+      const a = arrayAt(lines, i, lines[i].length - m[4].length + (m[4].length - m[4].trimStart().length));
+      if (a && !keys.has(key)) keys.set(key, { line: i, last: a.last, key, prefix: m[1], value: a.text, rest: a.rest });
+      if (a) i = a.last;
+      continue;
+    }
     if (keys.has(key) || at <= 0) continue;
-    keys.set(key, { line: i, key, prefix: m[1], value: m[4].slice(0, at), rest: m[4].slice(at) });
+    keys.set(key, { line: i, last: i, key, prefix: m[1], value: m[4].slice(0, at), rest: m[4].slice(at) });
   }
   return { keys, end };
 }
@@ -73,12 +120,38 @@ function stringOf(value: string): string | null {
   }
 }
 
-/** Each key as the file writes it ("" when it isn't there), or null for one that isn't a string. */
+/** A TOML list of strings (`["a", 'b']`, over several lines, with comments and a closing comma); null for anything
+ *  else. */
+function listOf(value: string): string[] | null {
+  const inner = /^\[([\s\S]*)\]$/.exec(value.trim())?.[1];
+  if (inner === undefined) return null;
+  const out: string[] = [];
+  let rest = inner.replace(/^(?:\s|#[^\n]*)+/, "");
+  while (rest) {
+    const m = /^("(?:[^"\\\n]|\\.)*"|'[^'\n]*')/.exec(rest);
+    if (!m) return null;
+    const s = stringOf(m[1]);
+    if (s === null) return null;
+    out.push(s);
+    rest = rest.slice(m[1].length).replace(/^(?:\s|#[^\n]*)+/, "");
+    if (!rest) break;
+    if (rest[0] !== ",") return null;
+    rest = rest.slice(1).replace(/^(?:\s|#[^\n]*)+/, "");
+  }
+  return out;
+}
+
+/** Each key as the file writes it ("" when it isn't there), or null for one that isn't a string (`hidden`: a list of
+ *  them, as JSON text). */
 export function readerValues(text: string): Record<ReaderKey, string | null> {
   const { keys } = linesOf(text.split("\n"));
   return Object.fromEntries(
     READER_KEYS.map((k) => {
       const l = keys.get(k);
+      if (k === "hidden") {
+        const list = l ? listOf(l.value) : [];
+        return [k, !l ? "" : list ? JSON.stringify(list) : null];
+      }
       return [k, l ? stringOf(l.value) : ""];
     }),
   ) as Record<ReaderKey, string | null>;
@@ -90,13 +163,18 @@ export function withReaderKey(text: string, key: ReaderKey, value: string): stri
   const lines = text ? text.replace(/\n$/, "").split("\n") : [HEAD],
     { keys, end } = linesOf(lines),
     l = keys.get(key);
+  // a list is written on one line, `["a", "b"]`; `value` is its JSON text
+  const toml =
+    key === "hidden"
+      ? `[${(JSON.parse(value) as string[]).map((x) => JSON.stringify(x)).join(", ")}]`
+      : JSON.stringify(value);
   if (value === READER_DEFAULTS[key]) {
-    if (l) lines.splice(l.line, 1);
-  } else if (l) lines[l.line] = l.prefix + JSON.stringify(value) + l.rest;
+    if (l) lines.splice(l.line, l.last - l.line + 1);
+  } else if (l) lines.splice(l.line, l.last - l.line + 1, l.prefix + toml + l.rest);
   else {
     let after = end - 1;
     while (after >= 0 && !lines[after].trim()) after--;
-    lines.splice(after + 1, 0, `${key} = ${JSON.stringify(value)}`);
+    lines.splice(after + 1, 0, `${key} = ${toml}`);
   }
   if (lines.every((x) => !x.trim() || x === HEAD)) return null;
   return lines.join("\n") + "\n";
@@ -158,7 +236,8 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     wrong: ReaderConf["wrong"] = {};
   const written = Object.fromEntries(READER_KEYS.map((k) => [k, read[k] ?? ""])) as Record<ReaderKey, string>;
   for (const k of READER_KEYS)
-    if (read[k] === null) wrong[k] = say("malachite.msg.reader-not-text", { key: k, default: READER_DEFAULTS[k] });
+    if (read[k] === null && k !== "hidden")
+      wrong[k] = say("malachite.msg.reader-not-text", { key: k, default: READER_DEFAULTS[k] });
   const title = written.title.trim();
 
   let icon: string | null = null;
@@ -203,6 +282,15 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     wrong.on_this_page = say("malachite.msg.reader-on-this-page", { value: onPage });
     onPage = READER_DEFAULTS.on_this_page;
   }
+  // hidden: the paths as written; one that is no path is left out, and the pane says so
+  let hidden: string[] = [];
+  if (read.hidden !== null) {
+    const entries: string[] = read.hidden ? JSON.parse(read.hidden) : [];
+    const kept = entries.map(hiddenEntry);
+    hidden = [...new Set(kept.filter((e): e is string => e !== null))];
+    const bad = entries.find((_e, i) => kept[i] === null);
+    if (bad !== undefined) wrong.hidden = say("malachite.msg.reader-hidden-path", { path: bad });
+  } else wrong.hidden = say("malachite.msg.reader-hidden", { value: "not a list of text" });
   return {
     platform: platformIn(text),
     title: title || READER_TITLE,
@@ -212,6 +300,7 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     other_pages: other as ReaderConf["other_pages"],
     margin: readerMargin(written.margin),
     on_this_page: onPage as ReaderConf["on_this_page"],
+    hidden,
     written,
     wrong,
   };
@@ -243,6 +332,30 @@ function inHub(hub: Hub, rel: string): string | null {
   }
 }
 
+/** A `hidden` value from Settings or `paperboat hub config reader.hidden`: a JSON list of paths, or paths split by commas
+ *  (a glob's own commas can't be written there: use the list); each from the hub's root, once; as JSON text. A path
+ *  that is none (empty, absolute, climbing out of the hub) is refused with words. */
+function hiddenValue(v: string): string {
+  let list: unknown;
+  if (v.startsWith("[")) {
+    try {
+      list = JSON.parse(v);
+    } catch {
+      list = null;
+    }
+    if (!Array.isArray(list) || list.some((x) => typeof x !== "string"))
+      throw new HubError(say("malachite.msg.reader-hidden", { value: v }));
+  } else list = v ? v.split(",") : [];
+  const out: string[] = [];
+  for (const raw of list as string[]) {
+    if (!raw.trim()) continue;
+    const e = hiddenEntry(raw);
+    if (e === null) throw new HubError(say("malachite.msg.reader-hidden-path", { path: raw.trim() }));
+    if (!out.includes(e)) out.push(e);
+  }
+  return JSON.stringify(out);
+}
+
 /** One key changed (Settings › Hub › Reader, `paperboat hub config`): checked, written in its place, logged. */
 export function setReader(hub: Hub, key: string, value: string) {
   hub.writable();
@@ -257,6 +370,7 @@ export function setReader(hub: Hub, key: string, value: string) {
   if (k === "on_this_page" && !ON_THIS_PAGE.includes(v || "shown"))
     throw new HubError(say("malachite.msg.reader-on-this-page", { value: v }));
   if (k === "on_this_page" && !v) v = READER_DEFAULTS.on_this_page;
+  if (k === "hidden") v = hiddenValue(v);
   if (k === "margin") v = readerMargin(v); // Zen, Normal or Fill: anything else is the default (and leaves the file)
   if (k === "start" && !v) v = READER_DEFAULTS.start;
   if ((k === "icon" || k === "start") && v) v = hub.rel(hub.resolve(v)); // in the hub, as a hub path

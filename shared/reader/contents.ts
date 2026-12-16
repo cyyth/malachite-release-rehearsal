@@ -67,6 +67,7 @@ export type Problem =
   | { kind: "listed-twice"; note: string; line: number; path: string; first: string }
   | { kind: "lists-a-parent"; note: string; line: number; path: string }
   | { kind: "not-listed"; note: string; path: string }
+  | { kind: "lists-hidden"; note: string; line: number; path: string }
   | { kind: "no-start"; note: string };
 
 /** A row of the contents: a note, its number in its level (from 1), and the rows it nests. */
@@ -110,14 +111,18 @@ export function folderNamed(notes: readonly { path: string }[], target: string, 
 }
 
 /** The contents of a hub. `notes`: every note, with its title; `body`: a note's body, read only for the start and the
- *  index notes the walk reaches; `resolve`: a link from a note to its hub path, as the index resolves it. */
+ *  index notes the walk reaches; `resolve`: a link from a note to its hub path, as the index resolves it. `hidden`: the
+ *  notes the reader leaves out (reader.toml's `hidden`): never a row, never listed under Other pages, their toctree
+ *  never read; a line naming one is passed over, not a problem. The start note is never hidden. */
 export function contents(o: {
   notes: readonly { path: string; title: string }[];
   body: (path: string) => string | null;
   resolve: (link: string, from: string) => string | null;
   start?: string;
+  hidden?: (path: string) => boolean;
 }): Contents {
   const start = o.start ?? "index.md";
+  const hid = (p: string) => p !== start && !!o.hidden?.(p);
   const titles = new Map(o.notes.map((n) => [n.path, n.title]));
   const problems: Problem[] = [],
     placed = new Map<string, string>(), // a note in the contents → the note whose toctree lists it
@@ -127,7 +132,10 @@ export function contents(o: {
       start: null,
       tree: [],
       order: [],
-      other: o.notes.map((n) => ({ path: n.path, title: n.title })).sort((a, b) => a.path.localeCompare(b.path)),
+      other: o.notes
+        .filter((n) => !hid(n.path))
+        .map((n) => ({ path: n.path, title: n.title }))
+        .sort((a, b) => a.path.localeCompare(b.path)),
       problems: [{ kind: "no-start", note: start }],
     };
   order.push(start);
@@ -161,6 +169,10 @@ export function contents(o: {
         }
         continue;
       }
+      if (hid(p)) {
+        problems.push({ kind: "lists-hidden", note, line: l.line, path: p }); // left out, and said (a warning)
+        continue;
+      }
       if (p === note || up.includes(p)) {
         problems.push({ kind: "lists-a-parent", note, line: l.line, path: p });
         continue;
@@ -190,7 +202,7 @@ export function contents(o: {
   if (isIndex(start)) indexes.set(dirOf(start), start);
   const other: { path: string; title: string }[] = [];
   for (const n of [...o.notes].sort((a, b) => a.path.localeCompare(b.path))) {
-    if (placed.has(n.path)) continue;
+    if (placed.has(n.path) || hid(n.path)) continue;
     other.push({ path: n.path, title: n.title });
     const ix = indexes.get(dirOf(n.path));
     if (ix && ix !== n.path) problems.push({ kind: "not-listed", note: ix, path: n.path });
@@ -222,6 +234,8 @@ export function problemText(p: Problem): string {
       return `${p.path} contains this note: listing it would loop, so it is left out`;
     case "not-listed":
       return `${p.path} is in no toctree; the reader lists it under Other pages`;
+    case "lists-hidden":
+      return `${p.path} is hidden by reader.toml (hidden): the reader leaves it out of the contents`;
     case "no-start":
       return `${p.note} is not a note: the contents have no root`;
   }

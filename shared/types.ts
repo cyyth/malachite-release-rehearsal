@@ -101,7 +101,7 @@ export type StationInfo = {
 export type Made = { name: string; version: string; folder: string; shown: string };
 
 /** A key of `.malachite/reader.toml`, how Malachite reader shows the hub. */
-export type ReaderKey = "title" | "icon" | "start" | "other_pages" | "margin" | "on_this_page";
+export type ReaderKey = "title" | "icon" | "start" | "other_pages" | "margin" | "on_this_page" | "hidden";
 /** The hub's reader settings (`GET /api/reader/conf`, server/readerConf.ts). */
 export type ReaderConf = {
   /** The bar's name: the hub's own, else "Malachite reader". */
@@ -120,6 +120,10 @@ export type ReaderConf = {
   /** What a page opens with at the right (malachite#440): On this page "shown" (the default) or "hidden"; the
    *  viewer's own choice, kept in the browser, wins. */
   on_this_page: "shown" | "hidden";
+  /** The folders, files and globs the reader and the export leave out (malachite#519): hub paths from reader.toml's
+   *  `hidden` list, `./` and a closing `/` left off; an entry that is no path (empty, absolute, climbing out) is left out
+   *  and `wrong` says so. */
+  hidden: string[];
   /** The hub is the platform guide (`platform = true`, written by hand; off unless it says so): its `reference
    *  messages` blocks draw the kit's messages, and a `pb:paperboat/…` link in it is a link inside it. */
   platform: boolean;

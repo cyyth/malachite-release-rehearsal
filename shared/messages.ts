@@ -1397,10 +1397,10 @@ export const MESSAGES = msg([
     id: "malachite.msg.not-a-reader-setting",
     level: "error",
     from: "server",
-    title: "{key} is not a reader setting (title, icon, start, other_pages, margin, on_this_page)",
+    title: "{key} is not a reader setting (title, icon, start, other_pages, margin, on_this_page, hidden)",
     params: { key: "what was asked" },
     meaning:
-      "A hub's reader.toml has six settings: the bar's title and icon, the start note, the other pages, the margin and On this page.",
+      "A hub's reader.toml has seven settings: the bar's title and icon, the start note, the other pages, the margin, On this page and the hidden paths.",
     fix: "Use one of them, in Settings › Hub › Reader or with paperboat hub config.",
   },
   {
@@ -1483,6 +1483,28 @@ export const MESSAGES = msg([
     meaning:
       "On this page, the page's headings at the reader's right, opens shown or hidden. A reader can still show or hide it; what they choose is kept in their browser and wins.",
     fix: "Choose Shown or Hidden in Settings › Hub › Reader › On this page.",
+  },
+  {
+    id: "malachite.msg.reader-hidden",
+    level: "warning",
+    from: "server",
+    title: "hidden is a list of paths, not {value}",
+    detail: "nothing is hidden",
+    params: { value: "what reader.toml says" },
+    meaning:
+      'The reader leaves out the folders, files and globs hidden lists, written as a list of text: hidden = ["assets", "diagrams/*.svg"].',
+    fix: "Write the paths as a list, or set Settings › Hub › Reader › Hidden.",
+  },
+  {
+    id: "malachite.msg.reader-hidden-path",
+    level: "warning",
+    from: "server",
+    title: '"{path}" is not a path in the hub',
+    detail: "it hides nothing",
+    params: { path: "the entry of hidden" },
+    meaning:
+      "A hidden entry names a folder, a file or a glob from the hub's root; it can't be empty, start with /, or climb out of the hub with ..",
+    fix: "Write it from the hub's root (assets, notes/draft.md, diagrams/*.svg) in Settings › Hub › Reader › Hidden.",
   },
   {
     id: "malachite.msg.reader-no-page",

@@ -51,7 +51,8 @@ test("no reader.toml: the defaults, and nothing wrong", () => {
     other_pages: "listed",
     margin: "normal",
     on_this_page: "shown",
-    written: { title: "", icon: "", start: "", other_pages: "", margin: "", on_this_page: "" },
+    hidden: [],
+    written: { title: "", icon: "", start: "", other_pages: "", margin: "", on_this_page: "", hidden: "" },
     wrong: {},
   });
 });
@@ -205,6 +206,7 @@ test("setReader: checked, written, logged; the file goes when all are defaults",
     other_pages: "",
     margin: "",
     on_this_page: "",
+    hidden: "",
   });
   setReader(hub, "start", "index.md");
   assert.doesNotMatch(read(hub), /start/, "the default isn't written");
