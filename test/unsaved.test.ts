@@ -179,6 +179,91 @@ test("two unsaved notes: the one that can be saved is, the other stops the close
   }
 });
 
+test("Close hub, Save, one of two can't be written: its toast stays when the other is saved", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const { page, readOnly, file, close } = await rig();
+  try {
+    await show(page, "two");
+    await show(page, "one");
+    readOnly("one", true);
+    readOnly("two", true);
+    await typeIn(page, "two", " Second words.");
+    await failed(page, "two").first().waitFor();
+    await typeIn(page, "one", " First words.");
+    await failed(page, "one").first().waitFor();
+    // neither is shown: nothing but Save writes them. The one that can't be is written first
+    await page.getByRole("treeitem", { name: /^index\.md/ }).dblclick();
+    await doc(page).getByText("Home").waitFor();
+    await page.waitForTimeout(500);
+
+    readOnly("one", false);
+    await menu(page, /^Close hub/);
+    await page
+      .getByRole("dialog", { name: /two\.md and 1 more/ })
+      .getByRole("button", { name: /^Save/ })
+      .click();
+    await waitForFile(file("one"), (t) => t.includes("First words."));
+    await page.locator(".toast", { hasText: "one.md" }).filter({ hasText: "Saved" }).waitFor();
+    await failed(page, "two").first().waitFor({ timeout: 3000 });
+  } finally {
+    await close();
+  }
+});
+
+// Restore writes over files (malachite#541): what is typed there and not saved is saved first, so that the version
+// Restore keeps holds it, or nothing is restored.
+test("Restore over a note whose typed text couldn't be saved: refused; once it can be, the text is in a version", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const r = await rig(),
+    { page, read, readOnly, file, close } = r;
+  try {
+    // a version with a second line, before the note is opened: the panel asks for the versions then
+    fs.writeFileSync(file("one"), "# one\n\nText of one.\n\nLater.\n");
+    await page.evaluate(() =>
+      fetch("/api/versions/checkpoint", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+    );
+    await show(page, "one");
+    await doc(page).getByText("Later.").waitFor();
+    readOnly("one", true);
+    await doc(page).getByText("Later.").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Typed.");
+    await failed(page, "one").first().waitFor();
+    await page.locator('.panel[aria-label="Links"]').getByRole("button", { name: "Restore" }).first().click();
+    const dlg = page.getByRole("dialog", { name: /^Restore one\.md/ });
+    await dlg.locator(".pb-diff").waitFor();
+    await dlg.getByRole("button", { name: "Restore this version" }).click();
+    await page.locator(".toast", { hasText: "Nothing was restored: one.md has text that isn't saved" }).waitFor();
+    await doc(page).getByText("Later. Typed.").waitFor({ timeout: 3000 });
+    assert.match(read("one"), /Later\./);
+
+    readOnly("one", false);
+    await dlg.getByRole("button", { name: "Restore this version" }).click();
+    await dlg.waitFor({ state: "detached" });
+    await waitForFile(file("one"), (t) => !t.includes("Later."));
+    // what was typed is in one of the versions: the one kept before the restore
+    const versions = await page.evaluate(async () => {
+      const get = (url: string) => fetch(url).then((x) => x.json());
+      const all = (await get("/api/versions?path=one%2Fone.md")) as { versions: { id: string }[] };
+      return Promise.all(all.versions.map((v) => get(`/api/version-diff?id=${v.id}&path=one%2Fone.md`)));
+    });
+    assert.ok(
+      versions.some((v) => JSON.stringify(v).includes("Typed.")),
+      "the typed text is kept",
+    );
+  } finally {
+    await close();
+  }
+});
+
 // A kept text stays made on the text it was typed on (malachite#523): the file written meanwhile (another window, a
 // Git pull) is merged with it, or asked about, never written over.
 const elsewhere = (file: string, from: string, to: string) =>

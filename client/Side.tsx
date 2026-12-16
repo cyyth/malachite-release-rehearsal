@@ -246,6 +246,7 @@ export function RestoreDialog({
   path,
   onClose,
   onRestored,
+  saveFirst,
   fail,
 }: {
   version: Version;
@@ -254,6 +255,8 @@ export function RestoreDialog({
   onClose: () => void;
   /** The restore is done: the files that came back (what the version changed). */
   onRestored: (files: string[]) => void;
+  /** Saves what is typed in the files it writes over; false: one couldn't be, and nothing is restored. */
+  saveFirst: (over: (path: string) => boolean) => Promise<boolean>;
   fail: (e: unknown, title?: string) => number;
 }) {
   const when = version.time.slice(0, 16).replace("T", " ");
@@ -315,8 +318,12 @@ export function RestoreDialog({
       setLoading(false);
     });
   };
-  const restore = () => {
+  const restore = async () => {
     setBusy(true);
+    // the files it writes over: the version's, or all under `path` while their list is still being asked for
+    const over = (p: string) =>
+      p === path || (sum ? sum.files.some((f) => f.path === p) : !path || p.startsWith(`${path}/`));
+    if (!(await saveFirst(over))) return setBusy(false);
     api.restoreVersion(version.id, path).then(
       () => {
         onClose();

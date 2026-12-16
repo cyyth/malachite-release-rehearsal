@@ -1728,6 +1728,25 @@ export const MESSAGES = msg([
     fix: "If the hub came from someone else, don't trust that version. A name of your own that only Windows can't take is restored on Linux or a Mac.",
   },
   {
+    id: "malachite.msg.restore-stopped",
+    level: "error",
+    from: "server",
+    title: "Restore stopped part way: {error}. Some files are the version's now; how all were before is a version too",
+    params: { error: "why it stopped" },
+    meaning:
+      "Restore writes one file after the other. One couldn't be written: those before it are as the version has them, the rest as before.",
+    fix: "Once the reason is fixed, restore the version again. To go back, restore the version saved before the restore.",
+  },
+  {
+    id: "malachite.msg.restore-unsaved",
+    level: "error",
+    from: "page",
+    title: "Nothing was restored: {name} has text that isn't saved",
+    params: { name: "the file's name" },
+    meaning: "Restore writes over that file, and what you typed in it couldn't be saved first, so no version holds it.",
+    fix: "Save it (Ctrl S), or close the note and choose Don't save; then restore again.",
+  },
+  {
     id: "malachite.msg.disk-full",
     level: "error",
     from: "server",

@@ -266,6 +266,19 @@ test("restoring a version on a full disk: each file stays as it was, and the rea
     assert.equal(String(read("data/run.sh")), "#!/bin/sh\n", "a file that wasn't there any more");
     if (process.platform !== "win32") assert.ok(fs.statSync(at("data/run.sh")).mode & 0o100, "still runnable");
     assert.equal(String(read("since.md")), "added since\n", "one added since stays");
+    // the disk fills after the first file: that one is the version's, and the message says it stopped part way
+    fs.writeFileSync(at("a.md"), "# Four\n");
+    fs.writeFileSync(at("data/rig.png"), newer);
+    const half = fullDisk("rig.png");
+    try {
+      const r = await post("/api/versions/restore", { id, path: "" });
+      assert.equal(r.id, "malachite.msg.restore-stopped");
+      assert.match(String(r.error), /^Restore stopped part way: .*the disk is full.*Some files are the version's now/);
+      assert.equal(String(read("a.md")), "# One\n\nthe first words\nand more\n");
+      assert.ok(read("data/rig.png").equals(newer));
+    } finally {
+      half();
+    }
     const gone = await post("/api/versions/restore", { id, path: "since.md" });
     assert.equal(gone.error, "since.md is not in that version");
     // the version before the restore can't be made: said without the Git command, and nothing changes

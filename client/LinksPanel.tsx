@@ -1,11 +1,12 @@
 // The notes page's right panel: the open note's links, its versions (Restore) and its place in the graph.
-import { Panel, type usePanelFit } from "@paperboatlab/ui";
+import { Panel, type Toast, type usePanelFit } from "@paperboatlab/ui";
+import { baseName } from "@paperboatlab/ui/workspace";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { api, type Item, type Links, type NoteData, type Version } from "./api.ts";
 import { createPath } from "./create.ts";
 import { HubGraph, type Link } from "./Graph.tsx";
-import { HELP } from "./help.ts";
+import { HELP, toast } from "./help.ts";
 import { LinksCard, RestoreDialog } from "./Side.tsx";
 import { LINKS_W } from "./widths.ts";
 
@@ -29,6 +30,9 @@ export type LinksPanelProps = {
   /** Its width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
   width: number;
   onWidth: (width: number) => void;
+  saveAll: (paths?: string[]) => Promise<boolean>;
+  unsavedFiles: () => string[];
+  show: (t: Omit<Toast, "id">) => number;
 };
 
 export function LinksPanel(o: LinksPanelProps) {
@@ -51,7 +55,18 @@ export function LinksPanel(o: LinksPanelProps) {
     t,
     width,
     onWidth,
+    saveAll,
+    show,
+    unsavedFiles,
   } = o;
+  /** What is typed and not yet saved in the files a restore writes over is saved first, so that the version it keeps
+   *  holds it; false, and nothing is restored, when it can't be (malachite#541). */
+  const saveFirst = async (over: (path: string) => boolean) => {
+    if (await saveAll(unsavedFiles().filter(over))) return true;
+    const left = unsavedFiles().find(over);
+    if (left) show(toast("malachite.msg.restore-unsaved", { name: baseName(left) }));
+    return !left;
+  };
   // the version Restore was asked for, and what it would bring back (the note, or "" for the whole hub)
   const [restore, setRestore] = useState<{ v: Version; path: string } | null>(null);
   /** The restore is done and brought back these files: the note shown is read again when it is one of them, as it
@@ -100,6 +115,7 @@ export function LinksPanel(o: LinksPanelProps) {
             path={restore.path}
             onClose={() => setRestore(null)}
             onRestored={restored}
+            saveFirst={saveFirst}
             fail={fail}
           />,
           document.body,

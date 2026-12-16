@@ -64,7 +64,7 @@ export function useDraft(o: {
   }, [unwritten]);
 
   const saved = useRef(""); // "<path>:<mtime>" of this page's last save: its watcher event is not news
-  const saveNote = useRef<number | undefined>(undefined); // a failed save's toast; the next save that works ends it
+  const failures = useRef(new Map<string, number>()); // each file's failed save's toast; its next save that works ends it
   const timer = useRef<number | undefined>(undefined);
   /** Saves go one at a time, so none is taken for another's change. */
   const chain = useRef(Promise.resolve());
@@ -147,13 +147,15 @@ export function useDraft(o: {
         }
         if (draft.current?.path === p && draft.current.text === text) dropDraft(); // typed on while it saved: that stays to save next
         on.current.onSaved(p);
-        if (saveNote.current) show({ id: saveNote.current, ...toast("malachite.msg.saved-again", { path: p }) });
-        saveNote.current = undefined;
+        const said = failures.current.get(p);
+        if (said) show({ id: said, ...toast("malachite.msg.saved-again", { path: p }) });
+        failures.current.delete(p);
       } catch (e) {
-        saveNote.current = show({
-          id: saveNote.current,
-          ...toast("malachite.msg.save-failed", { name: baseName(p), error: (e as Error).message ?? String(e) }),
-        });
+        const error = (e as Error).message ?? String(e);
+        failures.current.set(
+          p,
+          show({ id: failures.current.get(p), ...toast("malachite.msg.save-failed", { name: baseName(p), error }) }),
+        );
       } finally {
         saving.current = null;
       }
