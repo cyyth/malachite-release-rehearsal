@@ -1093,6 +1093,11 @@
       "title": "too large"
     },
     {
+      "id": "malachite.msg.restore-unsafe",
+      "kind": "message",
+      "title": "Nothing was restored: this version holds a path that can't safely be written: {path}"
+    },
+    {
       "id": "malachite.msg.disk-full",
       "kind": "message",
       "title": "there is no space left on the disk"

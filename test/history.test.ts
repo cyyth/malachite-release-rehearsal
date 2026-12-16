@@ -337,3 +337,48 @@ test("the API: a version diff, a checkpoint, and versions that wait for the file
       await new Promise((r) => server.close(r));
     }
   }));
+
+test("Restore of many files reads them in batches, each file whole, with the line endings Git is set to", () =>
+  on(tmp("pb-"), "lab", () => {
+    const hub = new Hub(tmp("hub-")),
+      h = new History(hub),
+      at = (i: number) => path.join(hub.root, "many", `${i}.txt`),
+      names = [...Array(450).keys()];
+    fs.mkdirSync(path.join(hub.root, "many"));
+    for (const i of names) fs.writeFileSync(at(i), `file ${i}\nsecond line\n`);
+    fs.writeFileSync(path.join(hub.root, "many", "empty.txt"), "");
+    const first = h.save() as string;
+    for (const i of names) fs.writeFileSync(at(i), "changed\n");
+    fs.writeFileSync(path.join(hub.root, "many", "empty.txt"), "not empty\n");
+    // Git writes CRLF on a checkout: what it hands over is longer than what it keeps
+    const env = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "true" };
+    Object.assign(process.env, env);
+    try {
+      h.restore(first, "many");
+    } finally {
+      for (const k of Object.keys(env)) delete process.env[k];
+    }
+    for (const i of names) assert.equal(fs.readFileSync(at(i), "utf8"), `file ${i}\r\nsecond line\r\n`);
+    assert.equal(fs.readFileSync(path.join(hub.root, "many", "empty.txt"), "utf8"), "");
+  }));
+
+test("a file's path is a name to Git, never a pattern: Restore and Versions take that file only", () =>
+  on(tmp("pb-"), "lab", () => {
+    const hub = new Hub(tmp("hub-")),
+      h = new History(hub),
+      // Windows has no ":" in a name
+      odd = ["[g]lob.md", ...(process.platform === "win32" ? [] : [":(top).md", "a*.md"])],
+      all = [...odd, "glob.md", "ab.md"],
+      read = (f: string) => fs.readFileSync(path.join(hub.root, f), "utf8");
+    for (const f of all) fs.writeFileSync(path.join(hub.root, f), "one\n");
+    const first = h.save() as string;
+    for (const f of all) fs.writeFileSync(path.join(hub.root, f), "two\n");
+    h.save();
+    for (const f of odd) {
+      h.restore(first, f);
+      assert.equal(read(f), "one\n", f);
+      assert.equal(h.versions(f).length, 3, f);
+      assert.equal(read("glob.md"), "two\n", f);
+      assert.equal(read("ab.md"), "two\n", f);
+    }
+  }));
