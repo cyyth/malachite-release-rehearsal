@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { withLock } from "./fileLock.ts";
-import { HubError, machine, type Hub } from "./hub.ts";
+import { HubError, machine, writeWhole, type Hub } from "./hub.ts";
 import { paperboatHome } from "./knownHubs.ts";
 import { say } from "../shared/messages.ts";
 import type { VersionDiffFile } from "../shared/types.ts";
@@ -71,6 +71,7 @@ export class History {
       maxBuffer: 1 << 30, // a status of 30 000 new files is past the default 1 MiB
       env: {
         ...process.env,
+        LC_ALL: "C", // its reasons are read (plainGit)
         GIT_DIR: this.gitDir,
         GIT_WORK_TREE: this.hub.root,
         GIT_AUTHOR_NAME: this.hub.author,
@@ -324,18 +325,63 @@ export class History {
     return rel === undefined ? "." : inside(rel);
   }
 
-  /** A file or folder (or the whole hub) as it was in a version; the current one stays a version too. */
+  /** A file or folder (or the whole hub) as it was in a version; the current one stays a version too. Each file is
+   *  written whole or stays as it was. */
   restore(id: string, rel = ""): string | null {
     this.hub.writable(...(rel ? [rel] : []));
     if (!this.ok) throw new Error("this hub keeps no versions");
     if (!/^[0-9a-f]{7,40}$/.test(id)) throw new Error(`no version ${id}`);
-    this.save("Before a restore");
-    this.git("checkout", id, "--", rel || ".");
+    try {
+      this.save("Before a restore");
+      this.checkout(id, rel || ".");
+    } catch (e) {
+      throw plainGit(e);
+    }
     // views/ of a version from before they moved to .malachite/views/: moved again, and in place of the view of that
     // name (Restore is the hub as it was; the state before it was saved first), so there are never two
     this.hub.moveViews(this.restoredViews(id, rel));
     const when = this.git("log", "-1", "--format=%aI", id).trim().slice(0, 16).replace("T", " ");
-    return this.save(`Restored ${rel || "the hub"} from ${when}`);
+    try {
+      return this.save(`Restored ${rel || "the hub"} from ${when}`);
+    } catch (e) {
+      console.error(`malachite: history: ${(e as Error).message}`); // the files are back: the next version has them
+      return null;
+    }
+  }
+
+  /** `git checkout <id> -- <under>` by hand: Git writes in place, so a full disk would cut a file short (malachite#534).
+   *  The files that differ from now (just saved as a version) are written as the version has them; one added since
+   *  stays. */
+  private checkout(id: string, under: string) {
+    if (under !== "." && !this.git("ls-tree", "--name-only", id, "--", under))
+      throw new HubError(say("malachite.msg.bad-request", { why: `${under} is not in that version` }));
+    // ":<mode> <mode> <sha> <sha> <status>", then the path, each ended by a NUL
+    const diff = this.git("diff", "--raw", "-z", "--no-renames", "HEAD", id, "--", under).split("\0");
+    for (let i = 0; i + 1 < diff.length; i += 2) {
+      const mode = diff[i].split(" ")[1];
+      if (mode === "000000" || mode === "160000") continue; // not in the version; a repository of its own
+      const rel = diff[i + 1],
+        abs = path.join(this.hub.root, rel),
+        link = mode === "120000",
+        // --filters: with the line endings a checkout gives it
+        bytes = this.run(["cat-file", link ? "blob" : "--filters", `${id}:${rel}`]);
+      // as Git does: a file or a link where the version has a folder makes way, and a folder where it has a file
+      let dir = this.hub.root;
+      for (const part of rel.split("/").slice(0, -1)) {
+        dir = path.join(dir, part);
+        if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === false) fs.rmSync(dir);
+      }
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      const clear = () => {
+        if (fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) fs.rmSync(abs, { recursive: true });
+      };
+      if (link && process.platform !== "win32") {
+        const tmp = `${abs}.${process.pid}.tmp`;
+        fs.symlinkSync(bytes.toString("utf8"), tmp);
+        clear();
+        fs.renameSync(tmp, abs);
+      } else writeWhole(abs, bytes, mode === "100755" ? 0o777 : undefined, clear);
+    }
   }
 
   /** This machine's history, packed in one file in the hub (written whole, then renamed). */
@@ -380,6 +426,24 @@ export class History {
     }
     return joined;
   }
+}
+
+/** A Git command's failure without the command: a full disk or a read-only one as the system's own bare line (the
+ *  server words it), else Git's last line. Anything else as it is. */
+function plainGit(e: unknown): unknown {
+  const out = String((e as { stderr?: unknown }).stderr ?? "").trim();
+  if (!out) return e;
+  const code = /no space left|quota exceeded/i.test(out)
+    ? "ENOSPC"
+    : /permission denied|insufficient permission|read-only file system/i.test(out)
+      ? "EACCES"
+      : "";
+  if (code) return Object.assign(new Error(`${code}: ${out}`), { code });
+  const why = out
+    .split("\n")
+    .pop()!
+    .replace(/^(fatal|error): /, "");
+  return new HubError(say("malachite.msg.server-failed", { error: why }), 500);
 }
 
 /** What changed, in words, from `git status --porcelain` lines: "Edited notes/a.md", "Added 3 files: …". */

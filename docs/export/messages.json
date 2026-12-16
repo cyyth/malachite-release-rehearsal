@@ -1977,6 +1977,22 @@
       "fix": "Split it; a note's text this large belongs in files beside it."
     },
     {
+      "id": "malachite.msg.disk-full",
+      "level": "error",
+      "from": "server",
+      "title": "there is no space left on the disk",
+      "meaning": "The disk holding the file is full, or your quota on it is used up. The file is as it was before.",
+      "fix": "Free some space (emptying Files' trash frees what it holds), then try again."
+    },
+    {
+      "id": "malachite.msg.write-denied",
+      "level": "error",
+      "from": "server",
+      "title": "no permission for that: the file or its folder is read-only, or another user's",
+      "meaning": "The system refused the change. The file is as it was before.",
+      "fix": "Make the file and its folder writable for you, then try again."
+    },
+    {
       "id": "malachite.msg.server-failed",
       "level": "error",
       "from": "server",

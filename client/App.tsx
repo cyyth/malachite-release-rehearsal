@@ -233,29 +233,30 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const checkpoint = useCallback(() => void api.checkpointHistory().catch(() => {}), []);
   const typedIn = useRef(new Set<string>()); // the files typed in since their last version
   // what is typed and not yet saved (useDraft.ts): saved 700 ms after the last key, on Ctrl S, and before what needs it
-  const { draft, dirty, saved, flush, typed, dropDraft } = useDraft({
-    locked: () => lockedRef.current,
-    onSaved: (p) => {
-      if (extOf(p) === "md")
-        api.note(p).then(
-          (n) => currentRef.current === p && setNote(n),
-          () => {},
-        ); // the note as saved (properties, cells)
-    },
-    onTyped: (path, text, first) => {
-      typedIn.current.add(path);
-      if (first) keep(path); // the first key in this file keeps a preview, even while another file's draft still saves
-      if (extOf(path) === "md") {
-        // the properties table follows the front matter: redrawn only when it changes
-        const m = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(text),
-          f = m ? m[0] : "",
-          o = frontRef.current;
-        if (!o || o.path !== path || o.text !== f) setFront({ path, text: f });
-      }
-    },
-    show,
-    asking: !!unsaved,
-  });
+  const { draft, dirty, others, saved, flush, typed, dropDraft, dropAll, unsavedFiles, saveAll, showDraft, written } =
+    useDraft({
+      locked: () => lockedRef.current,
+      onSaved: (p) => {
+        if (extOf(p) === "md")
+          api.note(p).then(
+            (n) => currentRef.current === p && setNote(n),
+            () => {},
+          ); // the note as saved (properties, cells)
+      },
+      onTyped: (path, text, first) => {
+        typedIn.current.add(path);
+        if (first) keep(path); // the first key in this file keeps a preview, even while another file's draft still saves
+        if (extOf(path) === "md") {
+          // the properties table follows the front matter: redrawn only when it changes
+          const m = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(text),
+            f = m ? m[0] : "",
+            o = frontRef.current;
+          if (!o || o.path !== path || o.text !== f) setFront({ path, text: f });
+        }
+      },
+      show,
+      asking: !!unsaved,
+    });
   const { answerHub, hubNeeds, installNeeds, needs, needsHub } = useHubNeeds({ fail, show });
   const currentRef = useRef(current);
   currentRef.current = current;
@@ -265,7 +266,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const plainView = useRef<EditorView | null>(null);
-  docStates.hold = (p) => p === currentRef.current || pinned.has(p) || draft.current?.path === p;
+  docStates.hold = (p) => p === currentRef.current || pinned.has(p) || unsavedFiles().includes(p);
   const sessionNote = useRef<Partial<Record<Lang, number>>>({});
 
   const wsId = ws?.hub ?? null;
@@ -367,9 +368,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     currentRef,
     docStates,
     draft,
-    dropDraft,
+    dropAll,
     fail,
-    flush,
     liveView: () => liveView.current,
     loadRecent,
     modeRef,
@@ -390,6 +390,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     setRuns,
     setTree,
     show,
+    showDraft,
     wsId,
   });
 
@@ -423,10 +424,11 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const { closeTabs, glance, keep, open } = useTabActions({
     currentRef,
     editor,
-    flush,
     loadRecent,
+    saveAll,
     setMode,
     strip,
+    unsavedFiles,
   });
   useEffect(() => {
     const pg = new URLSearchParams(location.search).get("page");
@@ -437,8 +439,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   useEffect(() => {
     const was = left.current;
     left.current = current;
-    if (was && was !== current && typedIn.current.delete(was)) void flush.current().then(checkpoint);
-  }, [current, flush, checkpoint]);
+    if (was && was !== current && typedIn.current.delete(was)) void written(was).then(checkpoint);
+  }, [current, written, checkpoint]);
   // Ctrl S, wherever the key is heard (the editor's own key, the window's Save): the save comes first, then the version
   useEffect(() => {
     const save = (e: KeyboardEvent) => {
@@ -532,10 +534,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     currentRef,
     dirty,
     docStates,
-    draft,
     entries,
     fail,
-    flush,
     glance,
     items,
     keep,
@@ -555,6 +555,9 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     tree,
     ws,
     wsId,
+    others,
+    saveAll,
+    unsavedFiles,
   });
   useEffect(() => setRevealed(null), [current]);
 
@@ -590,6 +593,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     show,
     step,
     ws,
+    saveAll,
   });
   // the contents' fixes: a ghost row's menu, a drag in contents order, the rename prompts (tocFixes.ts)
   const titles = useMemo(() => new Map(items.filter((i) => i.type === "md").map((i) => [i.path, i.title])), [items]);
@@ -712,6 +716,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     show,
     ws,
     wsRef,
+    saveAll,
+    unsavedFiles,
   });
 
   const {
@@ -891,6 +897,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
 
                 <NoteBay
                   {...{
+                    others,
                     actions,
                     apps,
                     blockRun,
@@ -1009,12 +1016,14 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         />
         <OpenDialogs
           {...{
+            dropAll,
+            saveAll,
+            unsavedFiles,
             copyExample,
             current,
             describe,
             dropDraft,
             entries,
-            flush,
             hubs,
             nameFromTemplate,
             newHub,

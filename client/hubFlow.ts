@@ -35,6 +35,8 @@ export type HubFlowOf = {
   current: string | null;
   draft: RefObject<Draft | null>;
   dropDraft: (path?: string) => void;
+  saveAll: (paths?: string[]) => Promise<boolean>;
+  unsavedFiles: () => string[];
   example: { id: string; name?: string } | undefined;
   examples: Example[];
   fail: (e: unknown, title?: string) => number;
@@ -63,6 +65,8 @@ export function useHubFlow(o: HubFlowOf) {
     current,
     draft,
     dropDraft,
+    saveAll,
+    unsavedFiles,
     example,
     examples,
     fail,
@@ -100,21 +104,24 @@ export function useHubFlow(o: HubFlowOf) {
   /** A folder or a file by its path: its hub opens; a plain folder asks to become one (NotAHub). Start, the
    *  well and Open a hub show it opening until it is open (a big hub indexes first), and a failure in place. */
   const openPath = (p: string, make = false) => {
-    flush.current();
-    opener
-      .open({ name: baseName(p), path: p }, () => api.enter({ path: p, make }).then(enter))
-      .catch((e) => {
-        const nh = (e as { body?: { notHub?: { name: string; path: string } } }).body?.notHub;
-        if (nh) {
-          opener.clear();
-          setDlg("");
-          setNotHub(nh);
-        } else fail(e);
-      });
+    const go = () =>
+      opener
+        .open({ name: baseName(p), path: p }, () => api.enter({ path: p, make }).then(enter))
+        .catch((e) => {
+          const nh = (e as { body?: { notHub?: { name: string; path: string } } }).body?.notHub;
+          if (nh) {
+            opener.clear();
+            setDlg("");
+            setNotHub(nh);
+          } else fail(e);
+        });
+    if (!unsavedFiles().length) return void go();
+    void saveAll().then((ok) => (ok ? go() : setDlg(""))); // a text that can't be saved keeps this hub open
   };
   /** What is typed and not yet saved asks first (Save, Don't save, Cancel), then `then` runs. */
   const guard = (closing: string | undefined, then: () => void) => {
-    if (draft.current && current) setUnsaved({ closing, then });
+    const typed = unsavedFiles();
+    if (closing ? typed.length : current && typed.includes(current)) setUnsaved({ closing, then });
     else then();
   };
   const switchHub = (id: string) =>
@@ -127,7 +134,7 @@ export function useHubFlow(o: HubFlowOf) {
   const closeFile = () =>
     current &&
     guard(undefined, () => {
-      dropDraft();
+      dropDraft(current);
       closeTabs([current]);
     });
   const newHub = () =>

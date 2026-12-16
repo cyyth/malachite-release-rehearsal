@@ -1093,6 +1093,16 @@
       "title": "too large"
     },
     {
+      "id": "malachite.msg.disk-full",
+      "kind": "message",
+      "title": "there is no space left on the disk"
+    },
+    {
+      "id": "malachite.msg.write-denied",
+      "kind": "message",
+      "title": "no permission for that: the file or its folder is read-only, or another user's"
+    },
+    {
       "id": "malachite.msg.server-failed",
       "kind": "message",
       "title": "{error}"

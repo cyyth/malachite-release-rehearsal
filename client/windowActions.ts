@@ -25,6 +25,7 @@ export type WindowActionsOf = {
   draft: RefObject<Draft | null>;
   fail: (e: unknown, title?: string) => number;
   flush: RefObject<() => Promise<void>>;
+  saveAll: () => Promise<boolean>;
   glance: (p: string) => void;
   hub: HubConf | null;
   keep: (p: string | null) => void;
@@ -47,6 +48,7 @@ export function useWindowActions(o: WindowActionsOf) {
     draft,
     fail,
     flush,
+    saveAll,
     glance,
     hub,
     keep,
@@ -113,10 +115,7 @@ export function useWindowActions(o: WindowActionsOf) {
         .then((s) => setSwitcher(switchItems(s, recent, ws.root, "malachite")));
   };
   /** What is typed saved first (Switch app…, Back through a morph); a save that didn't go through stays here. */
-  const settle = async () => {
-    if (draft.current) await flush.current();
-    return !draft.current;
-  };
+  const settle = () => saveAll();
   const switchTo = (it: Extract<SwitchItem, { kind: "app" }>) =>
     openInApp(
       { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file },

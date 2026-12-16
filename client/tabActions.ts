@@ -8,14 +8,15 @@ import { useLayout, useTabs } from "./state/context.tsx";
 export type TabActionsOf = {
   currentRef: RefObject<string | null>;
   editor: EditorSettings;
-  flush: RefObject<() => Promise<void>>;
   loadRecent: () => Promise<void>;
+  saveAll: (paths?: string[]) => Promise<boolean>;
   setMode: Dispatch<SetStateAction<Mode>>;
   strip: string[];
+  unsavedFiles: () => string[];
 };
 
 export function useTabActions(o: TabActionsOf) {
-  const { currentRef, editor, flush, loadRecent, setMode, strip } = o;
+  const { currentRef, editor, loadRecent, saveAll, setMode, strip, unsavedFiles } = o;
   const { tabs, setTabs, current, setCurrent, preview, setPreview, pinned, setPinned } = useTabs();
   const { setPage } = useLayout();
   /** Opens a file in a tab (to the side: kept, beside the current one, not shown); a note opens in Blocks unless asked
@@ -53,13 +54,25 @@ export function useTabActions(o: TabActionsOf) {
     document.addEventListener("pointerdown", press, true);
     return () => document.removeEventListener("pointerdown", press, true);
   }, [keep]);
-  /** Closes tabs (kit tabs.ts): what is typed in the shown one is saved first; its neighbour shows. */
+  /** Closes tabs (kit tabs.ts): what is typed in them is saved first, a tab whose text can't be saved stays, and a
+   *  closed shown one's neighbour shows. */
+  const shown = useRef({ strip, current });
+  shown.current = { strip, current };
   const closeTabs = (paths: string[]) => {
-    if (current && paths.includes(current)) flush.current();
-    const next = afterClose(strip, current, paths);
-    setTabs(next.tabs);
-    setCurrent(next.current);
-    setPinned((s) => new Set([...s].filter((t) => !paths.includes(t))));
+    const close = (gone: string[]) => {
+      const { strip, current } = shown.current;
+      const next = afterClose(strip, current, gone);
+      setTabs(next.tabs);
+      setCurrent(next.current);
+      setPinned((s) => new Set([...s].filter((t) => !gone.includes(t))));
+    };
+    const typed = unsavedFiles().filter((p) => paths.includes(p));
+    if (!typed.length) return close(paths);
+    void saveAll(typed).then(() => {
+      const left = unsavedFiles();
+      const gone = paths.filter((p) => !left.includes(p));
+      if (gone.length) close(gone);
+    });
   };
   return { closeTabs, glance, keep, open };
 }

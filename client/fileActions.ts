@@ -30,7 +30,6 @@ import type { Link } from "./Graph.tsx";
 import { HELP, toast } from "./help.ts";
 import { useDialogs, useLayout, useTabs } from "./state/context.tsx";
 import { templateAskNote, type TemplateRow } from "./templateWords.ts";
-import type { Draft } from "./useDraft.ts";
 
 /** The window's file actions, for the ⋯ on a link or an embed in a note (malachite#327). The editor's menus are
  *  drawn by BlockEditor, which isn't given the page's props; one window works in one hub, so the actions drawn last
@@ -65,10 +64,11 @@ export type FileActionsOf = {
   currentRef: RefObject<string | null>;
   dirty: boolean;
   docStates: DocStates;
-  draft: RefObject<Draft | null>;
+  others: ReadonlySet<string>;
+  saveAll: (paths?: string[]) => Promise<boolean>;
+  unsavedFiles: (under?: string) => string[];
   entries: FileEntry[];
   fail: (e: unknown, title?: string) => number;
-  flush: RefObject<() => Promise<void>>;
   glance: (p: string) => void;
   items: Item[];
   keep: (p: string | null) => void;
@@ -112,10 +112,11 @@ export function useFileActions(o: FileActionsOf) {
     dirty,
     dismiss,
     docStates,
-    draft,
+    others,
+    saveAll,
+    unsavedFiles,
     entries,
     fail,
-    flush,
     glance,
     items,
     keep,
@@ -167,7 +168,7 @@ export function useFileActions(o: FileActionsOf) {
   const sealedShown = useRef(new Map<string, number>());
   const fileSteps = useFileHistory(fileOps(prune.current), {
     show,
-    before: () => (draft.current ? flush.current() : undefined),
+    before: () => (unsavedFiles().length ? saveAll().then(() => {}) : undefined),
     follow: {
       moved: (from, to) => {
         movedTo(from, to);
@@ -322,9 +323,9 @@ export function useFileActions(o: FileActionsOf) {
     return true;
   };
   /** Typing not saved yet in what a step takes (the file, or one in the folder) is saved first: the save that was
-   *  waiting would otherwise write it back at the old path once the file has moved or gone to the trash. */
-  const savedFirst = (p: string) =>
-    draft.current && under(draft.current.path, p) ? flush.current() : Promise.resolve();
+   *  waiting would otherwise write it back at the old path once the file has moved or gone to the trash. False when
+   *  it can't be saved: the step doesn't happen, and the text stays. */
+  const savedFirst = (p: string) => saveAll(unsavedFiles(p));
   /** How many files a folder holds, by the tree the server sent. */
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -366,28 +367,30 @@ export function useFileActions(o: FileActionsOf) {
   /** A rename or a move (Rename…, a drag): one step, with what it carried (a note's diagrams) and the links it
    *  rewrote (those that named the file now name it where it is; undo takes both back). True once moved. */
   const moveFile = (from: string, to: string) =>
-    savedFirst(from)
-      .then(() => api.move(from, to))
-      .then(
-        (r) => {
-          movedTo(from, to);
-          reload();
-          step({ kind: "move", items: [{ from, to, expect: r.expect }], carried: r.carried });
-          if (r.links.links)
-            show(
-              toast("malachite.msg.links-rewritten", {
-                links: count(r.links.links, "link"),
-                notes: count(r.links.notes.length, "note"),
-              }),
-            );
-          sealedLinks(r.links, from);
-          return true;
-        },
-        (e) => {
-          fail(e);
-          return false;
-        },
-      );
+    savedFirst(from).then((ok) =>
+      !ok
+        ? false
+        : api.move(from, to).then(
+            (r) => {
+              movedTo(from, to);
+              reload();
+              step({ kind: "move", items: [{ from, to, expect: r.expect }], carried: r.carried });
+              if (r.links.links)
+                show(
+                  toast("malachite.msg.links-rewritten", {
+                    links: count(r.links.links, "link"),
+                    notes: count(r.links.notes.length, "note"),
+                  }),
+                );
+              sealedLinks(r.links, from);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          ),
+    );
   /** A folder's icon: one step of undo in Files, back to the one it had. */
   const iconTo = (p: string, icon: string | undefined) => api.setIcon(p, icon).then(() => reload());
   const actions: FileActions = {
@@ -439,13 +442,15 @@ export function useFileActions(o: FileActionsOf) {
     trash: (p) =>
       own(p)
         ? refuse(p)
-        : savedFirst(p)
-            .then(() => api.trash(p))
-            .then((r) => {
-              trashedHere(p);
-              reload();
-              step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
-            }, fail),
+        : savedFirst(p).then((ok) =>
+            !ok
+              ? undefined
+              : api.trash(p).then((r) => {
+                  trashedHere(p);
+                  reload();
+                  step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+                }, fail),
+          ),
     seal: (p) =>
       setAsk({
         help: HELP.seal,
@@ -453,7 +458,8 @@ export function useFileActions(o: FileActionsOf) {
         ok: "Seal",
         danger: true,
         note: "Its body is frozen and hashed; afterwards it only takes annotations, and corrections go in a new note.",
-        run: () => api.seal(p).then(() => load(p), fail),
+        // never sealed without what is typed in it: a sealed note takes no later save
+        run: () => savedFirst(p).then((ok) => (ok ? api.seal(p).then(() => load(p), fail) : undefined)),
       }),
     copy,
     reveal: (p) => {
@@ -498,7 +504,7 @@ export function useFileActions(o: FileActionsOf) {
     const e = entries.find((x) => x.path === p);
     return tabMenu(
       p,
-      { tabs: strip, pinned, preview, dirty: (t) => t === current && dirty },
+      { tabs: strip, pinned, preview, dirty: (t) => (t === current && dirty) || others.has(t) },
       {
         keep,
         close: closeTabs,

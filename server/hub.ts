@@ -295,6 +295,30 @@ export function withName(text: string, name: string): string {
   return lines.join("\n");
 }
 
+/** A file written whole: into a temporary file beside it, then renamed over it. A write that fails half way (a full
+ *  disk) leaves the file as it was, and nothing beside it. `mode`: the new file's; `clear`: run once it is whole,
+ *  before it takes its place. */
+export function writeWhole(abs: string, data: string | Buffer, mode?: number, clear?: () => void) {
+  const tmp = `${abs}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, data, mode === undefined ? undefined : { mode });
+    clear?.();
+    fs.renameSync(tmp, abs);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+/** A file that isn't there yet, never over one that is (EEXIST); one cut off half way doesn't stay. */
+function writeNew(abs: string, text: string) {
+  try {
+    fs.writeFileSync(abs, text, { flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") fs.rmSync(abs, { force: true });
+    throw e;
+  }
+}
+
 /** A copy of a hub made a hub of its own (an example's Copy): a new id, so it isn't a second root
  *  of the original's (hubs.toml keeps one root per id, and the history's Git folder is by id), and none of what
  *  the original's machines left in `.malachite/` (the log, the history bundles, outputs, trash, serving.pid). */
@@ -304,7 +328,7 @@ export function detach(root: string) {
   for (const f of fs.readdirSync(dir))
     if (!OWN_FILES.includes(f) && f !== "views" && f !== "icons.toml")
       fs.rmSync(path.join(dir, f), { recursive: true, force: true }); // the views and the folder icons are the hub's own
-  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^id\s*=.*$/m, `id = "${newId("h")}"`));
+  writeWhole(file, fs.readFileSync(file, "utf8").replace(/^id\s*=.*$/m, `id = "${newId("h")}"`));
 }
 
 /** What makes a note this one and no other, never taken from a template: its id, time, author and
@@ -670,9 +694,13 @@ export class Hub {
     const to = path.join(this.root, ".malachite", "log", machine());
     fs.mkdirSync(to, { recursive: true });
     for (const f of months) {
-      if (fs.existsSync(path.join(to, f)))
-        fs.appendFileSync(path.join(to, f), fs.readFileSync(path.join(old, f))), fs.rmSync(path.join(old, f));
-      else fs.renameSync(path.join(old, f), path.join(to, f));
+      if (fs.existsSync(path.join(to, f))) {
+        writeWhole(
+          path.join(to, f),
+          Buffer.concat([path.join(to, f), path.join(old, f)].map((x) => fs.readFileSync(x))),
+        );
+        fs.rmSync(path.join(old, f));
+      } else fs.renameSync(path.join(old, f), path.join(to, f));
     }
     if (!fs.readdirSync(old).length) fs.rmdirSync(old); // the user's own files there stay
     return true;
@@ -944,9 +972,7 @@ export class Hub {
 
   private put(abs: string, text: string) {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const tmp = `${abs}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, abs);
+    writeWhole(abs, text);
   }
 
   /** A new note with its id, time and author set by the app; a free name if this one is taken. Or one from a template
@@ -983,7 +1009,7 @@ export class Hub {
     if (!body.startsWith("\n")) body = `\n${body}`;
     const abs = this.resolve(rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, join(props, body), { flag: "wx" });
+    writeNew(abs, join(props, body));
     this.log("note.created", rel, { id: props.id });
     return rel;
   }
@@ -1004,7 +1030,7 @@ export class Hub {
     for (let d = path.dirname(abs); d !== this.root && !fs.existsSync(d); d = path.dirname(d)) dirs.push(this.rel(d));
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     try {
-      fs.writeFileSync(
+      writeNew(
         abs,
         id
           ? join(
@@ -1018,7 +1044,6 @@ export class Hub {
               text,
             )
           : text,
-        { flag: "wx" },
       );
     } catch (e) {
       // made by something else since the check: kept as it is
@@ -1198,7 +1223,7 @@ export class Hub {
     const { props, body } = split(this.read(rel));
     if (props.sealed) throw new HubError(say("malachite.msg.already-sealed", { path: rel }), 409);
     const hash = bodyHash(body);
-    fs.writeFileSync(
+    this.put(
       abs,
       join(
         {
@@ -1226,8 +1251,13 @@ export class Hub {
       ...(details ? { details } : {}),
     };
     const dir = path.join(this.state, "log", machine());
-    fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, `${e.time.slice(0, 7)}.jsonl`), JSON.stringify(e) + "\n");
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, `${e.time.slice(0, 7)}.jsonl`), JSON.stringify(e) + "\n");
+    } catch (err) {
+      // the step it records is done: a log that can't be written (a full disk) doesn't say it failed
+      return console.error(`malachite: ${action} not logged: ${(err as Error).message}`);
+    }
     this.onEvent(e);
   }
 

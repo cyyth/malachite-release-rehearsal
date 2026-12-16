@@ -4,7 +4,7 @@ import { AskDialog, HelpScope } from "@paperboatlab/ui";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { ConnectHub, OpenFile, SaveFile } from "@paperboatlab/ui/hub";
 import { baseName, NotAHub, TypedPath, Unsaved, type useOpening } from "@paperboatlab/ui/workspace";
-import type { JSX, RefObject } from "react";
+import type { JSX } from "react";
 import type { KnownHub, Workspace } from "./api.ts";
 import type { Mode } from "./commands.ts";
 import { extOf } from "./files.tsx";
@@ -18,9 +18,11 @@ export type OpenDialogsProps = {
   copyExample: (to: string) => void;
   current: string | null;
   describe: (e: FileEntry) => JSX.Element | undefined;
+  dropAll: () => void;
   dropDraft: (path?: string) => void;
   entries: FileEntry[];
-  flush: RefObject<() => Promise<void>>;
+  saveAll: (paths?: string[]) => Promise<boolean>;
+  unsavedFiles: () => string[];
   hubs: KnownHub[];
   nameFromTemplate: (t: TemplateRow) => void;
   newHub: () => void;
@@ -38,21 +40,27 @@ export function OpenDialogs(o: OpenDialogsProps) {
     copyExample,
     current,
     describe,
+    dropAll,
     dropDraft,
     entries,
-    flush,
     hubs,
     nameFromTemplate,
     newHub,
     open,
     openPath,
     opener,
+    saveAll,
     saveAs,
     shelf,
     switchHub,
+    unsavedFiles,
     ws,
   } = o;
   const { dlg, notHub, unsaved, ask, picking, setDlg, setNotHub, setUnsaved, setAsk, setPicking } = useDialogs();
+  // what Save and Don't save are about: before the hub goes every file with unsaved text, else the shown one
+  const asked = () => (unsaved?.closing ? unsavedFiles() : current ? [current] : []);
+  const first = asked()[0],
+    more = asked().length - 1;
   return (
     <>
       {dlg === "connect" && (
@@ -140,23 +148,23 @@ export function OpenDialogs(o: OpenDialogsProps) {
           />
         </HelpScope>
       )}
-      {unsaved && current && (
+      {unsaved && first && (
         <HelpScope id={HELP.unsaved}>
           <Unsaved
-            name={baseName(current)}
+            name={more > 0 ? `${baseName(first)} and ${more} more` : baseName(first)}
             closing={unsaved.closing}
             onSave={() => {
-              const then = unsaved.then;
+              const then = unsaved.then,
+                paths = asked();
               setUnsaved(null);
-              flush.current().then(() => {
-                dropDraft();
-                then();
-              });
+              // a save that failed goes no further: the text stays, its toast says why (#530)
+              void saveAll(paths).then((ok) => ok && then());
             }}
             onDiscard={() => {
               const then = unsaved.then;
               setUnsaved(null);
-              dropDraft();
+              if (unsaved.closing) dropAll();
+              else dropDraft(current ?? undefined);
               then();
             }}
             onClose={() => setUnsaved(null)}

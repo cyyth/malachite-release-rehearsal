@@ -39,9 +39,9 @@ export type HubLoadOf = {
   currentRef: RefObject<string | null>;
   docStates: DocStates;
   draft: RefObject<Draft | null>;
-  dropDraft: (path?: string) => void;
+  dropAll: () => void;
+  showDraft: (path: string | null) => void;
   fail: (e: unknown, title?: string) => number;
-  flush: RefObject<() => Promise<void>>;
   liveView: () => EditorView | null;
   loadRecent: () => Promise<void>;
   modeRef: RefObject<Mode>;
@@ -71,9 +71,8 @@ export function useHubLoad(o: HubLoadOf) {
     currentRef,
     docStates,
     draft,
-    dropDraft,
+    dropAll,
     fail,
-    flush,
     liveView,
     loadRecent,
     modeRef,
@@ -94,6 +93,7 @@ export function useHubLoad(o: HubLoadOf) {
     setRuns,
     setTree,
     show,
+    showDraft,
     wsId,
   } = o;
   const { setTabs, current, setCurrent, setPreview, setPinned } = useTabs();
@@ -115,7 +115,7 @@ export function useHubLoad(o: HubLoadOf) {
     setCurrent(wsId ? (readStored(`malachite.tab:${wsId}`, isStr) ?? null) : null);
     setPreview(wsId ? (readStored(`malachite.preview:${wsId}`, isStr) ?? null) : null);
     setPinned(new Set(wsId ? (readStored(`malachite.pinned:${wsId}`, isList) ?? []) : []));
-    dropDraft();
+    dropAll();
     setLog([]);
     setRuns({});
     setTrashOpen(false);
@@ -185,9 +185,8 @@ export function useHubLoad(o: HubLoadOf) {
             }
           }
           setNote(n);
-          setFront(null);
+          if (draft.current?.path !== p) setFront(null);
           setPlain(null);
-          dropDraft(p);
         }, fail);
         api.links(p).then(
           (l) => currentRef.current === p && setLinks(l),
@@ -201,7 +200,6 @@ export function useHubLoad(o: HubLoadOf) {
             if (currentRef.current === p) {
               if (disk && plainView.current) reloadText(plainView.current, s);
               setPlain({ path: p, text: s });
-              dropDraft(p);
             }
           }, fail);
         else setPlain(null);
@@ -214,8 +212,6 @@ export function useHubLoad(o: HubLoadOf) {
     load(current);
   }, [current, load]);
   // another file shows: what was typed in the one before is saved now, to that file
-  useEffect(() => {
-    if (draft.current && draft.current.path !== current) flush.current();
-  }, [current]);
+  useEffect(() => showDraft(current), [current]);
   return { load, pending };
 }

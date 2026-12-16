@@ -43,6 +43,7 @@ export type NoteBayProps = {
   codePalette: EditorPalette;
   ctx: { x: number; y: number; at: number | null } | null;
   dirty: boolean;
+  others: ReadonlySet<string>;
   docStates: DocStates;
   draft: RefObject<Draft | null>;
   dropBlocks: (files: File[]) => Promise<Dropped[]>;
@@ -135,6 +136,7 @@ export function NoteBay(o: NoteBayProps) {
     codePalette,
     ctx,
     dirty,
+    others,
     docStates,
     draft,
     dropBlocks,
@@ -212,7 +214,7 @@ export function NoteBay(o: NoteBayProps) {
             id: p,
             label: baseName(p).replace(/\.md$/, ""),
             pinned: pinned.has(p),
-            dirty: p === current && dirty,
+            dirty: (p === current && dirty) || others.has(p),
             preview: p === preview,
           }))}
         />
@@ -445,7 +447,7 @@ export function NoteBay(o: NoteBayProps) {
                 plainView.current = v;
               }}
               path={current}
-              text={plain}
+              text={plain !== null && draft.current?.path === current ? draft.current.text : plain}
               look={look}
               readOnly={ro || own(current)}
               keys={fileKeys}
