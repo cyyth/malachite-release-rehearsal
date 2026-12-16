@@ -21,3 +21,8 @@ export function wikiLink(
     flags,
   );
 }
+
+/** A link's words where a note's text is read as words (a heading, the search, a group's caption), for `replace` with
+ *  `wikiLink(…, { empty: true })`: its label, else its target, else (`[[#Ports]]`) the heading it names. */
+export const wikiWords = (_m: string, _bang: string, target: string, part?: string, label?: string) =>
+  label ?? (target || (part ?? "").slice(1));

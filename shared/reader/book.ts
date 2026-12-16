@@ -4,7 +4,7 @@
 // server's routes use it for Read mode, and the site export for its files.
 import type { ReaderEntry, ReaderHeading } from "@paperboatlab/ui/reader";
 import type { Contents, Entry } from "./contents.ts";
-import { wikiLink } from "../wikilink.ts";
+import { wikiLink, wikiWords } from "../wikilink.ts";
 import { ROLE } from "./roles.ts";
 import { anchorIds, githubSlug, slug } from "./slug.ts";
 
@@ -159,7 +159,7 @@ export type SearchPage = {
 /** A heading's words as the page shows them: a link or a wiki link as its text, no code or emphasis marks. */
 const headingWords = (raw: string) =>
   raw
-    .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
+    .replace(wikiLink("g", { empty: true }), wikiWords)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(ROLE, "")
     .replace(/[`*]/g, "")
@@ -193,7 +193,7 @@ export function searchPage(path: string, title: string, body: string): SearchPag
     })
     .join(" ")
     .replace(ROLE, "") // a role's markup is no word of the page: its keys are
-    .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
+    .replace(wikiLink("g", { empty: true }), wikiWords)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[#*_`>|$~]+/g, " ")
     .replace(/\s+/g, " ")

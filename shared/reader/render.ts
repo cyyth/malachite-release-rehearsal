@@ -157,21 +157,24 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
         level: "inline",
         start: (src: string) => src.match(/!?\[\[/)?.index,
         tokenizer(src: string) {
-          const x = wikiLink("", { start: true }).exec(src);
-          // `#part`: a heading, a flow's group; a link names it in its text (`x.psf › Spin`), an embed draws only it
+          const x = wikiLink("", { start: true, empty: true }).exec(src);
+          // `#part`: a heading, a flow's group; a link names it in its text (`x.psf › Spin`), an embed draws only it.
+          // `[[#Ports]]`, with no target, is a link to a heading of this page; an embed with none is as written
           if (!x) return;
           const part = (x[3] ?? "").slice(1).trim();
+          if (!x[2].trim() && (!part || x[1])) return;
           return {
             type: "wiki",
             raw: x[0],
             embed: x[1] === "!",
             target: x[2].trim(),
             part,
-            label: (x[4] ?? (part ? `${x[2].trim()} › ${part}` : x[2])).trim(),
+            label: (x[4] ?? (part ? (x[2].trim() ? `${x[2].trim()} › ${part}` : part) : x[2])).trim(),
           } as Wiki;
         },
         renderer(t) {
           const { embed: isEmbed, target, part, label } = t as Wiki;
+          if (!target) return fileLink(hub, here, esc(label), "wl", slug(part));
           const p = resolve(target);
           if (!p) {
             miss(target, isEmbed ? "embed" : "link");
@@ -262,6 +265,8 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
           return url ? `<a href="${esc(url)}" target="_blank" rel="noreferrer">${text}</a>` : text;
         }
         if (/^[a-z][\w+.-]*:/i.test(t.href)) return text; // javascript:, file:, …: not a link here
+        // `[x](#ports)`: a heading of this page
+        if (t.href.startsWith("#")) return fileLink(hub, here, text, "wl", decoded(t.href.slice(1)) || undefined);
         const to = normal(decoded(dir + t.href));
         const file = t.href.replace(/[#?].*$/s, ""); // a heading or a query after the file: the file is checked
         const at = file ? resolve(normal(decoded(dir + file))) : undefined;

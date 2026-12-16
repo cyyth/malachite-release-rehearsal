@@ -327,7 +327,9 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
           return undefined;
         }
         if (heading) toHeadings.push({ from: rel, page: file, heading, target: p });
-        return relUrl(out, htmlOf(file)) + (heading ? `#${encodeURIComponent(heading)}` : "");
+        // a heading of this page: the fragment alone, so no page is loaded again
+        const at = heading ? `#${encodeURIComponent(heading)}` : "";
+        return file === rel && heading ? at : relUrl(out, htmlOf(file)) + at;
       },
       src: (p) => {
         if (ok(p)) shown.add(p);

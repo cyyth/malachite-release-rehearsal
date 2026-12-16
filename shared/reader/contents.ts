@@ -8,7 +8,7 @@
 // walk (`at`), so Files in contents order draws it where it stands; a line naming a folder (`[[reference]]` where
 // reference/ is a folder) is flagged as such, its fix `[[reference/index]]`: a link always names a note.
 import { fenceAt } from "../cells.ts";
-import { wikiLink } from "../wikilink.ts";
+import { wikiLink, wikiWords } from "../wikilink.ts";
 
 /** A toctree line: its line in the body, the link it names (`[[x]]`, `[[x|label]]`, `[[x#part]]`), or none. `group`: on
  *  the first line of a block, the heading above it (a `##` or deeper) when it names a new group of the contents
@@ -18,7 +18,7 @@ export type TocLine = { line: number; text: string; target?: string; group?: str
 /** A heading's words as the contents' group caption says them: its inline marks and links left out. */
 const captionOf = (raw: string) =>
   raw
-    .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
+    .replace(wikiLink("g", { empty: true }), wikiWords)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\{(?:kbd|menu)\}(?=`)/g, "")
     .replace(/(?<!\w)_+(?=\S)(.+?)(?<=\S)_+(?!\w)/g, "$1") // _emphasis_ around words; an underscore inside a name stays
