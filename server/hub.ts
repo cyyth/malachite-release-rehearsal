@@ -423,7 +423,7 @@ export class Hub {
     if (fresh) this.log("hub.created");
     else if (upgraded) this.log("hub.upgraded", undefined, { schema: SCHEMA });
     // the user's Git must keep the views: a line in the hub's .gitignore, or they stay in views/
-    const place = viewsPlace(this.root);
+    const place = viewsPlace(this.root, path.join(paperboatHome(), "hubs", this.conf.id, "views.lock"));
     this.viewsHome = place.home;
     if (place.added) {
       this.log("gitignore.added", place.added.file, { line: place.added.line });

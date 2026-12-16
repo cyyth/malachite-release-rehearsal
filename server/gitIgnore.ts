@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { withLock } from "./fileLock.ts";
 
 // the line that keeps the views: the folder .malachite/views/ taken out of what **/.malachite/* hides
 export const VIEWS_LINE = "!**/.malachite/views/";
@@ -81,11 +82,17 @@ export type ViewsPlace = {
   kept?: "folder" | "elsewhere" | "unclear" | "file";
 };
 
-/** Where the hub's views go, adding the one line to the hub's own .gitignore when it keeps them in Git. */
-export function viewsPlace(root: string): ViewsPlace {
+/** Where the hub's views go, adding the one line to the hub's own .gitignore when it keeps them in Git. `lock` is a
+ *  path (not made yet) the servers of one machine share for this hub: two servers opening it at the same instant
+ *  take turns, so the second finds the line the first added (malachite#488). */
+export function viewsPlace(root: string, lock: string): ViewsPlace {
+  if (!inRepository(root)) return { home: ".malachite/views" }; // no repository: nothing can hide them
+  return withLock(lock, () => viewsPlaceNow(root));
+}
+
+function viewsPlaceNow(root: string): ViewsPlace {
   const home = ".malachite/views" as const;
   const kept = (why: NonNullable<ViewsPlace["kept"]>): ViewsPlace => ({ home: "views", kept: why });
-  if (!inRepository(root)) return { home }; // no repository: nothing can hide them
   const probe = `${home}/view.toml`;
   const by = asked(root, probe);
   if (by === "no") return { home };

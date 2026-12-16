@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { withLock } from "./fileLock.ts";
 import { HubError, machine, type Hub } from "./hub.ts";
 import { paperboatHome } from "./knownHubs.ts";
 import { say } from "../shared/messages.ts";
@@ -40,11 +41,20 @@ export class History {
       }
     this.ok = ok;
     if (!ok) return;
-    if (!fs.existsSync(path.join(this.gitDir, "HEAD"))) {
-      fs.mkdirSync(this.gitDir, { recursive: true });
-      this.git("init", "-q", "-b", "main");
-    }
-    this.excludes();
+    // another server may open this hub at the same instant: one makes the repository, the other finds it made
+    this.locked(() => {
+      if (!fs.existsSync(path.join(this.gitDir, "HEAD"))) {
+        fs.mkdirSync(this.gitDir, { recursive: true });
+        this.git("init", "-q", "-b", "main");
+      }
+      this.excludes();
+    });
+  }
+
+  /** `fn` while no other process runs Git in this hub's history (malachite#488: two servers on one hub raced on Git's
+   *  `init` and its index.lock). Held again by this process, it is not waited for twice. */
+  private locked<T>(fn: () => T): T {
+    return withLock(path.join(paperboatHome(), "hubs", this.hub.id, "git.lock"), fn);
   }
 
   private git(...args: string[]): string {
@@ -52,6 +62,9 @@ export class History {
   }
   /** One Git command in the hub's history, as bytes; `env` adds to its environment (a second index, say). */
   private run(args: string[], env?: NodeJS.ProcessEnv): Buffer {
+    return this.locked(() => this.runNow(args, env));
+  }
+  private runNow(args: string[], env?: NodeJS.ProcessEnv): Buffer {
     return execFileSync("git", args, {
       cwd: this.hub.root,
       stdio: ["ignore", "pipe", "pipe"],
@@ -85,8 +98,12 @@ export class History {
       "*.tmp",
       ...this.hub.conf.ignore.split(/\s+/).filter(Boolean),
     ];
-    fs.mkdirSync(path.join(this.gitDir, "info"), { recursive: true });
-    fs.writeFileSync(path.join(this.gitDir, "info", "exclude"), lines.join("\n") + "\n");
+    // whole or not at all: Git reads this file in another process meanwhile, and an empty one would version what is hidden
+    const file = path.join(this.gitDir, "info", "exclude"),
+      tmp = `${file}.${process.pid}.tmp`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, lines.join("\n") + "\n");
+    fs.renameSync(tmp, file);
   }
 
   private hasHead() {
@@ -136,7 +153,9 @@ export class History {
 
   /** A version of whatever changed, or nothing when nothing did. Without words, says what changed. Returns its id. */
   save(what?: string): string | null {
-    if (!this.ok) return null;
+    return this.ok ? this.locked(() => this.saveNow(what)) : null;
+  }
+  private saveNow(what?: string): string | null {
     this.git("add", "-A");
     const always = this.always();
     for (let i = 0; i < always.length; i += 200) this.git("add", "-f", "--", ...always.slice(i, i + 200));
