@@ -8,6 +8,8 @@ import { INLINE_MATH, loadMath, mathHtml } from "@paperboatlab/ui";
 import { mediaOf } from "@paperboatlab/ui/files";
 import { Marked, type Tokens } from "marked";
 import { LANGS } from "../langs.ts";
+import { highlight, highlightLang } from "./highlight.ts";
+import { roleHtml, type Role } from "./roles.ts";
 import { startable } from "../starters.ts";
 import { wikiLink } from "../wikilink.ts";
 import { calloutKind } from "./callouts.ts";
@@ -123,6 +125,18 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
         renderer: (t) => `<div class="math-block">${mathHtml((t as Math).tex, true)}</div>`,
       },
       {
+        // `{kbd}`Ctrl Shift Enter``: each key a pill, joined by +; `{menu}`Edit > Undo``: the items with › between them
+        // (malachite#441). Plain inline code is never read as either.
+        name: "role",
+        level: "inline",
+        start: (src: string) => src.match(/\{(?:kbd|menu)\}`/)?.index,
+        tokenizer(src: string) {
+          const x = /^\{(kbd|menu)\}(`+)(?!`)([\s\S]*?[^`])\2(?!`)/.exec(src);
+          if (x) return { type: "role", raw: x[0], role: x[1], words: x[3].trim() } as Role;
+        },
+        renderer: (t) => roleHtml((t as Role).role, (t as Role).words),
+      },
+      {
         name: "math",
         level: "inline",
         start: (src: string) => src.match(/(?<![\\$])\$(?![\s$])/)?.index,
@@ -185,8 +199,12 @@ export function renderer(hubOrResolve: ReaderHub | Resolve, here: string, o: Ren
         const ref = referenceOf(t.lang);
         if (ref && !flat && hub.file) return reference(ref.kind, ref.file, t.lang ?? "");
         const lang = LANGS[(t.lang ?? "").trim().split(/\s/)[0].toLowerCase()];
-        if (!lang || flat) return false;
-        return cellHtml(hub, lang, t.text);
+        if (flat) return false;
+        if (lang) return cellHtml(hub, lang, t.text);
+        // any other language the page can colour: an example (malachite#436); the rest stays as the Markdown makes it
+        const known = highlightLang(t.lang);
+        if (!known) return false;
+        return `<pre class="code example"><code class="language-${esc(known)}">${highlight(known, t.text)}</code></pre>\n`;
       },
       // an Obsidian callout (`> [!tip]+ Title`): its kind's icon and colour (callouts.ts); `+` or `-` makes it
       // fold (a <details>, open or closed), its title the key

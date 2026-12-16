@@ -16,6 +16,7 @@ import { csvRows, headings, modelica, section } from "./content.ts";
 import { findPart, trail, type SubsystemFile } from "./flow.ts";
 import { pairOf } from "./pairs.ts";
 import type { Guides } from "./guides.ts";
+import { highlight, highlightLang } from "./highlight.ts";
 import { csvPlotSvg, plotOf } from "./plotSvg.ts";
 import { ranTime } from "./ranTime.ts";
 
@@ -131,8 +132,8 @@ const foot = (r: Run | undefined) =>
   r?.runtime
     ? `<div class="ofoot">${esc(`${r.runtime.name} ${r.runtime.version} · ${r.runtime.backend}`)}${r.ran ? ` · ran ${ranTime(r.ran, false, esc(r.ran.slice(0, 16).replace("T", " ")))}` : ""}${r.state === "failed" ? " · failed" : ""}</div>`
     : "";
-const code = (lang: string, text: string) =>
-  `<pre class="code static"><code class="language-${esc(lang)}">${esc(text)}</code></pre>`;
+const code = (lang: string, text: string, cls = "code static") =>
+  `<pre class="${cls}"><code class="language-${esc(lang)}">${highlight(highlightLang(lang), text)}</code></pre>`;
 
 /** A cell of the note (a fenced block in a runtime's language): its code and its saved output, no Run. */
 export function cellHtml(hub: ReaderHub, lang: string, text: string): string {
@@ -141,6 +142,8 @@ export function cellHtml(hub: ReaderHub, lang: string, text: string): string {
     cell = all[i],
     run = cell ? hub.outputs?.[cell.hash] : undefined;
   const done = run && (run.state === "done" || run.state === "failed") ? run : undefined;
+  // a cell that never ran, in a page that can't run it: the code as an example, no card around nothing (malachite#436)
+  if (!done) return `${code(lang, text, "code example")}\n`;
   return (
     `<div class="cell static" role="group" aria-label="Cell ${i >= 0 ? i + 1 : ""}, ${esc(lang)}">` +
     `<div class="chd"><span class="tag">${esc(lang)}</span><span>[${i >= 0 ? i + 1 : "·"}]</span>${done?.ms !== undefined ? `<span>· ${done.ms < 1000 ? `${done.ms} ms` : `${(done.ms / 1000).toFixed(1)} s`}</span>` : ""}</div>` +

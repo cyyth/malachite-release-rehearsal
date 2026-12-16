@@ -83,6 +83,18 @@ test("search's headings carry the ids the page gives them: duplicates, links, co
   );
 });
 
+test("a heading with a key role: search's words and ids are the page's", () => {
+  const sp = searchPage("t.md", "T", "# T\n\n## Run with {kbd}`Ctrl Shift Enter`\n\n## Pick {menu}`Edit > Undo`\n");
+  assert.deepEqual(sp.headings, ["Run with Ctrl Shift Enter", "Pick Edit > Undo"]);
+  const html =
+    '<h1>T</h1><h2>Run with <span class="keys"><kbd class="kbd">Ctrl</kbd><span class="role-sep">+</span><kbd class="kbd">Shift</kbd><span class="role-sep">+</span><kbd class="kbd">Enter</kbd></span></h2>' +
+    '<h2>Pick <span class="menu-path"><span class="kbd role-item">Edit</span><span class="role-sep">›</span><span class="kbd role-item">Undo</span></span></h2>';
+  assert.deepEqual(
+    withHeadingIds(html).anchors.map((a) => a.id),
+    sp.ids,
+  );
+});
+
 test("every heading level has an id; GitHub's id answers too where it differs from ours", () => {
   const { html, headings, anchors, aliases } = withHeadingIds(
     "<h2>Read-only projects: examples (pb#85)</h2><h4>A deep one</h4><h5>Deeper</h5><h4>A deep one</h4><h2>Plain</h2>",

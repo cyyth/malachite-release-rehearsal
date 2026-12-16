@@ -35,6 +35,7 @@ import { blockKinds, type BlockKind } from "./blocks.ts";
 import { MARKER, calloutOf, callouts, toggleFold } from "./calloutBlock.ts";
 import { codeHighlight, highlightKey } from "./highlight.ts";
 import { FindBar, findMarks } from "./find.tsx";
+import { roles } from "./roles.ts";
 import type { DocStates, EditorPalette } from "@paperboatlab/ui/editor";
 import { calloutKind } from "../../shared/reader/callouts.ts";
 import { wikiLink } from "../../shared/wikilink.ts";
@@ -686,6 +687,7 @@ export function BlockEditor({
       findMarks,
       codeHighlight(() => paletteRef.current),
       callouts,
+      roles,
       missingLinks((t, w) => linksRef.current?.look?.(t, w)),
       blockSelection,
       blockKeys,

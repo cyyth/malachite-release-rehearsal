@@ -283,7 +283,10 @@ test("every embed's static form: the fixture hub's pages are their kept copies",
       return html.slice(at, end < 0 ? undefined : end);
     };
     // a cell: its code and its saved output, no Run; a runtime's HTML shows as its text
-    assert.match(card("Cell 1, julia"), /x = 2 \+ 2[\s\S]*<pre class="stream stdout">4\n<\/pre>/);
+    assert.match(
+      card("Cell 1, julia"),
+      /x = <span class="tok-n">2<\/span> \+ <span class="tok-n">2<\/span>[\s\S]*<pre class="stream stdout">4\n<\/pre>/,
+    );
     assert.match(card("Cell 1, julia"), /data:image\/svg\+xml;charset=utf-8,%3Csvg/);
     assert.match(card("Cell 1, julia"), /data:image\/png;base64,iVBOR/);
     assert.match(card("Cell 1, julia"), /julia 1\.12\.1 · podman/);
@@ -369,7 +372,11 @@ test("the HTML rules: raw HTML is text, links only to http(s), mailto or the hub
       /<div class="para"><a class="wl miss"[^>]*>&lt;b&gt;odd&lt;\/b&gt;<\/a> and <div class="cell runcard/,
     );
     assert.match(html, /<th>&lt;img src=x onerror=alert\(1\)&gt;<\/th>/, "a CSV's text is text");
-    assert.match(html, /print\(&quot;&lt;i&gt;hi&lt;\/i&gt;&quot;\)/, "a cell's code is text");
+    assert.match(
+      html,
+      /<span class="tok-f">print<\/span>\(<span class="tok-s">&quot;&lt;i&gt;hi&lt;\/i&gt;&quot;<\/span>\)/,
+      "a cell's code is text",
+    );
     assert.match(html, /js data file x/, "a link to another scheme is its text");
     const index = (await readerPage(o, "index.md")).html;
     assert.match(index, /<pre class="val">4<\/pre>/, "a runtime's HTML output shows as its text");

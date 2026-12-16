@@ -5,6 +5,7 @@
 import type { ReaderEntry, ReaderHeading } from "@paperboatlab/ui/reader";
 import type { Contents, Entry } from "./contents.ts";
 import { wikiLink } from "../wikilink.ts";
+import { ROLE } from "./roles.ts";
 import { anchorIds, githubSlug, slug } from "./slug.ts";
 
 export const CONTENTS_SCHEMA = "malachite-reader-contents/1";
@@ -159,6 +160,7 @@ const headingWords = (raw: string) =>
   raw
     .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(ROLE, "")
     .replace(/[`*]/g, "")
     .trim();
 
@@ -189,6 +191,7 @@ export function searchPage(path: string, title: string, body: string): SearchPag
       return !/^#\s/.test(l);
     })
     .join(" ")
+    .replace(ROLE, "") // a role's markup is no word of the page: its keys are
     .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[#*_`>|$~]+/g, " ")
