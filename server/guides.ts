@@ -11,6 +11,20 @@ import type { Guides } from "../shared/reader/guides.ts";
 import { say } from "../shared/messages.ts";
 import { HubError } from "./hub.ts";
 
+/** Is `url` a guide's base address: https, a localhost preview (`http://localhost`, `http://127.0.0.1`, `http://[::1]`,
+ *  with a port), or a path relative to the export's folder (`../paperboat/`, never an absolute path or another scheme)? */
+export function baseUrl(url: string): boolean {
+  if (/^https:\/\/[^/\s]+/i.test(url)) return true;
+  if (/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url)) return true;
+  return !!url.trim() && !/^[a-z][a-z\d+.-]*:/i.test(url.trim()) && !url.startsWith("/") && !/\s/.test(url.trim());
+}
+
+/** A relative base (`../paperboat/`) from the page `from` (a path in the export, `stations/wiring.html`): one `../` for
+ *  each folder the page is in, since the base is as read from the export's folder. Any other base as it is. */
+export function fromPage(url: string, from: string): string {
+  return /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `${"../".repeat(from.split("/").length - 1)}${url}`;
+}
+
 /** The guides of a build: their base URLs, and the exports `--check` reads (absolute folders), by guide. */
 export type SiteGuides = Guides & { exports?: Record<string, string> };
 
@@ -34,8 +48,10 @@ export function readGuides(file: string | undefined, unreleased = false): SiteGu
     if (o.url === undefined && o.export === undefined)
       throw bad(`${guide}: give its base URL, or { "url": …, "export": … }`);
     if (o.url !== undefined) {
-      if (typeof o.url !== "string" || !/^https:\/\/[^/\s]+/i.test(o.url))
-        throw bad(`${guide}: its base URL must be an https address`);
+      if (typeof o.url !== "string" || !baseUrl(o.url))
+        throw bad(
+          `${guide}: its base URL must be an https address, http://localhost or http://127.0.0.1, or a relative path`,
+        );
       urls[guide] = o.url;
     }
     if (o.export !== undefined) {

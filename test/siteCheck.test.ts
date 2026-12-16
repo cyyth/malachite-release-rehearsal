@@ -235,17 +235,20 @@ const FIXTURES: {
     says: /^error: getting-started\.md: help rig\.dialog\.run#First run: getting-started has no heading “First run”$/,
   },
   {
-    name: "a folder named help at the root",
-    change: { "help/run.md": "# Run\n" },
-    kind: "export-folder",
-    says: /^error: help\/: help\/ at the hub's root: the export writes its own help\/ there/,
+    name: "a note at the path of a help page the export writes",
+    change: { "help/rig.page.start.md": "# Run\n" },
+    kind: "export-collision",
+    says: /^error: help\/rig\.page\.start\.html: the export writes a file at this path and so does a note or file of the hub/,
   },
   {
-    name: "a note named reader at the root",
-    change: { "reader.md": "# Reader\n" },
-    kind: "export-folder",
-    says: /^error: reader\.md: reader\.md at the hub's root/,
-    also: ["warning", "not-listed"], // a root note in no toctree, as any: a warning
+    name: "a file of the hub at the path of one the export writes",
+    change: {
+      "reader/contents.json": "{}\n",
+      "index.md":
+        "# Rig guide\n\n![The rig running](shots/rig-run-light.webp)\n\n![data](reader/contents.json)\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
+    },
+    kind: "export-collision",
+    says: /^error: reader\/contents\.json: the export writes a file at this path/,
   },
   {
     name: "a light picture without its dark twin",
@@ -458,5 +461,101 @@ test("a link into the hub's own guide (its name's first word) is a link to the p
   assert.deepEqual(
     bad.problems.map((p: SiteProblem) => p.kind),
     ["link-to-heading"],
+  );
+});
+
+test("a hub's own file at a path the export writes never replaces the export's; the check still says so", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-own-files-");
+  const root = write(path.join(tmp, "docs"), {
+    ...DOCS,
+    "reader/contents.json": "{}\n",
+    "reader/search.json": "{}\n",
+    "help/rig.page.start.html": "<p>mine</p>\n",
+    "index.md":
+      "# Rig guide\n\n![The rig running](shots/rig-run-light.webp)\n\n![a](reader/contents.json) ![b](reader/search.json) ![c](help/rig.page.start.html)\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
+  });
+  const r = await siteOf(root, path.join(tmp, "site"), "/no-dist");
+  const read = (f: string) => fs.readFileSync(path.join(tmp, "site", f), "utf8");
+  assert.ok(JSON.parse(read("reader/contents.json")).contents, "the export's contents");
+  assert.ok(JSON.parse(read("reader/search.json")).pages, "the export's search");
+  assert.ok(!read("help/rig.page.start.html").includes("mine"), "the export's help page");
+  assert.deepEqual(
+    r.problems
+      .filter((p: SiteProblem) => p.kind === "export-collision")
+      .map((p: SiteProblem) => p.note)
+      .sort(),
+    ["reader/contents.json", "reader/search.json", "help/rig.page.start.html"].sort(),
+  );
+});
+
+test("only platform = true makes a hub the paperboat guide; a name that starts with Paperboat does not", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-platform-name-");
+  const files = {
+    "index.md": "# Notes\n\n[a](pb:paperboat/index#top) [b](pb:paperboat/other)\n\n```toctree\n[[other]]\n```\n",
+    "other.md": "# Other\n",
+  };
+  const named = write(path.join(tmp, "Paperboat notes"), files);
+  await siteOf(named, path.join(tmp, "plain"), "/no-dist");
+  const plain = fs.readFileSync(path.join(tmp, "plain", "index.html"), "utf8");
+  assert.ok(!plain.includes('data-wl="other.md"'), "not a link to its own page");
+  const marked = write(path.join(tmp, "platform"), {
+    ...files,
+    ".malachite/reader.toml": "platform = true\n",
+  });
+  await siteOf(marked, path.join(tmp, "own"), "/no-dist");
+  const own = fs.readFileSync(path.join(tmp, "own", "index.html"), "utf8");
+  assert.match(own, /data-wl="other\.md"/, "a link to its own page");
+});
+
+test("a note named reader or help, and a folder of either name, is a page like any other", { skip }, async () => {
+  const tmp = tempDir("malachite-names-");
+  const root = write(path.join(tmp, "docs"), {
+    ...DOCS,
+    "index.md":
+      "# Rig guide\n\n![The rig running](shots/rig-run-light.webp)\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n[[reader]]\n[[help]]\n[[help/run]]\n[[reader/index]]\n```\n",
+    "reader.md": "# Reader\n\nThe reader.\n",
+    "help.md": "# Help\n\nHelp.\n",
+    "help/run.md": "# Run\n\nRun it.\n",
+    "reader/index.md": "# The reader folder\n\n```toctree\n[[notes]]\n```\n",
+    "reader/notes.md": "# Notes\n",
+  });
+  const r = await siteOf(root, path.join(tmp, "site"), "/no-dist");
+  assert.deepEqual(r.problems, []);
+  for (const f of ["reader.html", "help.html", "help/run.html", "reader/index.html", "reader/notes.html"])
+    assert.ok(fs.existsSync(path.join(tmp, "site", f)), f);
+  // the export's own files are where the kit's F1 reads them
+  for (const f of ["reader/contents.json", "reader/search.json", "reader/help.json", "help/rig.page.start.html"])
+    assert.ok(fs.existsSync(path.join(tmp, "site", f)), f);
+});
+
+test("--guides takes a localhost preview and a relative path; a relative one is from the export's folder on every page", {
+  skip,
+}, async () => {
+  const tmp = tempDir("malachite-guides-local-");
+  const root = write(path.join(tmp, "docs"), {
+    ...DOCS,
+    "stations/wiring.md":
+      "---\nhelp: rig.panel.wires\n---\n# Wiring\n\n[a](pb:paperboat/x#y) [b](pb:simplicial/blocks) [c](pb:julix/run)\n",
+    "index.md":
+      "# Rig guide\n\n[d](pb:simplicial/blocks)\n\n![The rig running](shots/rig-run-light.webp)\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
+  });
+  const guides = write(path.join(tmp, "g"), {
+    "guides.json": JSON.stringify({
+      paperboat: "http://localhost:8000/docs/paperboat/next/",
+      simplicial: "../simplicial/next/",
+      julix: "http://127.0.0.1:8001/julix/",
+    }),
+  });
+  await siteOf(root, path.join(tmp, "site"), "/no-dist", { guides: readGuides(path.join(guides, "guides.json")) });
+  const wiring = fs.readFileSync(path.join(tmp, "site", "stations/wiring.html"), "utf8");
+  assert.ok(wiring.includes('href="http://localhost:8000/docs/paperboat/next/x.html#y"'));
+  assert.ok(wiring.includes('href="http://127.0.0.1:8001/julix/run.html"'));
+  assert.ok(wiring.includes('href="../../simplicial/next/blocks.html"'), "from a page in a folder");
+  assert.ok(
+    fs.readFileSync(path.join(tmp, "site", "index.html"), "utf8").includes('href="../simplicial/next/blocks.html"'),
   );
 });

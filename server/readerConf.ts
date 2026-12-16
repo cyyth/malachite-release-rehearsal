@@ -209,8 +209,9 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
   };
 }
 
-/** The guide a hub is, for a `pb:` link into it: the platform's when reader.toml says so, else its name's first word
- *  in lower case ("Julix docs" is `julix`); "" when the name gives none. */
+/** The guide a hub is, for a `pb:` link into it: the platform's when reader.toml says so (`platform = true`), else its
+ *  name's first word in lower case ("Julix docs" is `julix`); "" when the name gives none, or gives "paperboat" (only
+ *  the platform guide is that). */
 export function ownGuide(hub: Hub): string {
   let text = "";
   try {
@@ -220,7 +221,7 @@ export function ownGuide(hub: Hub): string {
   }
   if (platformIn(text)) return "paperboat";
   const w = hub.name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  return /^[a-z][a-z\d-]*$/.test(w) ? w : "";
+  return /^[a-z][a-z\d-]*$/.test(w) && w !== "paperboat" ? w : "";
 }
 
 /** A hub path's file, or null when it leaves the hub or is in its own folder. */

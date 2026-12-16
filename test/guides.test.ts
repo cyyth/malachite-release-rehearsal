@@ -91,6 +91,31 @@ test("the guides file: each guide's https base URL and its export, else refused 
   refused(file("list.json", "[]"), /isn't a JSON object of guides/);
   refused(file("http.json", '{"paperboat":"http://example.org/"}'), /paperboat: its base URL must be an https/);
   refused(file("js.json", '{"paperboat":"javascript:alert(1)"}'), /must be an https/);
+  refused(file("abs.json", '{"paperboat":"/docs/paperboat/"}'), /must be an https/);
+  refused(file("file.json", '{"paperboat":"file:///srv/paperboat/"}'), /must be an https/);
+  refused(file("host.json", '{"paperboat":"http://localhost.example.org/"}'), /must be an https/);
+  // a localhost preview and a path from the export's folder link the guides too
+  assert.deepEqual(
+    readGuides(
+      file(
+        "local.json",
+        JSON.stringify({
+          paperboat: "http://localhost:8000/docs/paperboat/next/",
+          julix: "http://127.0.0.1:8001/julix/",
+          develop: "http://localhost",
+          simplicial: "../simplicial/next/",
+          articula: "articula/",
+        }),
+      ),
+    ).urls,
+    {
+      paperboat: "http://localhost:8000/docs/paperboat/next/",
+      julix: "http://127.0.0.1:8001/julix/",
+      develop: "http://localhost",
+      simplicial: "../simplicial/next/",
+      articula: "articula/",
+    },
+  );
   refused(file("name.json", '{"Paper Boat":"https://example.org/"}'), /Paper Boat: a guide's name/);
   refused(file("empty.json", '{"julix":{}}'), /julix: give its base URL, or/);
   refused(file("num.json", '{"julix":4}'), /julix: give its base URL, or/);

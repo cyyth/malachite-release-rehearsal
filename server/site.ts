@@ -27,7 +27,7 @@ import { Index } from "./noteIndex.ts";
 import { readerContents, readerPage, readerSearch } from "./reader.ts";
 import { READER_MARGINS, readerConf } from "./readerConf.ts";
 import { Sessions } from "./sessions.ts";
-import type { SiteGuides } from "./guides.ts";
+import { fromPage, type SiteGuides } from "./guides.ts";
 import {
   checkSite,
   HELP_NAME,
@@ -61,6 +61,11 @@ export function relUrl(from: string, to: string): string {
 const htmlOf = (p: string) => `${pageId(p)}.html`;
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** The guides as the page `from` reads them: a relative base address is from the export's folder, so from a page in a
+ *  folder it climbs out of it. */
+const pageGuides = (g: SiteGuides | undefined, from: string): SiteGuides | undefined =>
+  g?.urls ? { ...g, urls: Object.fromEntries(Object.entries(g.urls).map(([k, u]) => [k, fromPage(u, from)])) } : g;
 
 /** A hub path's file and the heading after its `#` (none without one), the heading's escapes undone. */
 const splitHeading = (p: string): [string, string] => {
@@ -271,7 +276,14 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
   walk(c.tree);
 
   const written = new Set<string>();
-  const write = (rel: string, data: string | Buffer) => {
+  const collisions: string[] = []; // paths two files of the export would take (the check says so)
+  // `own` is the export's own file (contents, search, help, the reader's files): it wins a path, a hub's note or file
+  // there is left out; between hub files the first keeps it. Either way the check reports the collision.
+  const write = (rel: string, data: string | Buffer, own = false) => {
+    if (written.has(rel)) {
+      collisions.push(rel);
+      if (!own) return;
+    }
     const abs = path.join(folder, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, data);
@@ -289,7 +301,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
   let icon: string | undefined;
   if (conf.icon) {
     icon = `reader/icon${path.extname(conf.icon).toLowerCase()}`;
-    write(icon, fs.readFileSync(hub.resolve(conf.icon)));
+    write(icon, fs.readFileSync(hub.resolve(conf.icon)), true);
   }
   const name = conf.own ? conf.title : hub.name;
 
@@ -309,7 +321,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
       },
       miss: (m) => misses.push(m),
       help: (id) => sections.push({ id, note: rel }),
-      guides: so.guides,
+      guides: pageGuides(so.guides, out),
     });
     const body = withHeadingIds(page.html);
     headings.set(rel, new Set(body.headings.map((h) => h.id)));
@@ -350,7 +362,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
   for (const p of shown)
     try {
       const abs = hub.resolve(p);
-      if (fs.statSync(abs).isFile() && !written.has(p)) write(p, fs.readFileSync(abs));
+      if (fs.statSync(abs).isFile()) write(p, fs.readFileSync(abs));
     } catch {
       /* not in the hub: the page names it, nothing to copy */
     }
@@ -367,25 +379,27 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
     }),
     margin: conf.margin,
   };
-  write("reader/contents.json", `${JSON.stringify(book, null, 2)}\n`);
+  write("reader/contents.json", `${JSON.stringify(book, null, 2)}\n`, true);
   const search = readerSearch(o, pages);
   // each page says where it is (and a docs build its version), so a site can merge every guide's search into one
   for (const p of search.pages)
     Object.assign(p, build.version ? { version: build.version } : {}, { url: relUrl("index.html", htmlOf(p.page)) });
-  write("reader/search.json", `${JSON.stringify(search, null, 2)}\n`);
+  write("reader/search.json", `${JSON.stringify(search, null, 2)}\n`, true);
   const help = helpIds(hub, pages, sections);
-  write("reader/help.json", `${JSON.stringify({ schema: HELP_SCHEMA, help }, null, 2)}\n`);
-  for (const [rel, page] of Object.entries(helpPages(hub, help, titles, guideBase(PLATFORM, so.guides), headingText)))
-    write(rel, page);
+  write("reader/help.json", `${JSON.stringify({ schema: HELP_SCHEMA, help }, null, 2)}\n`, true);
+  for (const [rel, page] of Object.entries(
+    helpPages(hub, help, titles, guideBase(PLATFORM, pageGuides(so.guides, "help/x.html")), headingText),
+  ))
+    write(rel, page, true);
 
   // the reader's script, styles and fonts, as the build made them
   if (fs.existsSync(dist))
     for (const f of fs.readdirSync(dist, { recursive: true, encoding: "utf8" })) {
       const abs = path.join(dist, f),
         rel = f.split(path.sep).join("/");
-      if (fs.statSync(abs).isFile() && !rel.endsWith(".map")) write(rel, fs.readFileSync(abs));
+      if (fs.statSync(abs).isFile() && !rel.endsWith(".map")) write(rel, fs.readFileSync(abs), true);
     }
-  write("README.txt", README);
+  write("README.txt", README, true);
   const files = [...written].sort();
   fs.writeFileSync(
     path.join(folder, MARK),
@@ -398,6 +412,7 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
     contents: c,
     pages,
     misses,
+    collisions,
     headings,
     toHeadings,
     shown,

@@ -67,7 +67,12 @@ test("a page's file, and the page a URL is", () => {
   assert.equal(pageOfUrl("https://docs.example.org/other/page.html", ROOT), null, "out of the export");
   assert.equal(pageOfUrl("https://elsewhere.org/simplicial/guide/x.html", ROOT), null, "another site");
   assert.equal(pageOfUrl("mailto:someone@example.org", ROOT), null);
-  assert.equal(pageOfUrl(`${ROOT}reader/help.html`, ROOT), null, "the export's own files");
+  assert.deepEqual(
+    pageOfUrl(`${ROOT}reader/help.html`, ROOT),
+    { page: "reader/help", hash: "" },
+    "a note of a folder named reader",
+  );
+  assert.equal(pageOfUrl(`${ROOT}reader/contents.json`, ROOT), null, "the export's own files are no pages");
   assert.equal(rootOf(`${ROOT}stations/wiring.html?embed`, "../"), ROOT);
   assert.equal(rootOf(`${ROOT}index.html`, ""), ROOT);
 });

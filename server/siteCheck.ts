@@ -8,7 +8,8 @@
 //   platform's guide documents the kit's messages), in every `export/**/help-ids.json`; one a page names that the file
 //   lacks, one whose `id#heading` names a heading its page hasn't, one that isn't a help id's shape (it names a file,
 //   help/<id>.html);
-// - a note or folder at the hub's root named `help` or `reader`: the export's own folders;
+// - a note or file of the hub at a path the export writes a file at (`help/<id>.html`, `reader/contents.json`): a note
+//   named `help` or `reader`, or a folder of either name, is none;
 // - a `reference` block naming no kind, a file the hub hasn't, or a file of another schema (the renderer says which);
 // - a link into another guide (`pb:<guide>/<page>#<heading>`): a guide the site hasn't (nor `--guides`) fails; with
 //   that guide's export given (`--guides`, server/guides.ts), a page or a heading it hasn't fails; without, it warns, and
@@ -148,6 +149,8 @@ export function checkSite(o: {
   contents: Contents;
   pages: string[];
   misses: Miss[];
+  /** The paths two files of the export would take. */
+  collisions?: string[];
   headings: Map<string, Set<string>>;
   /** The pages' links to another page's heading. */
   toHeadings?: HeadingLink[];
@@ -162,20 +165,14 @@ export function checkSite(o: {
   const err = (p: Omit<SiteProblem, "level">) => out.push({ level: "error", ...p });
   const warn = (p: Omit<SiteProblem, "level">) => out.push({ level: "warning", ...p });
 
-  // the export's own folders, at the root
-  const taken = new Set<string>();
-  for (const f of o.files) {
-    const m = /^(help|reader)(\.md$|\/)/i.exec(f);
-    if (!m) continue;
-    const what = m[2] === "/" ? `${m[1]}/` : f;
-    if (taken.has(what)) continue;
-    taken.add(what);
+  // two files of the export at one path: a note or a file of the hub and a file the export writes (a note named
+  // help/rig.page.start, or a file reader/contents.json); a note named reader or help is no such file (reader.html)
+  for (const rel of new Set(o.collisions ?? []))
     err({
-      kind: "export-folder",
-      note: what,
-      message: `${what} at the hub's root: the export writes its own ${m[1].toLowerCase()}/ there; rename it`,
+      kind: "export-collision",
+      note: rel,
+      message: "the export writes a file at this path and so does a note or file of the hub; rename the note or file",
     });
-  }
 
   // links into other guides: to a guide the site has, and with its export given, to a page and a heading it has
   const exports = new Map<string, GuideExport | { bad: string }>();

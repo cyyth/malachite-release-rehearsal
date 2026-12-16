@@ -63,7 +63,7 @@ export function pageOfUrl(url: string, root: string): { page: string; hash: stri
   } catch {
     return null;
   }
-  return page.startsWith("reader/") ? null : { page, hash: u.hash };
+  return { page, hash: u.hash };
 }
 
 /** The export's root folder from a page's address and the page's way back to it (its `<meta name="malachite-reader">`,
