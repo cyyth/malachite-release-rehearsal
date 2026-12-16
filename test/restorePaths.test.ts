@@ -24,7 +24,7 @@ type Plumbing = {
 function withVersions(
   versions: ((git: Plumbing) => Entry[])[],
   run: (at: { hub: string; outside: string; history: History; ids: string[] }) => void,
-  { bundle = false } = {},
+  { bundle = false, newest = false } = {},
 ) {
   const tmp = tempDir("mlc-paths-"),
     hub = path.join(tmp, "hub"),
@@ -80,8 +80,10 @@ function withVersions(
       ids.push(git(["commit-tree", top, ...(i ? ["-p", ids[i - 1]] : []), "-m", `version ${i}`]));
     }
     if (!history) {
-      // the newest one is an ordinary version: the hub opens on it, the others are its past
-      const last = git(["commit-tree", tree([nest("a.md", "now\n")]), "-p", ids.at(-1) as string, "-m", "now"]);
+      // the newest one is an ordinary version, the hub opens on it and the others are its past; or (`newest`) it is
+      // the last of those given
+      const now = () => git(["commit-tree", tree([nest("a.md", "now\n")]), "-p", ids.at(-1) as string, "-m", "now"]);
+      const last = newest ? (ids.at(-1) as string) : now();
       git(["update-ref", "refs/heads/main", last]);
       fs.mkdirSync(path.join(hub, ".malachite", "history"), { recursive: true });
       git(["bundle", "create", "-q", path.join(hub, ".malachite", "history", "other.bundle"), "main"]);
@@ -192,6 +194,22 @@ test("such a version, come with another machine's bundle, is refused as the hub 
       assert.deepEqual([held(hub), held(outside)], before);
     },
     { bundle: true },
+  ));
+
+test("a hub whose only history is a bundle with such a path in its newest version opens, the first time too", () =>
+  withVersions(
+    [(g) => [g.nest("a.md")], (g) => [g.nest("a.md", "now\n"), g.nest(".git/config")]],
+    ({ hub, history, ids }) => {
+      assert.equal(fs.readFileSync(path.join(hub, "a.md"), "utf8"), "now\n", "the files stay");
+      fs.writeFileSync(path.join(hub, "a.md"), "later\n");
+      assert.ok(history.save(), "and versions go on");
+      assert.ok(
+        history.versions().some((v) => ids[0].startsWith(v.id)),
+        "with the other machine's past",
+      );
+      assert.throws(() => history.restore(ids[1]), /^Error: Nothing was restored: /);
+    },
+    { bundle: true, newest: true },
   ));
 
 test("no link leads a Restore's write out of the hub: there before, or written by the same Restore", {

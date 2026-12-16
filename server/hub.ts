@@ -410,6 +410,10 @@ export class Hub {
       };
       return;
     }
+    // everything Malachite keeps of a hub is written in .malachite/, and Git records nothing through a link there: a
+    // hub with one is not opened, before a byte of it is written (malachite#545)
+    if (fs.lstatSync(this.state, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw new HubError(say("malachite.msg.hub-folder-link", { path: this.state }));
     const file = configFile(this.root),
       old = oldConfigFile(this.root);
     const fresh = !fs.existsSync(file) && !fs.existsSync(old);

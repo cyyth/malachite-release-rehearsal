@@ -51,6 +51,16 @@ export const MESSAGES = msg([
     fix: "Update Malachite (Paperboat Launcher › Apps), then open the hub again.",
   },
 
+  {
+    id: "malachite.msg.hub-folder-link",
+    level: "error",
+    from: "server",
+    title: "{path} is a link, not a folder: Malachite didn't open the hub and wrote nothing",
+    params: { path: "the hub's .malachite" },
+    meaning: "Malachite keeps a hub's settings, history and trash in its .malachite folder, and here a link stands.",
+    fix: "Put a real folder there: move what the link points to into its place. Then open the hub again.",
+  },
+
   // ── the hub's packages ──
   {
     id: "malachite.msg.hub-package-installed",

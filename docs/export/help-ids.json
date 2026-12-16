@@ -253,6 +253,11 @@
       "title": "this hub has schema {schema}; this Malachite reads {reads}. Update Malachite."
     },
     {
+      "id": "malachite.msg.hub-folder-link",
+      "kind": "message",
+      "title": "{path} is a link, not a folder: Malachite didn't open the hub and wrote nothing"
+    },
+    {
       "id": "malachite.msg.hub-package-installed",
       "kind": "message",
       "title": "{name} {version} installed from hub {hub}"

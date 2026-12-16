@@ -544,6 +544,16 @@ export class History {
     }
   }
 
+  /** The index follows the version HEAD points to now; the files stay. One that holds a path Git takes into no index
+   *  is left out of it: the next version is made of the files as they are, and the hub opens (malachite#545). */
+  private follow() {
+    try {
+      this.git("reset", "-q");
+    } catch (e) {
+      if (!/invalid path|empty filename/.test(String((e as { stderr?: unknown }).stderr))) throw e;
+    }
+  }
+
   /** Every other machine's bundle, merged in: their past joins ours; the files on disk stay as they are. */
   merge(): string[] {
     const dir = path.join(this.hub.root, ".malachite", "history"),
@@ -568,7 +578,7 @@ export class History {
         this.git("update-ref", "HEAD", commit);
       } else {
         this.git("update-ref", "HEAD", theirs);
-        this.git("reset", "-q"); // the index follows; the files stay
+        this.follow();
         this.save("Changes on this machine");
       }
       joined.push(m);

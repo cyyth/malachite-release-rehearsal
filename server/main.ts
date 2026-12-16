@@ -465,7 +465,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   // `paperboat example open` says the folder is an example (PAPERBOAT_EXAMPLE): it opens as the hub, as it
   // is; else a folder in a hub opens that hub, and a plain one is the Start page, asking to make it one
   const root = dir ? (launched(dir) ? path.resolve(dir) : hubAbove(dir)) : null;
-  const { server, hub } = serve(root, port, undefined, dir && !root ? path.resolve(dir) : undefined);
+  // a hub that can't be opened says why in its own words, not with a stack
+  let started: ReturnType<typeof serve>;
+  try {
+    started = serve(root, port, undefined, dir && !root ? path.resolve(dir) : undefined);
+  } catch (e) {
+    if (!(e instanceof HubError)) throw e;
+    console.error(`malachite: ${e.message}`);
+    process.exit(1);
+  }
+  const { server, hub } = started;
   server.on("listening", () =>
     console.log(`Malachite: ${hub ? `${hub.name} (${hub.root})` : "no hub"} on http://127.0.0.1:${port}/`),
   );
