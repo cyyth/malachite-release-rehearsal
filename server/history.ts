@@ -193,6 +193,9 @@ export class History {
     const out = this.git(
       "log",
       `-n${limit}`,
+      // every side of a merge: one that takes in another machine's past keeps this one's files, and Git would else
+      // follow that side alone and leave the other's versions out (malachite#543)
+      "--full-history",
       "--format=%x1e%h%x09%aI%x09%an%x09%s",
       "--abbrev=12",
       ...(one ? ["--name-status"] : []),

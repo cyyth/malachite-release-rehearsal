@@ -370,7 +370,10 @@ test("two machines: a view comes by the sync with its past, and an edit on the o
       h = new History(hub);
     assert.deepEqual(h.merge(), ["laptop"]);
     assert.equal(hub.views()[0].text, VIEW("Board v2"));
-    assert.equal(h.versions(".malachite/views/board.toml").length, 2, "the laptop's edit is in the desk's history");
+    assert.ok(
+      h.versions(".malachite/views/board.toml").some((v) => v.id === idAtB),
+      "the laptop's edit is in the desk's history",
+    );
     assert.equal(await h.show(idAtB, ".malachite/views/board.toml"), VIEW("Board v2"));
   });
 });

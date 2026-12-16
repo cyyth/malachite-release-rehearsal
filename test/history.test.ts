@@ -55,12 +55,13 @@ test("two machines: the files come by the sync, each one's bundle brings its pas
   });
   const b = tmp("hub-b-");
   fs.cpSync(a, b, { recursive: true }); // the sync
+  let added = "";
   on(homeB, "laptop", () => {
     const h = new History(new Hub(b));
     assert.deepEqual(h.merge(), ["desk"]);
     assert.equal(h.versions("a.md").length, 1, "the desk's past is here");
     fs.writeFileSync(path.join(b, "b.md"), "from the laptop\n");
-    h.save();
+    added = h.save()!;
     h.pack();
   });
   fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
@@ -68,10 +69,66 @@ test("two machines: the files come by the sync, each one's bundle brings its pas
   on(homeA, "desk", () => {
     const h = new History(new Hub(a));
     assert.deepEqual(h.merge(), ["laptop"]);
-    assert.equal(h.versions("b.md").length, 1, "the laptop's past is here");
+    assert.ok(
+      h.versions("b.md").some((v) => v.id === added),
+      "the laptop's past is here",
+    );
     assert.equal(h.versions("a.md").length, 1);
     assert.equal(fs.readFileSync(path.join(a, "b.md"), "utf8"), "from the laptop\n", "the files stay as they are");
   });
+});
+
+test("two machines: the list holds every version of both, newest first, for the hub, a folder and a note", () => {
+  const a = tmp("hub-a-"),
+    homeA = tmp("pb-a-"),
+    homeB = tmp("pb-b-"),
+    b = tmp("hub-b-");
+  const dates = ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"],
+    was = dates.map((k) => process.env[k]);
+  const at = (time: string) => dates.forEach((k) => (process.env[k] = `2026-12-01T${time}:00Z`));
+  let minute = 0;
+  /** A version of `rel` of the hub at `root`, a minute after the one before. */
+  const saved = (h: History, root: string, rel: string, text: string) => {
+    at(`10:0${++minute}`);
+    fs.mkdirSync(path.join(root, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+    assert.ok(h.save());
+  };
+  try {
+    on(homeA, "desk", () => {
+      const h = new History(new Hub(a));
+      saved(h, a, "notes/a.md", "from the desk\n");
+      h.pack();
+    });
+    fs.cpSync(a, b, { recursive: true }); // the sync
+    on(homeB, "laptop", () => {
+      const h = new History(new Hub(b));
+      h.merge();
+      saved(h, b, "notes/b.md", "from the laptop\n");
+      saved(h, b, "notes/a.md", "edited on the laptop\n");
+      h.pack();
+    });
+    on(homeA, "desk", () => saved(new History(new Hub(a)), a, "top.md", "the desk, meanwhile\n"));
+    fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
+    for (const rel of ["notes/a.md", "notes/b.md"]) fs.copyFileSync(path.join(b, rel), path.join(a, rel));
+    on(homeA, "desk", () => {
+      at("11:00");
+      const h = new History(new Hub(a));
+      assert.deepEqual(h.merge(), ["laptop"]);
+      // each version's minute after ten, the merge's own "Changes on this machine" (11:00) left aside
+      const minutes = (rel: string) =>
+        h
+          .versions(rel)
+          .filter((v) => !v.time.startsWith("2026-12-01T11"))
+          .map((v) => Number(v.time.slice(14, 16)));
+      assert.deepEqual(minutes(""), [4, 3, 2, 1], "the whole hub");
+      assert.deepEqual(minutes("notes"), [3, 2, 1], "a folder");
+      assert.deepEqual(minutes("notes/a.md"), [3, 1], "a note");
+      assert.deepEqual(minutes("notes/b.md"), [2]);
+    });
+  } finally {
+    dates.forEach((k, i) => (was[i] === undefined ? delete process.env[k] : (process.env[k] = was[i])));
+  }
 });
 
 test("changes in words", () => {
