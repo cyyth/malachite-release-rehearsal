@@ -335,7 +335,7 @@ export const api = {
 };
 
 /** settings.json (every app's settings, the kit's schema), live: the server pushes it as it changes anywhere. */
-export const settingsIO = httpSettingsIO({
+const settingsHttp = httpSettingsIO({
   listen: (on) => listen(on),
   // malachite.toml's [editor], [themes.*] and [files] show, what the user set there: moved into settings.json once
   legacy: () =>
@@ -345,6 +345,28 @@ export const settingsIO = httpSettingsIO({
     })),
   legacyName: "malachite.toml", // moved once, then never read again
 });
+
+// A damaged settings.json: the CLI moves it aside at the first write (at start, the move above) and refuses that
+// write. The kit says nothing of a write that failed, so the page does, with where the file went (malachite#522).
+let keptAside: string | undefined; // moved before the page was there to say so
+let tellAside: ((file: string) => void) | undefined;
+export function onSettingsKept(tell: (file: string) => void): () => void {
+  tellAside = tell;
+  if (keptAside) tell(keptAside);
+  keptAside = undefined;
+  return () => {
+    tellAside = undefined;
+  };
+}
+export const settingsIO: typeof settingsHttp = {
+  ...settingsHttp,
+  put: (patch) =>
+    settingsHttp.put(patch).catch((e) => {
+      const file = / kept as (.+\.bad-\d+),/.exec(String((e as Error).message))?.[1]; // the CLI's words
+      if (file) tellAside ? tellAside(file) : (keptAside = file);
+      throw e;
+    }),
+};
 
 /** The index with a watcher event's changes: items updated or added, paths gone; the order stays the server's. */
 export function patchItems(items: Item[], updated: Item[], gone: string[]): Item[] {

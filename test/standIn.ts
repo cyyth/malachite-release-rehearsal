@@ -12,7 +12,13 @@ export function standInCli(tmp: string, other: unknown = [], home = path.join(tm
     `#!/usr/bin/env node
 const fs = require("node:fs"), f = ${JSON.stringify(file)};
 if (process.argv[2] !== "settings") { console.log(${JSON.stringify(JSON.stringify(other))}); process.exit(0); }
-let s = {}; try { s = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
+let s = {}, text = ""; try { text = fs.readFileSync(f, "utf8"); } catch {}
+if (text.trim()) try { s = JSON.parse(text); } catch {   // damaged: kept aside and nothing written, as the CLI does
+  const bad = f + ".bad-" + Date.now();
+  fs.renameSync(f, bad);
+  console.log(JSON.stringify({ error: f + " isn't JSON: kept as " + bad + ", nothing written; change the setting again to start a new file", msg: "paperboat.msg.settings-not-json" }));
+  process.exit(1);
+}
 const p = JSON.parse(require("node:fs").readFileSync(0, "utf8") || "{}"), fill = p.$fill; delete p.$fill;
 for (const [k, v] of Object.entries(p)) if (!fill || !(k in s)) s[k] = v;   // $fill: only what is missing, as the CLI does
 s.rev = (s.rev || 0) + 1;

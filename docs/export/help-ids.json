@@ -388,6 +388,11 @@
       "title": "{path} isn't there"
     },
     {
+      "id": "malachite.msg.settings-kept",
+      "kind": "message",
+      "title": "Your settings file was damaged"
+    },
+    {
       "id": "malachite.msg.folder-in-example",
       "kind": "message",
       "title": "{name} is in the example {example}: copy it to change it"

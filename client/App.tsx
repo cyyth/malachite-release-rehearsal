@@ -32,6 +32,7 @@ import {
   Morph,
   type RecentEntry,
   ServerGone,
+  tilde,
   useOpening,
   useSettings,
 } from "@paperboatlab/ui/workspace";
@@ -49,6 +50,7 @@ import {
   type Links,
   type LogEvent,
   type NoteData,
+  onSettingsKept,
   type Run,
   settingsIO,
   type Workspace,
@@ -64,7 +66,7 @@ import { hasTocBlock, useHubContents } from "./tocLook.ts";
 import { tocFixes } from "./tocFixes.ts";
 import { type FilesOrder, hasToctree, NO_GHOSTS, ordered } from "./treeOrder.ts";
 import { hubLinks } from "./Graph.tsx";
-import { docsAt, HELP, news } from "./help.ts";
+import { docsAt, HELP, news, toast } from "./help.ts";
 import type { MessageId } from "../shared/messages.ts";
 import { HubBanners } from "./HubBanners.tsx";
 import { HubDialogs } from "./HubDialogs.tsx";
@@ -229,6 +231,11 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const opener = useOpening(); // a hub on its way: Start, the well and Open a hub say so
   const { toasts, show, dismiss, fail, copy } = notes;
   useEngineNotices(listen, { show, dismiss, app: "malachite", makeMachine: api.makeMachine }, pickEngine);
+  // a damaged settings.json moved aside: said once, with where it is (once home is known, to say it from ~)
+  useEffect(() => {
+    if (home === undefined) return;
+    return onSettingsKept((file) => show(toast("malachite.msg.settings-kept", { file: tilde(file, home) })));
+  }, [home, show]);
   // A version now, whatever the idle time left pending (the server says whether anything had): when a note that was
   // typed in is left for another, and on an explicit save. Never in the way: a hub that keeps no versions says nothing.
   const checkpoint = useCallback(() => void api.checkpointHistory().catch(() => {}), []);

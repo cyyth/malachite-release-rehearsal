@@ -378,6 +378,18 @@
       "fix": "Check the path, or open the folder where it is now."
     },
     {
+      "id": "malachite.msg.settings-kept",
+      "level": "warning",
+      "from": "page",
+      "title": "Your settings file was damaged",
+      "detail": "kept as {file} · a new one starts from the defaults",
+      "params": {
+        "file": "where the damaged settings.json is now"
+      },
+      "meaning": "settings.json, which every Paperboat app reads, wasn't readable (cut short, or edited by hand with a mistake). Paperboat moved it aside, unchanged, so nothing in it is lost.",
+      "fix": "Set what you had again, or repair the kept file and put it back as settings.json."
+    },
+    {
       "id": "malachite.msg.folder-in-example",
       "level": "error",
       "from": "server",
