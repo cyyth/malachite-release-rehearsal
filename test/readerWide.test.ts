@@ -14,6 +14,8 @@ const INDEX = `# Wide things
 
 Prose before, then a very long address that must break: https://example.org/${"a-long-path-".repeat(14)}end
 
+Press {kbd}\`Ctrl Shift Enter\`, a key with a long name {kbd}\`Ctrl ${"Compose".repeat(12)}\`, or pick {menu}\`File > ${"Export".repeat(14)}\`.
+
 | Command | What it does |
 | --- | --- |
 | \`paperboat run --station <name> --flow <file> --rate <hz> --duration <seconds> --out <folder>\` | Runs a station from the command line for a while, writes its signals to the folder, and stops when the duration has passed or the flow stops by itself. |
@@ -42,7 +44,10 @@ async function measure(page: Page) {
       cols: [...t.querySelectorAll("tr:nth-child(2) td")].map((c) => Math.round(c.getBoundingClientRect().width)),
     }));
     const pre = document.querySelector(".reader-doc pre") as HTMLElement;
+    const pills = [...document.querySelectorAll(".reader-doc :is(kbd, .role-item)")] as HTMLElement[];
     return {
+      pills: pills.every((k) => k.getBoundingClientRect().right <= innerWidth),
+      chord: new Set(pills.slice(0, 3).map((k) => Math.round(k.getBoundingClientRect().top))).size, // its lines
       page: [document.documentElement.scrollWidth, innerWidth],
       body: [body.scrollWidth, body.clientWidth],
       tables,
@@ -54,6 +59,8 @@ async function measure(page: Page) {
 function check(m: Awaited<ReturnType<typeof measure>>, narrow: boolean, where: string) {
   assert.ok(m.page[0] <= m.page[1], `${where}: the document doesn't scroll sideways ${m.page}`);
   assert.ok(m.body[0] <= m.body[1], `${where}: the reader's page doesn't scroll sideways ${m.body}`);
+  assert.ok(m.pills, `${where}: a long key or menu item wraps inside its pill (malachite#522)`);
+  assert.equal(m.chord, 1, `${where}: a chord that fits stays on one line`);
   assert.ok(
     m.tables.every((t) => t.fits),
     `${where}: tables end inside the column`,

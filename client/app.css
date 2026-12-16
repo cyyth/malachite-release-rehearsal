@@ -66,8 +66,10 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .doc .tok-k { color: var(--syn-keyword); } .doc .tok-s { color: var(--syn-string); } .doc .tok-n { color: var(--syn-number); }
 .doc .tok-f { color: var(--syn-function); } .doc .tok-t { color: var(--syn-type); } .doc .tok-c { color: var(--syn-comment); font-style: italic; }
 /* keys and menu paths as pills ({kbd} and {menu}, shared/reader/roles.ts; the reference tables' keys too): each key or
-   item a pill, a muted + or › between them, a chord never broken across lines */
-.doc .keys { white-space: nowrap; }
+   item a pill, a muted + or › between them, a chord never broken across lines unless it is wider than the line; a
+   key or item wider than that wraps inside its pill (malachite#522) */
+.doc .keys { display: inline-block; max-width: 100%; }
+.doc kbd, .doc .kbd.role-item { max-width: 100%; overflow-wrap: break-word; }
 .doc kbd, .doc .kbd.role-item, .pm-doc .role-pill { display: inline-block; margin: 2px 0; font: calc(var(--size-xs) * var(--note-scale, 1)) var(--font-mono); padding: 1px 6px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text);  line-height: 1.3;}
 .doc :is(.keys, .menu-path) .role-sep { margin: 0 3px; color: var(--text-muted); }
 /* in the editor: the role's code span gives up its box to its pills; the role's name stays, small and muted */
