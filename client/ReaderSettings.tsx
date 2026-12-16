@@ -117,6 +117,24 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
         />
       </SettingRow>
       <SettingRow
+        label="On this page"
+        hint={hint(
+          "The page's headings at the right: open with them shown or hidden; a reader's own choice wins",
+          "on_this_page",
+        )}
+      >
+        <Segmented
+          label="On this page"
+          readOnly={readOnly}
+          value={conf.on_this_page}
+          onChange={(v) => set("on_this_page", v)}
+          options={[
+            { value: "shown", label: "Shown" },
+            { value: "hidden", label: "Hidden" },
+          ]}
+        />
+      </SettingRow>
+      <SettingRow
         label="Margin"
         hint={hint("The note column: a narrow, calm one, today's, or one that takes the pane", "margin")}
       >

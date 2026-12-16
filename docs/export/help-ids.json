@@ -940,7 +940,7 @@
     {
       "id": "malachite.msg.not-a-reader-setting",
       "kind": "message",
-      "title": "{key} is not a reader setting (title, icon, start, other_pages, margin)"
+      "title": "{key} is not a reader setting (title, icon, start, other_pages, margin, on_this_page)"
     },
     {
       "id": "malachite.msg.reader-one-line",
@@ -976,6 +976,11 @@
       "id": "malachite.msg.reader-other-pages",
       "kind": "message",
       "title": "other_pages is \"listed\" or \"hidden\", not \"{value}\""
+    },
+    {
+      "id": "malachite.msg.reader-on-this-page",
+      "kind": "message",
+      "title": "on_this_page is \"shown\" or \"hidden\", not \"{value}\""
     },
     {
       "id": "malachite.msg.reader-no-page",

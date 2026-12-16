@@ -10,23 +10,48 @@
 import { fenceAt } from "../cells.ts";
 import { wikiLink } from "../wikilink.ts";
 
-/** A toctree line: its line in the body, the link it names (`[[x]]`, `[[x|label]]`, `[[x#part]]`), or none. */
-export type TocLine = { line: number; text: string; target?: string };
+/** A toctree line: its line in the body, the link it names (`[[x]]`, `[[x|label]]`, `[[x#part]]`), or none. `group`: on
+ *  the first line of a block, the heading above it (a `##` or deeper) when it names a new group of the contents
+ *  (paperboat-ui#417, malachite#435). */
+export type TocLine = { line: number; text: string; target?: string; group?: string };
 
-/** The lines of every toctree block in a note's body (its front matter left out), blank lines skipped. */
+/** A heading's words as the contents' group caption says them: its inline marks and links left out. */
+const captionOf = (raw: string) =>
+  raw
+    .replace(wikiLink("g"), (_m, _b, t: string, _p, label?: string) => label ?? t)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\{(?:kbd|menu)\}(?=`)/g, "")
+    .replace(/(?<!\w)_+(?=\S)(.+?)(?<=\S)_+(?!\w)/g, "$1") // _emphasis_ around words; an underscore inside a name stays
+    .replace(/[`*]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The lines of every toctree block in a note's body (its front matter left out), blank lines skipped. The heading above
+ *  a block (below the note's own title) is the caption of the group it starts, when it differs from the last block's. */
 export function toctreeLines(body: string): TocLine[] {
   const lines = body.split("\n"),
     out: TocLine[] = [];
+  let heading = "",
+    last = "";
   for (let i = 0; i < lines.length; i++) {
     const fence = fenceAt(lines, i);
-    if (!fence) continue;
-    if (/^(`{3,}|~{3,})\s*toctree\s*$/i.test(lines[i]))
+    if (!fence) {
+      const h = /^#{2,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(lines[i]);
+      if (h) heading = captionOf(h[1]);
+      continue;
+    }
+    if (/^(`{3,}|~{3,})\s*toctree\s*$/i.test(lines[i])) {
+      let first = true;
       for (let j = i + 1; j < fence.close; j++) {
         const text = lines[j].trim();
         if (!text) continue;
         const m = wikiLink("", { bang: "", start: true, end: true }).exec(text);
-        out.push(m ? { line: j, text, target: m[2].trim() } : { line: j, text });
+        const group = first && heading && heading !== last ? { group: heading } : {};
+        first = false;
+        out.push(m ? { line: j, text, target: m[2].trim(), ...group } : { line: j, text, ...group });
       }
+      if (heading) last = heading;
+    }
     i = fence.close;
   }
   return out;
@@ -45,7 +70,7 @@ export type Problem =
   | { kind: "no-start"; note: string };
 
 /** A row of the contents: a note, its number in its level (from 1), and the rows it nests. */
-export type Entry = { path: string; title: string; number: number[]; children: Entry[] };
+export type Entry = { path: string; title: string; number: number[]; children: Entry[]; group?: string };
 
 export type Contents = {
   /** The root note; null when the hub has no note at `start`. */
@@ -110,7 +135,9 @@ export function contents(o: {
   // depth first: a note's rows, each nesting its own when it is a folder's index note
   const walk = (note: string, up: string[], number: number[]): Entry[] => {
     const rows: Entry[] = [];
+    let group: string | undefined; // the caption a block's heading gives, on the first row that block puts in
     for (const l of toctreeLines(o.body(note) ?? "")) {
+      if (l.group) group = l.group;
       if (l.target === undefined) {
         problems.push({ kind: "not-a-link", note, line: l.line, text: l.text });
         continue;
@@ -151,7 +178,9 @@ export function contents(o: {
         title: titles.get(p)!,
         number: at,
         children: isIndex(p) ? walk(p, [...up, note], at) : [],
+        ...(group ? { group } : {}),
       });
+      group = undefined;
     }
     return rows;
   };

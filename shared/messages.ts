@@ -1397,10 +1397,10 @@ export const MESSAGES = msg([
     id: "malachite.msg.not-a-reader-setting",
     level: "error",
     from: "server",
-    title: "{key} is not a reader setting (title, icon, start, other_pages, margin)",
+    title: "{key} is not a reader setting (title, icon, start, other_pages, margin, on_this_page)",
     params: { key: "what was asked" },
     meaning:
-      "A hub's reader.toml has five settings: the bar's title and icon, the start note, the other pages and the margin.",
+      "A hub's reader.toml has six settings: the bar's title and icon, the start note, the other pages, the margin and On this page.",
     fix: "Use one of them, in Settings › Hub › Reader or with paperboat hub config.",
   },
   {
@@ -1472,6 +1472,17 @@ export const MESSAGES = msg([
     params: { value: "what reader.toml says" },
     meaning: "The notes in no toctree are listed apart under Other pages, or hidden from the reader.",
     fix: "Choose Listed or Hidden in Settings › Hub › Reader › Other pages.",
+  },
+  {
+    id: "malachite.msg.reader-on-this-page",
+    level: "warning",
+    from: "server",
+    title: 'on_this_page is "shown" or "hidden", not "{value}"',
+    detail: "the reader shows it",
+    params: { value: "what reader.toml says" },
+    meaning:
+      "On this page, the page's headings at the reader's right, opens shown or hidden. A reader can still show or hide it; what they choose is kept in their browser and wins.",
+    fix: "Choose Shown or Hidden in Settings › Hub › Reader › On this page.",
   },
   {
     id: "malachite.msg.reader-no-page",

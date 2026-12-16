@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { BookContents, SearchPage, SiteVersions } from "../../shared/reader/book.ts";
 import { HELP } from "../help.ts";
 import { useLocalTimes } from "./localTime.ts";
+import { OUTLINE_STORE } from "./outline.ts";
 import { inTextItems, searchItems } from "./search.ts";
 import {
   buildOf,
@@ -214,6 +215,8 @@ export function SiteReader({
   // the hub's Margin (reader.toml), as the export's contents.json carries it (server/site.ts): the Reader sets the
   // column's variables on its own root, which is what reaches the note inside <malachite-reader>'s shadow root
   const margin = normalizeReaderMargin((file as BookContents & { margin?: unknown }).margin);
+  // and whether On this page opens shown or hidden (on_this_page, malachite#440); the viewer's choice wins
+  const outline = (file as BookContents & { outline?: unknown }).outline === "hidden" ? "hidden" : "shown";
   const name = own ?? "Malachite reader";
   useEffect(() => {
     if (!page || page.id !== shown) return;
@@ -344,6 +347,8 @@ export function SiteReader({
           help={HELP.reader}
           docs={docs}
           margin={margin}
+          outline={outline}
+          outlineStore={OUTLINE_STORE}
         >
           {note}
         </Reader>

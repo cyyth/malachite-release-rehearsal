@@ -50,7 +50,8 @@ test("no reader.toml: the defaults, and nothing wrong", () => {
     start: "index.md",
     other_pages: "listed",
     margin: "normal",
-    written: { title: "", icon: "", start: "", other_pages: "", margin: "" },
+    on_this_page: "shown",
+    written: { title: "", icon: "", start: "", other_pages: "", margin: "", on_this_page: "" },
     wrong: {},
   });
 });
@@ -203,11 +204,13 @@ test("setReader: checked, written, logged; the file goes when all are defaults",
     start: "",
     other_pages: "",
     margin: "",
+    on_this_page: "",
   });
   setReader(hub, "start", "index.md");
   assert.doesNotMatch(read(hub), /start/, "the default isn't written");
   assert.throws(() => setReader(hub, "colour", "red"), /not a reader setting/);
   assert.throws(() => setReader(hub, "other_pages", "folded"), /"listed" or "hidden"/);
+  assert.throws(() => setReader(hub, "on_this_page", "folded"), /"shown" or "hidden"/);
   assert.throws(() => setReader(hub, "title", "two\nlines"), /one line/);
   assert.throws(
     () => setReader(hub, "icon", "../x.png"),
@@ -218,6 +221,31 @@ test("setReader: checked, written, logged; the file goes when all are defaults",
   setReader(hub, "title", "");
   setReader(hub, "icon", "");
   assert.ok(!fs.existsSync(readerFile(hub.root)), "nothing but defaults: no file");
+});
+
+test("on_this_page: shown or hidden; anything else reads as shown and says why; written in its place, gone when shown", () => {
+  const hub = hubWith({ "index.md": "# Guide\n" });
+  assert.equal(readerConf(hub, notesOf(hub)).on_this_page, "shown", "no file: shown");
+  for (const written of ["shown", "hidden"] as const) {
+    fs.mkdirSync(path.dirname(readerFile(hub.root)), { recursive: true });
+    fs.writeFileSync(readerFile(hub.root), `on_this_page = "${written}"\n`);
+    const c = readerConf(hub, notesOf(hub));
+    assert.equal(c.on_this_page, written);
+    assert.equal(c.written.on_this_page, written, "the file's own text, for the pane");
+    assert.deepEqual(c.wrong, {});
+  }
+  fs.writeFileSync(readerFile(hub.root), 'on_this_page = "folded"\n');
+  const bad = readerConf(hub, notesOf(hub));
+  assert.equal(bad.on_this_page, "shown");
+  assert.equal(bad.wrong.on_this_page?.id, "malachite.msg.reader-on-this-page");
+  fs.writeFileSync(readerFile(hub.root), "on_this_page = true\n");
+  assert.equal(readerConf(hub, notesOf(hub)).wrong.on_this_page?.id, "malachite.msg.reader-not-text");
+  fs.rmSync(readerFile(hub.root));
+  setReader(hub, "on_this_page", " hidden ");
+  assert.match(read(hub), /^on_this_page = "hidden"$/m);
+  assert.equal(readerConf(hub, notesOf(hub)).on_this_page, "hidden");
+  setReader(hub, "on_this_page", "shown");
+  assert.ok(!fs.existsSync(readerFile(hub.root)), "shown is the default: it leaves the file");
 });
 
 test("reader.toml belongs to the hub: versioned, kept by an example's copy, shown in All files", () => {

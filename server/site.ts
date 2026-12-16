@@ -137,7 +137,13 @@ function contentsHtml(c: Contents, here: string, other: { path: string; title: s
     `<a href="${esc(relUrl(here, htmlOf(p)))}"${p === here ? ' aria-current="page"' : ""}>${number ? `<span class="n">${esc(number)}</span> ` : ""}${esc(title)}</a>`;
   const rows = (es: Entry[]): string =>
     es.length
-      ? `<ol>${es.map((e) => `<li>${link(e.path, e.title, e.number.join("."))}${rows(e.children)}</li>`).join("")}</ol>`
+      ? `<ol>${es
+          .map(
+            (e) =>
+              // an entry that starts a group has its caption above it (the heading over its toctree block)
+              `${e.group ? `<li class="site-group">${esc(e.group)}</li>` : ""}<li>${link(e.path, e.title, e.number.join("."))}${rows(e.children)}</li>`,
+          )
+          .join("")}</ol>`
       : "";
   const start = c.start ? `<ol><li>${link(c.start.path, c.start.title)}</li></ol>` : "";
   const others = other.length
@@ -225,6 +231,7 @@ const STATIC_CSS =
   ".site-bar{grid-column:1/-1;padding:.5rem 0 1rem}.site-bar a{display:inline-flex;gap:.5rem;align-items:center;font-weight:600;color:inherit;text-decoration:none}" +
   ".site-contents ol,.site-contents ul{list-style:none;margin:0;padding-left:1rem}.site-contents>ol{padding-left:0}" +
   ".site-contents a{display:block;padding:.15rem 0;color:inherit}.site-contents a[aria-current]{font-weight:600}" +
+  ".site-contents .site-group{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;margin:1rem 0 .25rem}" +
   ".site-contents h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;margin:1rem 0 .25rem}" +
   ".site-pn{display:flex;justify-content:space-between;gap:1rem;margin:2rem 0 1rem}.site-pn a[rel=next]{margin-left:auto;text-align:right}" +
   ".site-foot{display:flex;justify-content:space-between;font-size:.8rem;opacity:.7}" +
@@ -378,6 +385,8 @@ export async function exportSite(o: Source, folder: string, dist = SITE_DIST, so
       build,
     }),
     margin: conf.margin,
+    // On this page opens shown or hidden (reader.toml's on_this_page, malachite#440); the reader's own choice wins
+    outline: conf.on_this_page,
   };
   write("reader/contents.json", `${JSON.stringify(book, null, 2)}\n`, true);
   const search = readerSearch(o, pages);

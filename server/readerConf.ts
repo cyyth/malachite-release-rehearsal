@@ -1,4 +1,4 @@
-// How Malachite reader shows a hub: `.malachite/reader.toml`, five keys (title, icon, start, other_pages, margin),
+// How Malachite reader shows a hub: `.malachite/reader.toml`, six keys (title, icon, start, other_pages, margin, on_this_page),
 // set from Settings › Hub › Reader or `paperboat hub config`, never by hand. A hub without the file reads with the
 // defaults; a key that is wrong reads as its default, and `wrong` says why (the pane shows it). Read and changed with
 // the TOML subset hubToml.ts uses: top-level `key = "value"` lines, each changed in its place, so the rest of the file
@@ -10,7 +10,7 @@ import { valueEnd } from "./hubToml.ts";
 import { say } from "../shared/messages.ts";
 import type { ReaderConf, ReaderKey } from "../shared/types.ts";
 
-export const READER_KEYS: readonly ReaderKey[] = ["title", "icon", "start", "other_pages", "margin"];
+export const READER_KEYS: readonly ReaderKey[] = ["title", "icon", "start", "other_pages", "margin", "on_this_page"];
 /** Each key's default, as the file would write it ("" is no value: the reader's own title, Malachite's mark). */
 export const READER_DEFAULTS: Record<ReaderKey, string> = {
   title: "",
@@ -18,9 +18,11 @@ export const READER_DEFAULTS: Record<ReaderKey, string> = {
   start: "index.md",
   other_pages: "listed",
   margin: "normal",
+  on_this_page: "shown",
 };
 export const READER_TITLE = "Malachite reader";
 const OTHER_PAGES = ["listed", "hidden"];
+const ON_THIS_PAGE = ["shown", "hidden"];
 const MARGINS: readonly ReaderConf["margin"][] = ["zen", "normal", "fill"];
 /** The margin presets, as the kit's `READER_MARGINS` (`@paperboatlab/ui/reader`) gives them: the column's width and
  *  the gutter beside it. The server can't import the kit's reader (its TypeScript is for the page's bundle), so the
@@ -196,6 +198,11 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     wrong.other_pages = say("malachite.msg.reader-other-pages", { value: other });
     other = READER_DEFAULTS.other_pages;
   }
+  let onPage = written.on_this_page || READER_DEFAULTS.on_this_page;
+  if (!ON_THIS_PAGE.includes(onPage)) {
+    wrong.on_this_page = say("malachite.msg.reader-on-this-page", { value: onPage });
+    onPage = READER_DEFAULTS.on_this_page;
+  }
   return {
     platform: platformIn(text),
     title: title || READER_TITLE,
@@ -204,6 +211,7 @@ export function readerConf(hub: Hub, notes: string[]): ReaderConf {
     start,
     other_pages: other as ReaderConf["other_pages"],
     margin: readerMargin(written.margin),
+    on_this_page: onPage as ReaderConf["on_this_page"],
     written,
     wrong,
   };
@@ -246,6 +254,9 @@ export function setReader(hub: Hub, key: string, value: string) {
   if (k === "other_pages" && !OTHER_PAGES.includes(v || "listed"))
     throw new HubError(say("malachite.msg.reader-other-pages", { value: v }));
   if (k === "other_pages" && !v) v = READER_DEFAULTS.other_pages;
+  if (k === "on_this_page" && !ON_THIS_PAGE.includes(v || "shown"))
+    throw new HubError(say("malachite.msg.reader-on-this-page", { value: v }));
+  if (k === "on_this_page" && !v) v = READER_DEFAULTS.on_this_page;
   if (k === "margin") v = readerMargin(v); // Zen, Normal or Fill: anything else is the default (and leaves the file)
   if (k === "start" && !v) v = READER_DEFAULTS.start;
   if ((k === "icon" || k === "start") && v) v = hub.rel(hub.resolve(v)); // in the hub, as a hub path

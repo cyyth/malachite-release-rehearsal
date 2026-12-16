@@ -17,9 +17,10 @@ import type { Contents } from "../../shared/reader/contents.ts";
 import type { ReaderConf } from "../../shared/types.ts";
 import { HELP } from "../help.ts";
 import { useLocalTimes } from "./localTime.ts";
+import { OUTLINE_STORE } from "./outline.ts";
 import { inTextItems, searchItems } from "./search.ts";
 
-type Book = BookContents & { hub: string; margin: ReaderMargin };
+type Book = BookContents & { hub: string; margin: ReaderMargin; outline: "shown" | "hidden" };
 type Page = { id: string; path: string; title: string; html: string; headings: ReaderHeading[] };
 
 const get = async <T,>(url: string): Promise<T> => {
@@ -99,6 +100,8 @@ function ReaderPage({ first }: { first: Look }) {
           hub: hub.name,
           // the hub's reader.toml says the column's margin (malachite#397); "normal" when it names none
           margin: normalizeReaderMargin(conf.margin),
+          // and whether On this page opens shown or hidden (malachite#440)
+          outline: conf.on_this_page === "hidden" ? "hidden" : "shown",
         }),
       (e) => setFailed(String(e.message)),
     );
@@ -200,6 +203,8 @@ function ReaderPage({ first }: { first: Look }) {
         onSearch={() => setSearching(true)}
         help={HELP.reader}
         margin={book.margin}
+        outline={book.outline}
+        outlineStore={OUTLINE_STORE}
       >
         {failed ? (
           <p className="reader-failed" role="alert">

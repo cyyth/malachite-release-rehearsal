@@ -62,6 +62,7 @@ export function bookContents(
     title: e.title,
     path: e.path,
     number: e.number.join("."),
+    ...(e.group ? { group: e.group } : {}),
     ...(e.children.length ? { kids: e.children.map(entry) } : {}),
   });
   const root: ReaderEntry = c.start

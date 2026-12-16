@@ -20,7 +20,7 @@ const png = (w: number, h: number) => {
   return b;
 };
 
-test("Settings › Hub › Reader: the five rows write reader.toml; a picture that isn't square says so", {
+test("Settings › Hub › Reader: the six rows write reader.toml; a picture that isn't square says so", {
   skip,
   timeout: 60_000,
 }, async () => {
@@ -67,7 +67,8 @@ test("Settings › Hub › Reader: the five rows write reader.toml; a picture th
     assert.equal(await pane.getByLabel("Title").getAttribute("placeholder"), "Malachite reader");
     assert.match(await row("Icon").innerText(), /Malachite's mark/);
     assert.match(await row("Start").innerText(), /index\.md/);
-    assert.equal(await pane.getByRole("radio", { name: "Listed" }).getAttribute("aria-checked"), "true");
+    assert.equal(await row("Other pages").getByRole("radio", { name: "Listed" }).getAttribute("aria-checked"), "true");
+    assert.equal(await row("On this page").getByRole("radio", { name: "Shown" }).getAttribute("aria-checked"), "true");
     assert.equal(await pane.getByRole("radio", { name: "Normal" }).getAttribute("aria-checked"), "true");
     assert.deepEqual(
       await row("Margin").getByRole("radio").allInnerTexts(),
@@ -89,16 +90,20 @@ test("Settings › Hub › Reader: the five rows write reader.toml; a picture th
     await row("Icon").getByRole("status").waitFor({ state: "detached" });
 
     await choose("Start", "guide/start.md");
-    await pane.getByRole("radio", { name: "Hidden" }).click();
+    await row("Other pages").getByRole("radio", { name: "Hidden" }).click();
     await waitForFile(file, (t) => /^start = "guide\/start\.md"$/m.test(t) && /^other_pages = "hidden"$/m.test(t));
+    await row("On this page").getByRole("radio", { name: "Hidden" }).click();
+    await waitForFile(file, (t) => /^on_this_page = "hidden"$/m.test(t));
     await pane.getByRole("radio", { name: "Zen" }).click();
     await waitForFile(file, (t) => /^margin = "zen"$/m.test(t));
 
     // back to the defaults: each line leaves the file, and the file goes with the last
     await pane.getByRole("radio", { name: "Normal" }).click();
     await waitForFile(file, (t) => !/margin/.test(t));
-    await pane.getByRole("radio", { name: "Listed" }).click();
+    await row("Other pages").getByRole("radio", { name: "Listed" }).click();
     await waitForFile(file, (t) => !/other_pages/.test(t));
+    await row("On this page").getByRole("radio", { name: "Shown" }).click();
+    await waitForFile(file, (t) => !/on_this_page/.test(t));
     await choose("Start", "index.md");
     await waitForFile(file, (t) => !/^start/m.test(t));
     await choose("Icon", "Malachite's mark");

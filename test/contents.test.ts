@@ -10,6 +10,7 @@ import { parse } from "../server/note.ts";
 import { Index } from "../server/noteIndex.ts";
 import { readerContents, withRenames } from "../server/reader.ts";
 import { missingIn } from "../client/create.ts";
+import { bookContents } from "../shared/reader/book.ts";
 import { tempDir } from "./browser.ts";
 
 /** The mockup's hub: Simplicial's user guide. */
@@ -62,6 +63,61 @@ test("a toctree's lines: one [[link]] a line, blank lines skipped, anything else
   );
   assert.deepEqual(toctreeLines("~~~toctree\n[[a]]\n~~~\n"), [{ line: 1, text: "[[a]]", target: "a" }]);
   assert.deepEqual(toctreeLines("```toctreex\n[[a]]\n```\n"), []);
+});
+
+test("the heading above a toctree block is the caption of the group it starts (malachite#435)", () => {
+  // the title (#) is the note's own; a ## or deeper above a block names its group, once; fences and inline marks are not headings
+  assert.deepEqual(
+    toctreeLines(
+      "# Guide\n\n```toctree\n[[a]]\n```\n\n## The `Rig` [[guide|guides]]\n\n```toctree\n[[b]]\n[[c]]\n```\n\n```sh\n## not a heading\n```\n\n```toctree\n[[d]]\n```\n\n### Reference ###\n\n```toctree\n[[e]]\n```\n",
+    ),
+    [
+      { line: 3, text: "[[a]]", target: "a" },
+      { line: 9, text: "[[b]]", target: "b", group: "The Rig guides" },
+      { line: 10, text: "[[c]]", target: "c" },
+      { line: 18, text: "[[d]]", target: "d" },
+      { line: 24, text: "[[e]]", target: "e", group: "Reference" },
+    ],
+  );
+  // an underscore is taken away only as emphasis around words: a name keeps it
+  assert.deepEqual(
+    toctreeLines("# T\n\n## The on_this_page key and _emphasis_ and __strong__\n\n```toctree\n[[a]]\n```\n"),
+    [{ line: 5, text: "[[a]]", target: "a", group: "The on_this_page key and emphasis and strong" }],
+  );
+  assert.equal(
+    toctreeLines("## snake_case_name, _x_ and a_b_\n\n```toctree\n[[a]]\n```\n")[0].group,
+    "snake_case_name, x and a_b_",
+  );
+  const h = hubOf({
+    ".malachite/hub.toml": 'id = "h_groups"\nname = "groups"\nschema = 3\n',
+    "index.md":
+      "# Guide\n\n## Start here\n\n```toctree\n[[one]]\n[[two]]\n```\n\n## Reference\n\n```toctree\n[[three]]\n```\n",
+    "one.md": "# One\n",
+    "two.md": "# Two\n",
+    "three.md": "# Three\n",
+  });
+  try {
+    const c = readerContents(h);
+    assert.deepEqual(
+      c.tree.map((e) => [e.title, e.group]),
+      [
+        ["One", "Start here"],
+        ["Two", undefined],
+        ["Three", "Reference"],
+      ],
+    );
+    // the kit's contents carry it
+    assert.deepEqual(
+      bookContents(c, { hub: "groups", other: "listed" }).contents.root.kids?.map((k) => [k.title, k.group]),
+      [
+        ["One", "Start here"],
+        ["Two", undefined],
+        ["Three", "Reference"],
+      ],
+    );
+  } finally {
+    h.done();
+  }
 });
 
 test("the guide: chapters and sections by their titles, numbered, read depth first; Other pages; the checks", () => {
