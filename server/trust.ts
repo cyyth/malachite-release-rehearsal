@@ -5,6 +5,7 @@
 // can claim any id, and a copy of a trusted hub in another folder is not trusted.
 import fs from "node:fs";
 import path from "node:path";
+import { writeWhole } from "@paperboatlab/ui/write-server";
 import { paperboatHome } from "./hub.ts";
 
 export type Trusted = { id: string; path: string; at: number };
@@ -37,11 +38,7 @@ function read(): { hubs: Trusted[]; asked: Asked[] } {
 }
 
 function write(hubs: Trusted[], asked = read().asked) {
-  const f = file(),
-    tmp = `${f}.${process.pid}.tmp`;
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, hubs, asked }, null, 2)}\n`);
-  fs.renameSync(tmp, f);
+  writeWhole(file(), `${JSON.stringify({ version: 1, hubs, asked }, null, 2)}\n`);
 }
 const save = (hubs: Trusted[]) => write(hubs);
 

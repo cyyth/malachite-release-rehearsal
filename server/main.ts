@@ -8,6 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAGE_ROUTE, serverHello, servePage } from "@paperboatlab/ui/app-server";
+import { checkWritable, WriteError } from "@paperboatlab/ui/write-server";
 import { SITE_ROUTE, serveSite } from "./site.ts";
 import { Control, ControlError } from "./control.ts";
 import { Index } from "./noteIndex.ts";
@@ -294,6 +295,9 @@ export function serve(
       if (e instanceof HubError) return send(res, e.status, { error: e.message, id: e.id });
       if (e instanceof ControlError) return send(res, 503, { error: e.message, id: e.id });
       if (e instanceof NoSession) return send(res, 409, { error: e.message, id: e.id });
+      // a file not saved (read-only, a full disk): the kit's words name it, and it is as it was
+      if (e instanceof WriteError)
+        return send(res, e.status, refusal(say("malachite.msg.write-refused", { error: e.message })));
       // a disk that takes no write, in plain words (the file is as it was: every write is whole or not at all); only for
       // the system's bare line: one that already says what failed (the trash: "a.csv couldn't go to the trash: …") stays
       const bare = String((e as Error).message).startsWith(`${(e as NodeJS.ErrnoException).code}:`);
@@ -396,6 +400,15 @@ async function upload(req: http.IncomingMessage, hub: Hub, rel: string, replace:
   }
   const abs = hub.resolve(to),
     tmp = `${abs}.${process.pid}.upload.tmp`;
+  // The bytes come as a stream (up to 2 GiB), which the kit's writeWhole doesn't take: written beside the file here, by
+  // its rules. A read-only picture is refused before a byte of the new one is kept, and one replaced keeps its mode
+  let mode: number | undefined;
+  try {
+    mode = replacing ? checkWritable(abs) : undefined;
+  } catch (e) {
+    req.resume(); // read and let go, so the refusal reaches the page
+    throw e;
+  }
   try {
     await new Promise<void>((resolve, reject) => {
       let n = 0;
@@ -417,6 +430,7 @@ async function upload(req: http.IncomingMessage, hub: Hub, rel: string, replace:
       out.on("finish", () => resolve());
       req.pipe(out);
     });
+    if (mode !== undefined) fs.chmodSync(tmp, mode);
     // the old one goes to the trash only once the new one is whole, and comes back if that can't take its place
     const old = replacing ? hub.trash(to) : null;
     try {

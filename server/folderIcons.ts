@@ -5,6 +5,7 @@
 // Restore bring the icon back. Plain text, so it is versioned and syncs with the hub (history.ts keeps it).
 import fs from "node:fs";
 import path from "node:path";
+import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
 import { type Hub, HubError } from "./hub.ts";
 import { say } from "../shared/messages.ts";
 import type { Entry } from "../shared/types.ts";
@@ -61,11 +62,9 @@ export function readIcons(root: string): Record<string, string> {
 /** Writes the icons (whole, then in place); with none left the file goes. */
 function writeIcons(root: string, icons: Record<string, string>) {
   const file = iconsFile(root);
-  if (!Object.keys(icons).length) return void fs.rmSync(file, { force: true });
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, iconsText(icons));
-  fs.renameSync(tmp, file);
+  if (Object.keys(icons).length) return writeWhole(file, iconsText(icons));
+  checkWritable(file);
+  fs.rmSync(file, { force: true });
 }
 
 /** Set icon… (an emoji) or Reset icon (undefined) for a folder of the hub; the icons as they are now. */

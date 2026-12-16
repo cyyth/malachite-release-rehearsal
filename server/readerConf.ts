@@ -5,6 +5,7 @@
 // (comments, keys Malachite doesn't know, tables) stays as written; a key set back to its default goes.
 import fs from "node:fs";
 import path from "node:path";
+import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
 import { type Hub, HubError } from "./hub.ts";
 import { valueEnd } from "./hubToml.ts";
 import { say } from "../shared/messages.ts";
@@ -384,12 +385,9 @@ export function setReader(hub: Hub, key: string, value: string) {
   const from = readerValues(was)[k];
   if (from === v || (from === "" && v === READER_DEFAULTS[k])) return;
   const now = withReaderKey(was, k, v);
-  if (now === null) fs.rmSync(file, { force: true });
-  else {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, now);
-    fs.renameSync(tmp, file);
-  }
+  if (now === null) {
+    checkWritable(file);
+    fs.rmSync(file, { force: true });
+  } else writeWhole(file, now);
   hub.log("hub.reader", undefined, { key: k, from: from || READER_DEFAULTS[k], to: v });
 }

@@ -105,6 +105,7 @@ test("a save that fails, another note shown, and back: the typed text and its ma
     await tab(page, "two").click();
     await doc(page).getByText("Text of two.").waitFor();
     await marked(page, "one").waitFor({ timeout: 3000 });
+    assert.equal(await marked(page, "two").count(), 0, "not on the note in front (#536)");
     await tab(page, "one").click();
     await doc(page).getByText("Text of one. Kept words.").waitFor({ timeout: 5000 });
     await marked(page, "one").waitFor();

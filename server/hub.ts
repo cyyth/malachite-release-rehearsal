@@ -12,6 +12,7 @@ import { packagesIn, withPackage, withoutPackage } from "./hubToml.ts";
 import { withLock } from "./fileLock.ts";
 import { viewsPlace, type ViewsPlace } from "./gitIgnore.ts";
 import { FolderTrash, TrashError, stampOf, type Stamp } from "@paperboatlab/ui/trash-server";
+import { checkWritable, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import { withoutBom } from "../shared/text.ts";
 import type { Entry, Trashed, ViewFile } from "../shared/types.ts";
@@ -306,31 +307,6 @@ export function withName(text: string, name: string): string {
   if (at >= 0) lines[at] = line;
   else lines.unshift(line);
   return lines.join("\n");
-}
-
-/** A file written whole: into a temporary file beside it, then renamed over it. A write that fails half way (a full
- *  disk) leaves the file as it was, and nothing beside it. `mode`: the new file's; `clear`: run once it is whole,
- *  before it takes its place. A link left at the temporary name is removed, never written through. */
-export function writeWhole(abs: string, data: string | Buffer, mode?: number, clear?: () => void) {
-  const tmp = `${abs}.${process.pid}.tmp`;
-  try {
-    fs.rmSync(tmp, { force: true });
-    fs.writeFileSync(tmp, data, { flag: "wx", mode });
-    clear?.();
-    fs.renameSync(tmp, abs);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
-}
-/** A file that isn't there yet, never over one that is (EEXIST); one cut off half way doesn't stay. */
-function writeNew(abs: string, text: string) {
-  try {
-    fs.writeFileSync(abs, text, { flag: "wx" });
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") fs.rmSync(abs, { force: true });
-    throw e;
-  }
 }
 
 /** A copy of a hub made a hub of its own (an example's Copy): a new id, so it isn't a second root
@@ -638,19 +614,12 @@ export class Hub {
     if (from === to) return this.writeView(from, text);
     const taken = () => new HubError(say("malachite.msg.file-in-the-way", { error: `${to} is there now` }), 409);
     if (fs.existsSync(b)) throw taken();
-    fs.mkdirSync(path.dirname(b), { recursive: true });
-    const tmp = `${b}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, text);
+    checkWritable(a); // a read-only view keeps its name, as it keeps its text
     try {
-      try {
-        fs.linkSync(tmp, b); // fails where the name is taken, as a rename over it would not
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "EEXIST") throw taken();
-        if (fs.existsSync(b)) throw taken();
-        fs.copyFileSync(tmp, b, fs.constants.COPYFILE_EXCL); // a disk with no links
-      }
-    } finally {
-      fs.rmSync(tmp, { force: true });
+      writeNew(b, text);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw taken(); // made meanwhile
+      throw e;
     }
     fs.unlinkSync(a);
     if (from.startsWith(`${OLD_VIEWS}/`)) this.dropOldViews();
@@ -767,7 +736,7 @@ export class Hub {
     }
     const at = was.split("\n").findIndex((l) => /^\s*\[/.test(l));
     const tables = at < 0 ? "" : was.split("\n").slice(at).join("\n");
-    this.put(file, lines.join("\n") + "\n" + (tables ? `\n${tables.endsWith("\n") ? tables : tables + "\n"}` : ""));
+    writeWhole(file, lines.join("\n") + "\n" + (tables ? `\n${tables.endsWith("\n") ? tables : tables + "\n"}` : ""));
   }
 
   /** hub.toml's [packages], each name to its value as written. */
@@ -792,7 +761,7 @@ export class Hub {
       throw new HubError(say("malachite.msg.hub-packages-error", { error: (e as Error).message }), 409);
     }
     if (now === null) return false;
-    this.put(file, now);
+    writeWhole(file, now);
     this.log("hub.packages", undefined, { package: name, from: packagesIn(was)[name] ?? null, to: value });
     return true;
   }
@@ -963,15 +932,16 @@ export class Hub {
   write(rel: string, text: string, base?: string) {
     this.writable(rel);
     const abs = this.resolve(rel);
-    // the read, the check and the write are one, for two servers on this hub too
-    withLock(path.join(paperboatHome(), "hubs", this.conf.id, "write.lock"), () => {
+    // asked of the file as it is when the new one is whole, right before that takes its place
+    const check = () => {
       const now = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
       if (now !== null && split(now).props.sealed)
         throw new HubError(say("malachite.msg.note-sealed", { path: rel }), 409);
       if (split(text).props.sealed) throw new HubError(say("malachite.msg.seal-by-writing"), 409);
       if (base !== undefined && now !== null && now !== text && textHash(now) !== base) throw new MovedOn(rel, now);
-      this.put(abs, text);
-    });
+    };
+    // the check and the write are one, for two servers on this hub too
+    withLock(path.join(paperboatHome(), "hubs", this.conf.id, "write.lock"), () => this.put(abs, text, check));
     this.log("note.updated", rel);
   }
 
@@ -991,9 +961,10 @@ export class Hub {
     this.log("note.property", rel, { key, from, to: value });
   }
 
-  private put(abs: string, text: string) {
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    writeWhole(abs, text);
+  /** A save of what the person edits (a note, a source file, a view): a link in the file's place stays, and the file
+   *  it points to in the hub is saved. Malachite's own files are written by writeWhole as it is. */
+  private put(abs: string, text: string, check?: () => void) {
+    writeWhole(abs, text, { followLink: true, within: this.root, check });
   }
 
   /** A new note with its id, time and author set by the app; a free name if this one is taken. Or one from a template
@@ -1029,7 +1000,6 @@ export class Hub {
     }
     if (!body.startsWith("\n")) body = `\n${body}`;
     const abs = this.resolve(rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
     writeNew(abs, join(props, body));
     this.log("note.created", rel, { id: props.id });
     return rel;
@@ -1173,8 +1143,6 @@ export class Hub {
     this.trashBin ??= new FolderTrash({
       root: this.root,
       dir: path.join(this.root, ".malachite", "trash"),
-      // what Malachite keeps for itself; views are the user's, and go to the trash and back
-      keepOut: [".malachite/history", ".malachite/log", ".malachite/out"],
     });
     this.trashBin.actor = this.author; // the hub's author, as it is now
     return this.trashBin;

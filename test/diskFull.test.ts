@@ -11,16 +11,25 @@ import { serve } from "../server/main.ts";
 import { makeHub, skip, startApp, tempDir } from "./browser.ts";
 import { png } from "./png.ts";
 
-/** Every write to a file whose path has `name` puts half of it down and fails; returns what puts the disk back. */
+/** Every write to a file whose path has `name` puts half of it down and fails, as the system does; returns what puts
+ *  the disk back. */
 function fullDisk(name: string) {
-  const real = fs.writeFileSync;
+  const real = fs.writeFileSync,
+    open = fs.openSync,
+    opened = new Map<number, string>(); // a new file is written through its descriptor
+  fs.openSync = ((file: string, ...rest: [fs.OpenMode, fs.Mode?]) => {
+    const fd = open(file, ...rest);
+    opened.set(fd, String(file));
+    return fd;
+  }) as typeof fs.openSync;
   fs.writeFileSync = ((file: fs.PathOrFileDescriptor, data: string, o?: fs.WriteFileOptions) => {
-    if (!String(file).includes(name)) return real(file, data, o);
+    if (!String(typeof file === "number" ? opened.get(file) : file).includes(name)) return real(file, data, o);
     real(file, data.slice(0, data.length / 2), o);
-    throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC", syscall: "write" });
   }) as typeof fs.writeFileSync;
   return () => {
     fs.writeFileSync = real;
+    fs.openSync = open;
   };
 }
 
@@ -159,7 +168,7 @@ test("a full disk: Seal, a save and a new file leave what was there, and say why
     const files = () => fs.readdirSync(hub).filter((f) => f !== ".malachite" && !f.startsWith(".git"));
     const whole = (what: string, r: { ok: boolean; error?: string }) => {
       assert.equal(r.ok, false, what);
-      assert.equal(r.error, "there is no space left on the disk", what);
+      assert.match(String(r.error), /^[\w-]+\.md couldn't be saved: the disk is full$/, what);
       assert.equal(fs.readFileSync(path.join(hub, "long.md"), "utf8"), note, what);
       assert.deepEqual(files(), ["long.md"], what);
     };
@@ -245,7 +254,7 @@ test("restoring a version on a full disk: each file stays as it was, and the rea
       const room = fullDisk(name);
       try {
         const r = await post("/api/versions/restore", { id, path: rel });
-        assert.equal(r.error, "there is no space left on the disk", rel);
+        assert.equal(r.error, `${name} couldn't be saved: the disk is full`, rel);
         assert.deepEqual(now(), before, rel);
       } finally {
         room();

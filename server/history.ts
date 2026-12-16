@@ -8,8 +8,9 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
 import { withLock } from "./fileLock.ts";
-import { HubError, machine, writeWhole, type Hub } from "./hub.ts";
+import { HubError, machine, type Hub } from "./hub.ts";
 import { paperboatHome } from "./knownHubs.ts";
 import { say } from "../shared/messages.ts";
 import type { VersionDiffFile } from "../shared/types.ts";
@@ -112,11 +113,8 @@ export class History {
       ...this.hub.conf.ignore.split(/\s+/).filter(Boolean),
     ];
     // whole or not at all: Git reads this file in another process meanwhile, and an empty one would version what is hidden
-    const file = path.join(this.gitDir, "info", "exclude"),
-      tmp = `${file}.${process.pid}.tmp`;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(tmp, lines.join("\n") + "\n");
-    fs.renameSync(tmp, file);
+    const file = path.join(this.gitDir, "info", "exclude");
+    writeWhole(file, lines.join("\n") + "\n");
   }
 
   private hasHead() {
@@ -407,6 +405,11 @@ export class History {
       if (inside(rel) !== rel) throw unsafe(rel); // checkPaths again, by our own rule, before the first write
       files.push({ mode, sha, rel });
     }
+    // a read-only file is never replaced: each is asked before the first write, so none of the version is half there
+    for (const { rel } of files) {
+      const own = plainFile(this.hub.root, rel);
+      if (own) checkWritable(own);
+    }
     for (const { mode, rel, bytes } of this.contents(files)) {
       const abs = path.join(this.hub.root, rel),
         link = mode === "120000";
@@ -427,7 +430,12 @@ export class History {
         fs.symlinkSync(bytes.toString("utf8"), tmp);
         clear();
         fs.renameSync(tmp, abs);
-      } else writeWhole(abs, bytes, mode === "100755" ? 0o777 : undefined, clear);
+      } else {
+        // the version's: runnable or not; else the file keeps the mode it has
+        const own = plainFile(this.hub.root, rel),
+          runs = own !== undefined && (fs.statSync(own).mode & 0o111) !== 0;
+        writeWhole(abs, bytes, { mode: mode === "100755" ? 0o777 : runs ? 0o666 : undefined, check: clear });
+      }
     }
   }
 
@@ -567,6 +575,19 @@ export function safePath(rel: string, windows = process.platform === "win32"): b
 function unsafe(rel: string): HubError {
   const shown = rel.replace(IGNORED, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
   return new HubError(say("malachite.msg.restore-unsafe", { path: shown }));
+}
+
+/** The file at `rel` of the folder, reached through real folders only (no link on the way, no file in a folder's
+ *  place), else undefined. */
+function plainFile(root: string, rel: string): string | undefined {
+  let at = root;
+  const parts = rel.split("/");
+  for (const [i, part] of parts.entries()) {
+    at = path.join(at, part);
+    const s = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (i < parts.length - 1 ? !s?.isDirectory() : !s?.isFile()) return undefined;
+  }
+  return at;
 }
 
 /** A Git command's failure without the command: a full disk or a read-only one as the system's own bare line (the

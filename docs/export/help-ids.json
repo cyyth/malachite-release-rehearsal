@@ -1118,6 +1118,11 @@
       "title": "no permission for that: the file or its folder is read-only, or another user's"
     },
     {
+      "id": "malachite.msg.write-refused",
+      "kind": "message",
+      "title": "{error}"
+    },
+    {
       "id": "malachite.msg.server-failed",
       "kind": "message",
       "title": "{error}"

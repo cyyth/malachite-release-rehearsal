@@ -1734,6 +1734,16 @@ export const MESSAGES = msg([
     fix: "Make the file and its folder writable for you, then try again.",
   },
   {
+    id: "malachite.msg.write-refused",
+    level: "error",
+    from: "server",
+    title: "{error}",
+    params: { error: "the file and why it wasn't saved" },
+    meaning:
+      "Malachite didn't save the file: it is read-only, it is a link to no file, or the system refused the write. It is as it was before.",
+    fix: "Read the reason. A read-only file needs its write permission back; a full disk needs room (emptying Files' trash frees what it holds). Then try again.",
+  },
+  {
     id: "malachite.msg.server-failed",
     level: "error",
     from: "server",
