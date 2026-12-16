@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
+import { checkWithin, checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
 import { diskFull } from "./disk.ts";
 import { withLock } from "./fileLock.ts";
 import { HubError, machine, type Hub } from "./hub.ts";
@@ -643,6 +643,7 @@ export class History {
     const dir = path.join(this.hub.root, ".malachite", "history"),
       to = path.join(dir, `${machine()}.bundle`),
       tmp = `${to}.${process.pid}.tmp`;
+    checkWithin(this.hub.root, to);
     fs.mkdirSync(dir, { recursive: true });
     this.git("bundle", "create", "-q", tmp, "main");
     fs.renameSync(tmp, to);

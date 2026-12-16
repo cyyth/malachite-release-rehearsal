@@ -1185,6 +1185,15 @@ export const MESSAGES = msg([
     meaning: "A run card runs a file up to a size; this one is larger.",
     fix: "Run it in its app (Julix, or a terminal).",
   },
+  {
+    id: "malachite.msg.output-not-kept",
+    level: "warning",
+    from: "server",
+    title: "This output isn't saved: {error}",
+    params: { error: "what couldn't be written, and why" },
+    meaning: "The cell ran and its output shows, but Malachite couldn't save it: it is gone when the hub closes.",
+    fix: "Read the reason and put it right, then run the cell again.",
+  },
 
   // ── packages installed elsewhere (paperboatd's packages.changed) ──
   {
@@ -1877,7 +1886,7 @@ export const MESSAGES = msg([
     title: "{error}",
     params: { error: "the file and why it wasn't saved" },
     meaning:
-      "Malachite didn't save the file: it is read-only, it is a link to no file, or the system refused the write. It is as it was before.",
+      "Malachite didn't save the file: it is read-only, it is a link to no file, its folder isn't in the hub, or the system refused the write. It is as it was before.",
     fix: "Read the reason. A read-only file needs its write permission back; a full disk needs room (emptying Files' trash frees what it holds). Then try again.",
   },
   {

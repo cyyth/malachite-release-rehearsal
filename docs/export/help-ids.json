@@ -833,6 +833,11 @@
       "title": "{file} is too big to run in a note (over {max} MB)"
     },
     {
+      "id": "malachite.msg.output-not-kept",
+      "kind": "message",
+      "title": "This output isn't saved: {error}"
+    },
+    {
       "id": "malachite.msg.package-updated",
       "kind": "message",
       "title": "{name} updated to {version}"

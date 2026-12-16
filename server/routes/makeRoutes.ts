@@ -1,6 +1,7 @@
 // Make a package from hub files: the files something takes, the dry run, the make, its install and its .pbpkg.
 import fs from "node:fs";
 import path from "node:path";
+import { checkWithin } from "@paperboatlab/ui/write-server";
 import { HubError } from "../hub.ts";
 import { installMade, make, makeDry, makeFiles } from "../make.ts";
 import { paperboat } from "../paperboatCli.ts";
@@ -37,8 +38,12 @@ export const makeRoutes: Routes<HubCtx> = {
       throw new HubError(say("malachite.msg.not-a-licence", { licence }), 400);
     const inHub = body.where === "hub",
       folder = typeof body.folder === "string" ? body.folder : "";
-    if (inHub) hub.writable();
-    else if (!path.isAbsolute(folder) || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory())
+    if (inHub) {
+      hub.writable();
+      // what the CLI writes in the hub: the package's folder in packages/, and its line in hub.toml
+      checkWithin(hub.root, path.join(hub.root, "packages", name));
+      checkWithin(hub.root, path.join(hub.root, ".malachite", "hub.toml"));
+    } else if (!path.isAbsolute(folder) || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory())
       throw new HubError(say("malachite.msg.which-folder"), 400);
     const made = await make(run, {
       name,

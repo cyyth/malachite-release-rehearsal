@@ -49,14 +49,14 @@
         "window"
       ],
       "labels": [
-        "Morph in this window",
-        "New window"
+        "In this window",
+        "In a new window"
       ],
       "app": "all",
       "page": "General",
       "section": "Other apps",
-      "label": "Open other apps' files",
-      "hint": "Morph: this window turns into the other app. The dock or taskbar keeps the icon of the app the window was opened as; the title and the window's icon follow. Applies to every Paperboat app",
+      "label": "Where the other app opens",
+      "hint": "In this window: it turns into the other app. The dock or taskbar keeps the icon of the app the window was opened as; the title and the window's icon follow. Applies to every Paperboat app",
       "applies": "now"
     },
     {

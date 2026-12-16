@@ -535,6 +535,44 @@ test("a run card runs its file's text in its folder, is in Run all, keeps its la
   }
 });
 
+test("a run's output is saved and cleared in the hub", { skip: process.platform === "win32" }, async () => {
+  const r = rig([["python", "a"]]);
+  try {
+    fs.mkdirSync(path.join(r.hub.root, "models"));
+    fs.writeFileSync(path.join(r.hub.root, "models", "fit.py"), "one");
+    r.hub.write(r.p, r.hub.read(r.p) + "\n![[models/fit.py]]\n");
+    const n = parse(r.hub.read(r.p)),
+      id = n.props.id as string;
+    const [cell, card] = r.s.cells(r.p, n);
+    const runs = r.s.runAll(r.p);
+    await until(() => runs.every(settled));
+    // the outputs' folder moved beside the hub while it is open, a link left in its place
+    const at = path.join(r.hub.root, ".malachite", "out"),
+      out = path.join(r.dir, "beside");
+    fs.renameSync(at, out);
+    fs.symlinkSync(out, at);
+    const beside = () =>
+      (fs.readdirSync(out, { recursive: true }) as string[]).sort().map((f) => {
+        const p = path.join(out, f);
+        return [f, fs.statSync(p).isFile() ? fs.readFileSync(p, "utf8") : null];
+      });
+    const before = beside();
+    assert.throws(() => r.s.clear(id, "models/fit.py"), /is outside the folder/);
+    for (const hash of [cell.hash, card.hash]) {
+      const again = r.s.run(r.p, hash);
+      await until(() => settled(again));
+      assert.equal(again.state, "done", "the run shows");
+      assert.match(
+        again.outputs.map((o) => (o.type === "stream" ? o.text : "")).join(""),
+        /This output isn't saved: .* is outside the folder/,
+      );
+    }
+    assert.deepEqual(beside(), before);
+  } finally {
+    r.close();
+  }
+});
+
 test("a run card's file over the limit is never read: its card says so, Run refuses it, Run all leaves it out", async () => {
   const r = rig([["python", "a"]]);
   try {

@@ -12,7 +12,7 @@ import { packagesIn, withPackage, withoutPackage } from "./hubToml.ts";
 import { withLock } from "./fileLock.ts";
 import { viewsPlace, type ViewsPlace } from "./gitIgnore.ts";
 import { FolderTrash, TrashError, stampOf, type Stamp } from "@paperboatlab/ui/trash-server";
-import { checkWritable, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
+import { checkWithin, checkWritable, removeWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { checkWho, mayWrite, whoActs } from "./who.ts";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import { withoutBom } from "../shared/text.ts";
@@ -325,9 +325,8 @@ export function detach(root: string) {
   const dir = path.join(root, ".malachite"),
     file = configFile(root);
   for (const f of fs.readdirSync(dir))
-    if (!OWN_FILES.includes(f) && f !== "views" && f !== "icons.toml")
-      fs.rmSync(path.join(dir, f), { recursive: true, force: true }); // the views and the folder icons are the hub's own
-  writeWhole(file, fs.readFileSync(file, "utf8").replace(/^id\s*=.*$/m, `id = "${newId("h")}"`));
+    if (!OWN_FILES.includes(f) && f !== "views" && f !== "icons.toml") removeWithin(root, path.join(dir, f)); // the views and the folder icons are the hub's own
+  writeWhole(file, fs.readFileSync(file, "utf8").replace(/^id\s*=.*$/m, `id = "${newId("h")}"`), { within: root });
 }
 
 /** What makes a note this one and no other, never taken from a template: its id, time, author and
@@ -688,16 +687,22 @@ export class Hub {
   /** Schema 2 and before kept the log at the root (`log/YYYY-MM.jsonl`), in every file tree: into this machine's. */
   private moveOldLog(): boolean {
     const old = path.join(this.root, "log");
-    if (!fs.existsSync(old) || !fs.statSync(old).isDirectory()) return false;
+    if (!fs.lstatSync(old, { throwIfNoEntry: false })?.isDirectory()) return false;
     const months = fs.readdirSync(old).filter((f) => MONTH.test(f));
     if (!months.length) return false;
     const to = path.join(this.root, ".malachite", "log", machine());
+    try {
+      checkWithin(this.root, path.join(to, months[0]));
+    } catch {
+      return false; // the old log stays where it is
+    }
     fs.mkdirSync(to, { recursive: true });
     for (const f of months) {
       if (fs.existsSync(path.join(to, f))) {
         writeWhole(
           path.join(to, f),
           Buffer.concat([path.join(to, f), path.join(old, f)].map((x) => fs.readFileSync(x))),
+          { within: this.root },
         );
         fs.rmSync(path.join(old, f));
       } else fs.renameSync(path.join(old, f), path.join(to, f));
@@ -719,6 +724,10 @@ export class Hub {
   get author() {
     return this.conf.author;
   }
+  /** Where what Malachite keeps of the hub must stay: the hub. An example's is kept beside the hubs, not in it. */
+  get within() {
+    return this.example ? undefined : this.root;
+  }
 
   /** One setting changed (the Settings pane, `paperboat hub config`). */
   set(key: HubKey, value: string) {
@@ -733,14 +742,18 @@ export class Hub {
     const from = this.conf[key];
     if (from === v) return;
     (this.conf as Record<HubKey, string>)[key] = v;
-    this.save();
+    try {
+      this.save();
+    } catch (e) {
+      (this.conf as Record<HubKey, string>)[key] = from; // not saved: as it was
+      throw e;
+    }
     this.log("hub.config", undefined, { key, from, to: v });
   }
 
   private save() {
     const c = this.conf,
       file = configFile(this.root);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
     const lines = [
       "# A Malachite hub (github.com/paperboatlab/malachite). Set from its Settings or `paperboat hub config`.",
     ].concat(
@@ -757,7 +770,8 @@ export class Hub {
     }
     const at = was.split("\n").findIndex((l) => /^\s*\[/.test(l));
     const tables = at < 0 ? "" : was.split("\n").slice(at).join("\n");
-    writeWhole(file, lines.join("\n") + "\n" + (tables ? `\n${tables.endsWith("\n") ? tables : tables + "\n"}` : ""));
+    const text = lines.join("\n") + "\n" + (tables ? `\n${tables.endsWith("\n") ? tables : tables + "\n"}` : "");
+    writeWhole(file, text, { within: this.root });
   }
 
   /** hub.toml's [packages], each name to its value as written. */
@@ -782,7 +796,7 @@ export class Hub {
       throw new HubError(say("malachite.msg.hub-packages-error", { error: (e as Error).message }), 409);
     }
     if (now === null) return false;
-    writeWhole(file, now);
+    writeWhole(file, now, { within: this.root });
     this.log("hub.packages", undefined, { package: name, from: packagesIn(was)[name] ?? null, to: value });
     return true;
   }
@@ -1272,10 +1286,13 @@ export class Hub {
       ...(target ? { target } : {}),
       ...(details ? { details } : {}),
     };
-    const dir = path.join(this.state, "log", machine());
+    const dir = path.join(this.state, "log", machine()),
+      file = path.join(dir, `${e.time.slice(0, 7)}.jsonl`);
     try {
+      if (this.within) checkWithin(this.within, file);
+      if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${file} is a link`);
       fs.mkdirSync(dir, { recursive: true });
-      fs.appendFileSync(path.join(dir, `${e.time.slice(0, 7)}.jsonl`), JSON.stringify(e) + "\n");
+      fs.appendFileSync(file, JSON.stringify(e) + "\n");
     } catch (err) {
       // the step it records is done: a log that can't be written (a full disk) doesn't say it failed
       return console.error(`malachite: ${action} not logged: ${(err as Error).message}`);

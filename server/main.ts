@@ -8,7 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAGE_ROUTE, serverHello, servePage } from "@paperboatlab/ui/app-server";
-import { checkWritable, WriteError } from "@paperboatlab/ui/write-server";
+import { checkWritable, removeWithin, WriteError, writeWhole } from "@paperboatlab/ui/write-server";
 import { SITE_ROUTE, serveSite } from "./site.ts";
 import { Control, ControlError } from "./control.ts";
 import { Index } from "./noteIndex.ts";
@@ -110,7 +110,7 @@ export function serve(
     keep(hub, "this hub in your list of hubs", () => remember(hub.id, hub.root));
     // while this serves the hub, `paperboat hub move` refuses to move it from under us (an example is no hub to move)
     const serving = path.join(hub.root, ".malachite", "serving.pid");
-    if (!hub.example) fs.writeFileSync(serving, String(process.pid));
+    if (!hub.example) writeWhole(serving, String(process.pid), { within: hub.root });
     // the history: other machines' pasts first, then what changed while no Malachite was watching
     doing("Reading the history");
     const history = new History(hub);
@@ -216,7 +216,7 @@ export function serve(
         /* the next open saves it */
       }
       try {
-        if (!hub.example && fs.readFileSync(serving, "utf8") === String(process.pid)) fs.rmSync(serving);
+        if (!hub.example && fs.readFileSync(serving, "utf8") === String(process.pid)) removeWithin(hub.root, serving);
       } catch {
         /* gone */
       }

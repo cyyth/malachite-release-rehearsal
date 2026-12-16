@@ -5,7 +5,7 @@
 // Restore bring the icon back. Plain text, so it is versioned and syncs with the hub (history.ts keeps it).
 import fs from "node:fs";
 import path from "node:path";
-import { checkWritable, writeWhole } from "@paperboatlab/ui/write-server";
+import { checkWritable, removeWithin, WriteError, writeWhole } from "@paperboatlab/ui/write-server";
 import { type Hub, HubError } from "./hub.ts";
 import { say } from "../shared/messages.ts";
 import type { Entry } from "../shared/types.ts";
@@ -62,9 +62,20 @@ export function readIcons(root: string): Record<string, string> {
 /** Writes the icons (whole, then in place); with none left the file goes. */
 function writeIcons(root: string, icons: Record<string, string>) {
   const file = iconsFile(root);
-  if (Object.keys(icons).length) return writeWhole(file, iconsText(icons));
+  if (Object.keys(icons).length) return writeWhole(file, iconsText(icons), { within: root });
   checkWritable(file);
-  fs.rmSync(file, { force: true });
+  removeWithin(root, file);
+}
+
+/** `writeIcons` after a move or a delete, which is done by then: icons that may not be written are left, not said as
+ *  the step's failure. */
+function followIcons(root: string, icons: Record<string, string>) {
+  try {
+    writeIcons(root, icons);
+  } catch (e) {
+    if (!(e instanceof WriteError && e.reason === "link")) throw e;
+    console.error(`malachite: folder icons not saved: ${e.message}`);
+  }
 }
 
 /** Set icon… (an emoji) or Reset icon (undefined) for a folder of the hub; the icons as they are now. */
@@ -98,14 +109,14 @@ export function moveIcons(root: string, from: string, to: string) {
       icons[to + k.slice(from.length)] = v;
       moved = true;
     }
-  if (moved) writeIcons(root, icons);
+  if (moved) followIcons(root, icons);
 }
 
 /** After a folder is deleted for good: the lines of folders that aren't in the hub (nor in its trash) any more go. */
 export function pruneIcons(root: string, kept: (rel: string) => boolean) {
   const icons = readIcons(root);
   const left = Object.fromEntries(Object.entries(icons).filter(([k]) => kept(k)));
-  if (Object.keys(left).length !== Object.keys(icons).length) writeIcons(root, left);
+  if (Object.keys(left).length !== Object.keys(icons).length) followIcons(root, left);
 }
 
 /** The tree's folders with their icons (`GET /api/tree`). */

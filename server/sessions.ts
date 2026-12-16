@@ -11,6 +11,7 @@
 // hub's Manifest is installed in its deps volume (juliaPackages.ts), whose lease keeps the project read-only.
 import fs from "node:fs";
 import path from "node:path";
+import { removeWithin, writeWhole } from "@paperboatlab/ui/write-server";
 import type { Control, Lease } from "./control.ts";
 import { parse, withFiles, type Cell, type Lang, type Note } from "./note.ts";
 import { depsVolume, instantiate, missing, readonly } from "./juliaPackages.ts";
@@ -411,9 +412,14 @@ export class Sessions {
         }
         run.ms = Date.now() - t0;
         this.running.delete(cell.lang);
-        fs.mkdirSync(this.outDir(noteId), { recursive: true });
-        if (cell.file) this.keep(noteId, cell.file, run);
-        fs.writeFileSync(path.join(this.outDir(noteId), `${hash}.json`), JSON.stringify(run));
+        try {
+          if (cell.file) this.keep(noteId, cell.file, run);
+          this.put(noteId, `${hash}.json`, run);
+        } catch (e) {
+          // the run is done and shows; only its saved copy is missing
+          const why = say("malachite.msg.output-not-kept", { error: (e as Error).message }).title;
+          run.outputs.push({ type: "stream", name: "stderr", text: `${why}\n` });
+        }
         this.hub.log("cell.ran", rel, {
           lang: cell.lang,
           hash,
@@ -458,15 +464,25 @@ export class Sessions {
         : mine
             .filter(([, r]) => r.state === "done")
             .sort(([, a], [, b]) => (b.ran ?? "").localeCompare(a.ran ?? ""))[0];
-    for (const [key] of mine) fs.rmSync(path.join(dir, `${key}.json`), { force: true });
-    if (good) fs.writeFileSync(path.join(dir, `${good[1].hash}.good.json`), JSON.stringify(good[1]));
+    for (const [key] of mine) this.unsave(path.join(dir, `${key}.json`));
+    if (good) this.put(noteId, `${good[1].hash}.good.json`, good[1]);
+  }
+
+  /** A run saved as `name` in a note's outputs, and one removed: neither leaves the hub. */
+  private put(noteId: string, name: string, run: Run) {
+    writeWhole(path.join(this.outDir(noteId), name), JSON.stringify(run), { within: this.hub.within });
+  }
+
+  private unsave(file: string) {
+    if (this.hub.within) removeWithin(this.hub.within, file);
+    else fs.rmSync(file, { force: true });
   }
 
   /** Clears a note's saved outputs of the run card for `file` (every text of it): the card is never run again. */
   clear(noteId: string, file: string) {
     for (const [hash, r] of Object.entries(this.outputs(noteId)))
       if (r.file === file && r.state !== "running" && r.state !== "queued")
-        fs.rmSync(path.join(this.outDir(noteId), `${hash}.json`), { force: true });
+        this.unsave(path.join(this.outDir(noteId), `${hash}.json`));
   }
 
   /** A cell's saved run, or undefined. */
