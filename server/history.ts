@@ -167,19 +167,36 @@ export class History {
     return this.ok ? this.locked(() => this.saveNow(what)) : null;
   }
   private saveNow(what?: string): string | null {
-    this.git("add", "-A");
+    this.add(["-A"]);
     const always = this.always();
-    for (let i = 0; i < always.length; i += 200) this.git("add", "-f", "--", ...always.slice(i, i + 200));
+    for (let i = 0; i < always.length; i += 200) this.add(["-f", "--", ...always.slice(i, i + 200)]);
     // files versioned before they were excluded (an older hub, a new `ignore`) leave the history from here on
     const keep = new Set(always);
     const stale = this.git("ls-files", "-z", "-c", "-i", "--exclude-standard")
       .split("\0")
       .filter((f) => f && !keep.has(f));
     if (stale.length) this.git("rm", "-q", "--cached", "--", ...stale);
-    const status = this.git("status", "--porcelain").split("\n").filter(Boolean);
+    // staged only: a file that couldn't be read is changed or unknown still, and nothing of it goes in
+    const status = this.git("status", "--porcelain")
+      .split("\n")
+      .filter((l) => l && l[0] !== " " && l[0] !== "?");
     if (!status.length) return null;
     this.git("commit", "-q", "--no-verify", "-m", what ?? describe(status));
     return this.git("rev-parse", "--short=12", "HEAD").trim();
+  }
+
+  /** `git add`, past a file that can't be read (no permission): the version has the others, and that one as it last
+   *  was. Any other failure is one. */
+  private add(args: string[], env?: NodeJS.ProcessEnv) {
+    try {
+      this.run(["add", "--ignore-errors", ...args], env);
+    } catch (e) {
+      const said = String((e as { stderr?: Buffer }).stderr ?? "")
+        .split("\n")
+        .filter((l) => /^(error|fatal):/.test(l));
+      const unread = /^error: (open\(".*"\): Permission denied|unable to index file '.*')$/;
+      if (!said.length || !said.every((l) => unread.test(l))) throw e;
+    }
   }
 
   /** The versions, newest first: the whole hub, or one file or folder (then in its own words: Edited, Added…). */
@@ -297,7 +314,7 @@ export class History {
       const own = path.join(this.gitDir, "index");
       if (fs.existsSync(own)) fs.copyFileSync(own, index);
       else this.run(["read-tree", id], env);
-      this.run(["add", "-A"], env);
+      this.add(["-A"], env);
       const stale = this.run(["ls-files", "-z", "-c", "-i", "--exclude-standard"], env)
         .toString("utf8")
         .split("\0")
@@ -546,7 +563,7 @@ export class History {
         if (this.shared(ours, theirs) === theirs) continue; // nothing new from them
         this.save("Changes on this machine");
         // keep the files as they are (the sync brought them), with both pasts as parents
-        const tree = (this.git("add", "-A"), this.git("write-tree").trim());
+        const tree = (this.add(["-A"]), this.git("write-tree").trim());
         const commit = this.git("commit-tree", tree, "-p", "HEAD", "-p", theirs, "-m", `History from ${m}`).trim();
         this.git("update-ref", "HEAD", commit);
       } else {

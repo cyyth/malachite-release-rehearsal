@@ -886,9 +886,9 @@ export class Hub {
           tell(r);
           if (ev !== "rename") return; // a folder that came (watched, with its folders) or went
           try {
-            if (fs.statSync(path.join(this.root, r)).isDirectory()) add(r);
+            if (fs.statSync(this.resolve(r)).isDirectory()) add(r);
           } catch {
-            drop(r);
+            drop(r); // gone, or a link that leads out of the hub now: nothing there is watched
           }
         });
         ds = fs.readdirSync(abs, { withFileTypes: true });

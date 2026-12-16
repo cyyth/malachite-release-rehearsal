@@ -94,11 +94,7 @@ export class Index {
         }
       } else {
         if (!st) for (const p of this.under(rel)) read(p); // a folder gone or moved away
-        try {
-          read(rel);
-        } catch {
-          /* outside the hub */
-        }
+        read(rel);
       }
     }
     const tree = this.came;
@@ -111,20 +107,26 @@ export class Index {
     return [...this.all.keys()].filter((p) => p.startsWith(pre));
   }
 
-  /** Re-read one file; gone, it leaves the index. Returns its item, or null when it isn't (or is no longer) a file. */
-  update(rel: string, abs = this.hub.resolve(rel)): Item | null {
-    let st: fs.Stats;
+  /** Re-read one file; gone, it leaves the index. Returns its item, or null when it isn't (or is no longer) a file:
+   *  also one that can't be read (no permission), and one now reached through a link that leads out of the hub (a
+   *  folder become such a link, malachite#544). Never throws: the watcher's timer calls this. */
+  update(rel: string, abs?: string): Item | null {
+    const type = path.extname(rel).slice(1).toLowerCase(),
+      diagram = rel.toLowerCase().endsWith(".diagram.svg");
+    let st: fs.Stats,
+      text = "";
     try {
+      abs ??= this.hub.resolve(rel);
       st = fs.statSync(abs);
+      if (!st.isFile() || this.hub.ignored(rel)) {
+        this.delete(rel);
+        return null;
+      }
+      if (type === "md" || diagram) text = fs.readFileSync(abs, "utf8");
     } catch {
       this.delete(rel);
       return null;
     }
-    if (!st.isFile() || this.hub.ignored(rel)) {
-      this.delete(rel);
-      return null;
-    }
-    const type = path.extname(rel).slice(1).toLowerCase();
     const name = path.basename(rel).replace(/\.md$/i, "");
     const base = {
       path: rel,
@@ -137,13 +139,12 @@ export class Index {
     let it: Item;
     if (type !== "md") {
       it = { ...base, title: path.basename(rel), props: {}, tags: [], links: [], cells: 0 };
-      if (rel.toLowerCase().endsWith(".diagram.svg")) {
-        const labels = diagramLabels(fs.readFileSync(abs, "utf8"));
+      if (diagram) {
+        const labels = diagramLabels(text);
         if (labels.length) it.labels = labels;
       }
     } else {
-      const text = fs.readFileSync(abs, "utf8"),
-        n = parse(text, name);
+      const n = parse(text, name);
       it = { ...base, title: n.title, props: n.props, tags: n.tags, links: n.links, cells: n.cells.length };
       if (n.mdLinks.length) it.mdLinks = n.mdLinks;
       const ds = diagramLinks(text).map((l) => path.posix.join(path.posix.dirname(rel), l));
