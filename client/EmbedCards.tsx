@@ -245,7 +245,11 @@ export function CsvPlot({ text }: { text: string }) {
   if (!plot) return null;
   return (
     <div className="fplot">
-      <Plot2D series={plot.series} axes={{ xlabel: { text: plot.xlabel }, legend: { show: plot.series.length > 1 } }} />
+      <Plot2D
+        series={plot.series}
+        // a column name is plain text: sleep_h is not a subscript (malachite#111)
+        axes={{ interpreter: "none", xlabel: { text: plot.xlabel }, legend: { show: plot.series.length > 1 } }}
+      />
     </div>
   );
 }
