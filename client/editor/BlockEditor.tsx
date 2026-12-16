@@ -35,6 +35,7 @@ import { blockKinds, type BlockKind } from "./blocks.ts";
 import { MARKER, calloutOf, callouts, toggleFold } from "./calloutBlock.ts";
 import { codeHighlight, highlightKey } from "./highlight.ts";
 import { FindBar, findMarks } from "./find.tsx";
+import { mergeStep } from "./mergeDoc.ts";
 import { roles } from "./roles.ts";
 import type { DocStates, EditorPalette } from "@paperboatlab/ui/editor";
 import { calloutKind } from "../../shared/reader/callouts.ts";
@@ -154,6 +155,9 @@ export type BlockApi = {
   /** The note changed on disk while it shows (git, another editor): its text drawn again in place, as one step
    *  Ctrl Z takes back. Returns whether anything changed. */
   reload: (text: string) => boolean;
+  /** Typed here (`mine`) and changed elsewhere in other lines (malachite#523): the other side's changes put in, the
+   *  caret and the history kept. `step`: as a step Ctrl Z takes back. */
+  merge: (mine: string, merged: string, step: boolean) => void;
 };
 
 /** What a note leaves in the window's DocStates: its ProseMirror state, history and all. */
@@ -962,6 +966,16 @@ export function BlockEditor({
         const tr = reloadStep(view.state, t);
         if (tr) view.dispatch(tr);
         return !!tr;
+      },
+      merge: (mine, merged, step) => {
+        if (view.isDestroyed) return;
+        const tr = mergeStep(view.state, mine, merged, step);
+        if (!tr) return;
+        view.dispatch(tr);
+        // a menu open at the caret moves with its line
+        setSlash((s) => s && { ...s, at: tr.mapping.map(s.at) });
+        setMathPop((m) => m && { ...m, pos: tr.mapping.map(m.pos) });
+        setLinkPop((l) => l && { ...l, from: tr.mapping.map(l.from), to: tr.mapping.map(l.to) });
       },
     });
     if (kept) view.dispatch(view.state.tr.scrollIntoView()); // the caret where it was, in sight

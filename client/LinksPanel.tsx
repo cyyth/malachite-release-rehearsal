@@ -13,6 +13,7 @@ export type LinksPanelProps = {
   allLinks: Link[];
   current: string | null;
   dropDraft: (path?: string) => void;
+  fromDisk: (path: string, text: string) => void;
   fail: (e: unknown, title?: string) => number;
   fit: ReturnType<typeof usePanelFit>;
   glance: (p: string) => void;
@@ -35,6 +36,7 @@ export function LinksPanel(o: LinksPanelProps) {
     allLinks,
     current,
     dropDraft,
+    fromDisk,
     fail,
     fit,
     glance,
@@ -59,7 +61,8 @@ export function LinksPanel(o: LinksPanelProps) {
     api.note(current).then((n) => {
       setNote(n);
       setFront(null);
-      dropDraft();
+      dropDraft(current);
+      fromDisk(current, n.text);
       setRestored((k) => k + 1);
       reload();
       api.links(current).then(setLinks, () => {});

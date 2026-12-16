@@ -40,6 +40,7 @@ export const INTERFACE = [
   { id: "malachite.dialog.open-from-hub", kind: "dialog", title: "Open from the hub" },
   { id: "malachite.dialog.save-to-hub", kind: "dialog", title: "Save as, in the hub" },
   { id: "malachite.dialog.unsaved", kind: "dialog", title: "Save changes?" },
+  { id: "malachite.dialog.changed-on-disk", kind: "dialog", title: "A file changed on disk" },
   { id: "malachite.dialog.new-file", kind: "dialog", title: "New file" },
   { id: "malachite.dialog.new-folder", kind: "dialog", title: "New folder" },
   { id: "malachite.dialog.template-picker", kind: "dialog", title: "New note from a template" },

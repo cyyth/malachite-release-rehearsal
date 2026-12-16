@@ -75,6 +75,8 @@ export type NoteBayProps = {
   noteExt: Extension[];
   noteKeys: KeyBinding[];
   noteMenu: (at?: number | null) => MenuEntry[];
+  /** The shown file waits for the answer about another's change. */
+  notSaved: boolean;
   /** The note column's width (Settings › Malachite › Margin, client/App.tsx): 580px, 760px or 100%. */
   noteDocMax: string;
   noteSize: { size: number; bigger: () => void; smaller: () => void; usual: () => void };
@@ -168,6 +170,7 @@ export function NoteBay(o: NoteBayProps) {
     noteExt,
     noteKeys,
     noteMenu,
+    notSaved,
     noteDocMax,
     noteSize,
     openApp,
@@ -232,7 +235,15 @@ export function NoteBay(o: NoteBayProps) {
             <span className="row-end">
               {(note || plain !== null) && (
                 <span title={locked}>
-                  {ro ? "read-only" : unsaved ? "not saved" : dirty ? "saving…" : note?.sealed ? "sealed" : "saved"}
+                  {ro
+                    ? "read-only"
+                    : unsaved || notSaved
+                      ? "not saved"
+                      : dirty
+                        ? "saving…"
+                        : note?.sealed
+                          ? "sealed"
+                          : "saved"}
                 </span>
               )}
               {note && !note.sealed && !ro && (

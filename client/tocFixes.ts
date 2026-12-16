@@ -77,7 +77,7 @@ export function tocFixes(o: TocFixesOf) {
         const before = done.find((d) => d.note === note)?.after ?? (await api.text(note));
         const after = change(before);
         if (after === before) continue;
-        await api.save(note, after);
+        await api.save(note, after, before);
         const was = done.find((d) => d.note === note);
         if (was) was.after = after;
         else done.push({ note, before, after });
@@ -93,7 +93,7 @@ export function tocFixes(o: TocFixesOf) {
               for (const d of done)
                 if ((await api.text(d.note)) !== d.after)
                   return void show(toast("malachite.msg.toc-changed-since", { note: d.note }));
-              for (const d of done) await api.save(d.note, d.before);
+              for (const d of done) await api.save(d.note, d.before, d.after);
               reload();
             },
           },

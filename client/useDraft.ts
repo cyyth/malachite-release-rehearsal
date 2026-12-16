@@ -2,13 +2,22 @@
 // only (not the whole page); the page hears that there is some (`dirty`), and saves 700 ms after the last key, on
 // Ctrl S, or before anything that needs the file as typed (`flush`). The file is the record. A text is held until a
 // save of it works or it is dropped: `draft` for the shown file, `kept` for the others whose save hasn't (#530).
+//
+// A save names the text it was made on. A file that moved on meanwhile (another window or program wrote it) refuses
+// it (malachite#523): the two are merged in their lines and saved again, and where both changed the same lines the
+// window asks which stays (`clash`), writing nothing until it is told. A text whose save failed keeps the text it was
+// typed on, so this holds for it too, shown or not.
 import type { Toast } from "@paperboatlab/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { api } from "./api.ts";
+import { api, movedOn } from "./api.ts";
 import { toast } from "./help.ts";
+import { merge3 } from "./merge.ts";
 
 export type Draft = { path: string; text: string };
+/** What the window picks for lines changed on both sides: its own, or the file's; changes elsewhere are both kept
+ *  either way. */
+export type Pick = "mine" | "theirs";
 
 export function useDraft(o: {
   /** Why nothing here may be saved (an example), read as a save starts. */
@@ -17,6 +26,9 @@ export function useDraft(o: {
   onSaved: (path: string) => void;
   /** A key in a file: its text, and whether it is the first key in that file since the last save or discard. */
   onTyped: (path: string, text: string, first: boolean) => void;
+  /** The file read `mine` and now reads `merged`: its editor takes the difference, if one shows it, the caret and
+   *  the history kept; `step`: as a step Ctrl Z takes back (else it takes back only what was typed here). */
+  onMerged: (path: string, mine: string, merged: string, step: boolean) => void;
   show: (t: Omit<Toast, "id"> & { id?: number }) => number;
   /** Save or Don't save is being asked: the timer waits for the answer. */
   asking: boolean;
@@ -36,6 +48,12 @@ export function useDraft(o: {
   );
   const on = useRef(o);
   on.current = o;
+  /** Each file's text as this page last had it from disk or wrote it: what its typing is made on. */
+  const disk = useRef(new Map<string, string>());
+  /** The files changed elsewhere in lines also typed here, and what each held then: written once that is answered. */
+  const held = useRef(new Map<string, string>());
+  /** The file asked about now (Not now: none, until the next save). */
+  const [clash, setClash] = useState<string | null>(null);
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
   const unwritten = dirty || others.size > 0;
   useEffect(() => {
@@ -48,11 +66,23 @@ export function useDraft(o: {
   const saved = useRef(""); // "<path>:<mtime>" of this page's last save: its watcher event is not news
   const saveNote = useRef<number | undefined>(undefined); // a failed save's toast; the next save that works ends it
   const timer = useRef<number | undefined>(undefined);
-  /** Nothing typed any more (saved, or discarded); with `path`, only what was typed there. */
+  /** Saves go one at a time, so none is taken for another's change. */
+  const chain = useRef(Promise.resolve());
+  /** The files with a save waiting its turn: it takes what is typed by then, so no older text is written after a newer
+   *  one. */
+  const queued = useRef(new Set<string>());
+  const saving = useRef<string | null>(null);
+  /** What is typed in `p` and not yet saved, shown or not. */
+  const textOf = useCallback((p: string) => (draft.current?.path === p ? draft.current.text : kept.current.get(p)), []);
+  /** Nothing typed any more (saved, or discarded); with `path`, only what was typed there, and a question about it. */
   const dropDraft = useCallback(
     (path?: string) => {
-      if (path !== undefined && kept.current.delete(path)) mark();
-      if (path !== undefined && draft.current && draft.current.path !== path) return;
+      if (path !== undefined) {
+        held.current.delete(path);
+        setClash((c) => (c === path ? null : c));
+        if (kept.current.delete(path)) mark();
+        if (draft.current && draft.current.path !== path) return;
+      }
       clearTimeout(timer.current);
       draft.current = null;
       setDirty(false);
@@ -62,21 +92,55 @@ export function useDraft(o: {
   /** Every text dropped: Don't save before the hub goes, or another hub is here. */
   const dropAll = useCallback(() => {
     kept.current.clear();
+    held.current.clear();
+    disk.current.clear();
+    setClash(null);
     mark();
     dropDraft();
   }, [mark, dropDraft]);
   const { show } = o;
-  const save = useCallback(
-    async (p: string, text: string) => {
+  /** `mine` merged with what the file holds (`theirs`): the editor and the text held take it, on `theirs` from now. */
+  const take = useCallback((p: string, mine: string, merged: string, theirs: string, step: boolean) => {
+    disk.current.set(p, theirs);
+    on.current.onMerged(p, mine, merged, step);
+    if (draft.current?.path === p) draft.current = { path: p, text: merged };
+    else kept.current.set(p, merged);
+  }, []);
+  const write = useCallback(
+    async (p: string) => {
+      let text = textOf(p); // none: saved or dropped meanwhile
+      if (text === undefined || held.current.has(p)) return;
       const locked = on.current.locked();
       if (locked) {
         dropDraft(p);
         show(toast("malachite.msg.not-saved-example", { why: locked }));
         return;
       }
+      saving.current = p;
       try {
-        const r = await api.save(p, text);
-        saved.current = `${p}:${r.mtime}`;
+        // again after each merge; one that keeps moving is said, and typing or Ctrl S tries once more
+        for (let tries = 0; ; tries++) {
+          const base = disk.current.get(p);
+          try {
+            const r = await api.save(p, text, base);
+            saved.current = `${p}:${r.mtime}`;
+            break;
+          } catch (e) {
+            const theirs = movedOn(e);
+            if (theirs === undefined || base === undefined || tries === 5) throw e;
+            const mine = textOf(p); // the newest typed in it
+            if (mine === undefined) return;
+            const m = merge3(base, mine, theirs);
+            if (m.clashes) {
+              held.current.set(p, theirs);
+              setClash(p);
+              return;
+            }
+            take(p, mine, m.text, theirs, false);
+            text = m.text;
+          }
+        }
+        disk.current.set(p, text);
         if (kept.current.get(p) === text) {
           kept.current.delete(p);
           mark();
@@ -90,32 +154,39 @@ export function useDraft(o: {
           id: saveNote.current,
           ...toast("malachite.msg.save-failed", { name: baseName(p), error: (e as Error).message ?? String(e) }),
         });
+      } finally {
+        saving.current = null;
       }
     },
-    [show, mark, dropDraft],
+    [show, mark, dropDraft, take, textOf],
+  );
+  /** Saves `p` when its turn comes; a file that waits for an answer is asked about again instead. */
+  const send = useCallback(
+    (p: string) => {
+      if (held.current.has(p)) setClash(p);
+      else if (!queued.current.has(p)) {
+        queued.current.add(p); // Ctrl S heard twice (the editor's key and the window's): one save
+        chain.current = chain.current.then(() => {
+          queued.current.delete(p);
+          return write(p);
+        });
+      }
+      return chain.current;
+    },
+    [write],
   );
   const asking = useRef(o.asking);
   asking.current = o.asking;
   const flush = useRef(async () => {});
-  const saving = useRef<{ d: Draft; done: Promise<void> } | null>(null);
-  const writing = useRef(new Map<string, Promise<void>>()); // each file's save on its way
-  flush.current = async () => {
+  flush.current = () => {
     clearTimeout(timer.current);
-    const d = draft.current;
-    if (!d) return;
-    if (saving.current?.d === d) return saving.current.done; // Ctrl S heard twice (the editor's key and the window's): one save
-    const done = save(d.path, d.text);
-    saving.current = { d, done };
-    writing.current.set(d.path, done);
-    try {
-      await done;
-    } finally {
-      if (saving.current?.d === d) saving.current = null;
-      if (writing.current.get(d.path) === done) writing.current.delete(d.path);
-    }
+    return draft.current ? send(draft.current.path) : chain.current;
   };
-  /** Resolves once a save of `path` on its way has ended, at once when there is none. */
-  const written = useCallback((path: string) => writing.current.get(path) ?? Promise.resolve(), []);
+  /** While `p` is being saved (or waits to be): until every save has ended, so it isn't read from before that. */
+  const savingOf = useCallback(
+    (p: string) => (saving.current === p || queued.current.has(p) ? chain.current : undefined),
+    [],
+  );
   /** The files with text not yet saved, the shown one first; `under`: those of a file or a folder only. */
   const unsavedFiles = useCallback((under?: string) => {
     const all = [...(draft.current ? [draft.current.path] : []), ...kept.current.keys()];
@@ -124,16 +195,10 @@ export function useDraft(o: {
   /** Saves what is typed in `paths` (every file by default); false while one of them still isn't saved. */
   const saveAll = useCallback(
     async (paths = unsavedFiles()) => {
-      for (const p of paths) {
-        if (draft.current?.path === p) await flush.current();
-        else {
-          const text = kept.current.get(p);
-          if (text !== undefined) await save(p, text);
-        }
-      }
+      for (const p of paths) await (draft.current?.path === p ? flush.current() : send(p));
       return !unsavedFiles().some((p) => paths.includes(p));
     },
-    [save, unsavedFiles],
+    [send, unsavedFiles],
   );
   /** Another file shows: what was typed in the one before is saved, to that file, and held if it can't be; what was
    *  held for this one is its draft again. */
@@ -176,5 +241,55 @@ export function useDraft(o: {
     },
     [arm],
   );
-  return { draft, dirty, others, saved, flush, typed, dropDraft, dropAll, unsavedFiles, saveAll, showDraft, written };
+  /** A file is shown as the disk has it (`text`): its typing is made on that. Not while something typed in it is
+   *  unsaved: that stays on the text it was typed on, and its editor shows it. */
+  const fromDisk = useCallback(
+    (p: string, text: string) => {
+      if (textOf(p) === undefined) disk.current.set(p, text);
+    },
+    [textOf],
+  );
+  /** The text `p`'s typing is made on. */
+  const onDisk = useCallback((p: string) => disk.current.get(p), []);
+  /** Whether `p` waits for an answer: what needs the file as typed waits too. */
+  const clashed = useCallback((p: string) => held.current.has(p), []);
+  /** The answer. Before the file's lines are written over, it is kept as a version (`keep`). */
+  const resolve = useCallback(
+    async (p: string, pick: Pick, keep: () => Promise<unknown>) => {
+      const theirs = held.current.get(p),
+        base = disk.current.get(p);
+      setClash(null);
+      if (theirs === undefined || base === undefined) return;
+      if (pick === "mine") await keep();
+      const mine = textOf(p);
+      if (mine === undefined) return;
+      const m = pick === "mine" ? merge3(base, mine, theirs) : merge3(base, theirs, mine);
+      held.current.delete(p);
+      // the file's lines come in as a step: Ctrl Z brings this window's back
+      take(p, mine, m.text, theirs, pick === "theirs");
+      if (m.text === theirs) dropDraft(p);
+      else await send(p);
+    },
+    [take, textOf, dropDraft, send],
+  );
+  return {
+    draft,
+    dirty,
+    others,
+    saved,
+    flush,
+    typed,
+    dropDraft,
+    dropAll,
+    unsavedFiles,
+    saveAll,
+    showDraft,
+    fromDisk,
+    onDisk,
+    savingOf,
+    clash,
+    clashed,
+    resolve,
+    later: useCallback(() => setClash(null), []),
+  };
 }

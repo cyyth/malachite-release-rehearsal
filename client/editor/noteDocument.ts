@@ -350,6 +350,14 @@ const original = (blocks: readonly Node[]): Orig => {
   }
   return m;
 };
+/** `doc`'s blocks are written as `other` read them, where one says the same (mergeDoc.ts). */
+export function learn(doc: Node, other: Node) {
+  const orig = doc.attrs.orig as Orig | null;
+  other.forEach((b) => {
+    const src = source.get(b);
+    if (src !== undefined) orig?.set(shape(b), src);
+  });
+}
 const known = (n: Node, orig: Orig | null) => source.get(n) ?? orig?.get(shape(n)) ?? undefined;
 
 /** One block's text as a node of the schema, or a raw block when the schema can't hold it (a table, HTML, …). */

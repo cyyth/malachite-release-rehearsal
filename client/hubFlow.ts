@@ -267,7 +267,7 @@ export function useHubFlow(o: HubFlowOf) {
     }
     setDlg("");
     api.save(to, text).then(() => {
-      dropDraft();
+      dropDraft(current); // saved as another file: a question about this one's text goes with it
       reload();
       open(to);
     }, fail);

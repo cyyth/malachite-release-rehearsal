@@ -22,6 +22,7 @@ import type { Draft } from "./useDraft.ts";
 
 export type WindowActionsOf = {
   apps: RegistryApp[];
+  clashed: (path: string) => boolean;
   draft: RefObject<Draft | null>;
   fail: (e: unknown, title?: string) => number;
   flush: RefObject<() => Promise<void>>;
@@ -45,6 +46,7 @@ export type WindowActionsOf = {
 export function useWindowActions(o: WindowActionsOf) {
   const {
     apps,
+    clashed,
     draft,
     fail,
     flush,
@@ -146,6 +148,7 @@ export function useWindowActions(o: WindowActionsOf) {
   const runAll = async () => {
     if (!current) return;
     if (draft.current) await flush.current();
+    if (clashed(current)) return; // which lines run waits for the answer
     keep(current);
     api.runAll(current).catch(fail);
   };

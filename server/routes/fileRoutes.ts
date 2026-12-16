@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as templates from "../templates.ts";
-import { HubError, type Hub } from "../hub.ts";
+import { HubError, MovedOn, type Hub } from "../hub.ts";
 import { type StationInfo, flowStation, stationInfo } from "../station.ts";
 import { TYPES, stream } from "../responses.ts";
 import { bodyHash, parse } from "../note.ts";
@@ -17,7 +17,7 @@ import { tilde } from "../knownHubs.ts";
 import { TEXT_MAX, asText } from "../history.ts";
 import { moveIcons, pruneIcons, readIcons, setIcon, withIcons } from "../folderIcons.ts";
 import type { LinkImpact, LinksRewritten, StaleLinks, VersionDiffResponse } from "../../shared/types.ts";
-import { type HubCtx, type Routes, ANSWERED } from "./context.ts";
+import { type HubCtx, type Routes, ANSWERED, Reply } from "./context.ts";
 
 /** One note whose links a move rewrites: its text before and after, and how many links. */
 type Rewritten = { path: string; before: string; after: string; links: number };
@@ -356,8 +356,14 @@ export const fileRoutes: Routes<HubCtx> = {
       outputs: sessions.outputs(id),
     };
   },
+  // `base`: the hash of the text the page's was made on; a file that moved on is a 409 with the text it holds now
   "PUT /api/note": async ({ body, q, hub, index }) => {
-    hub.write(q("path"), String(body.text ?? ""));
+    try {
+      hub.write(q("path"), String(body.text ?? ""), typeof body.base === "string" ? body.base : undefined);
+    } catch (e) {
+      if (e instanceof MovedOn) return new Reply(409, { error: e.message, id: e.id, text: e.text });
+      throw e;
+    }
     return { mtime: index.update(q("path"))?.mtime };
   },
   // a new note, file or folder says what it left (`expect`), so undoing it can tell whether it changed since;

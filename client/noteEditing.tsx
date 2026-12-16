@@ -28,6 +28,8 @@ import type { tocFixes } from "./tocFixes.ts";
 export type NoteEditingOf = {
   appFor: (p: string) => RegistryApp | undefined;
   card: Pick<CardActs, "open" | "clear">;
+  /** Whether a file waits for the answer about another's change (useDraft). */
+  clashed: (path: string) => boolean;
   /** The hub's contents (useHubContents), for the Contents card's checks. */
   contents: Contents | null;
   /** The contents' fixes (tocFixes.ts): the Contents card's Create, Pick… and the rename prompt. */
@@ -62,6 +64,7 @@ export function useNoteEditing(o: NoteEditingOf) {
   const {
     appFor,
     card,
+    clashed,
     contents,
     createFiles,
     fixes,
@@ -150,7 +153,7 @@ export function useNoteEditing(o: NoteEditingOf) {
     run: async (cell) => {
       if (!current || !cell.hash) return;
       if (liveView.current && draft.current) await flush.current();
-      runCell(cell);
+      if (!clashed(current)) runCell(cell); // which lines run waits for the answer
     },
   };
   // the source's tables: a pipe table kept aligned as it is typed in
@@ -291,7 +294,7 @@ export function useNoteEditing(o: NoteEditingOf) {
   /** A run from Blocks: the note as typed is saved first, so the cell runs what shows. */
   const blockRun = async (c: Cell) => {
     if (draft.current) await flush.current();
-    runCell(c);
+    if (!current || !clashed(current)) runCell(c); // which lines run waits for the answer
   };
   // how an embed is drawn (embedViews.tsx): media, another kind of file, a run card, a diagram, a draft
   const { mediaFor, renderEmbed } = embedViews({

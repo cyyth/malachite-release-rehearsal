@@ -177,3 +177,110 @@ test("two unsaved notes: the one that can be saved is, the other stops the close
     await close();
   }
 });
+
+// A kept text stays made on the text it was typed on (malachite#523): the file written meanwhile (another window, a
+// Git pull) is merged with it, or asked about, never written over.
+const elsewhere = (file: string, from: string, to: string) =>
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(from, to));
+const changed = (page: Page, n: string) => page.getByRole("dialog", { name: `${n}.md changed on disk` });
+
+/** `words` typed in one.md, its save failed, two.md shown; the folder writable again, nothing written yet. */
+async function keptText(r: Awaited<ReturnType<typeof rig>>, words: string) {
+  await show(r.page, "two");
+  await show(r.page, "one");
+  r.readOnly("one", true);
+  await typeIn(r.page, "one", words);
+  await failed(r.page, "one").first().waitFor();
+  await tab(r.page, "two").click();
+  await doc(r.page).getByText("Text of two.").waitFor();
+  await marked(r.page, "one").waitFor({ timeout: 3000 });
+  r.readOnly("one", false);
+}
+
+test("a kept text and its file written meanwhile in another line: Close hub, Save keeps both", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const r = await rig();
+  const { page, file, close } = r;
+  try {
+    await keptText(r, " Kept words.");
+    elsewhere(file("one"), "# one", "# one, renamed");
+    await menu(page, /^Close hub/);
+    await question(page).getByRole("button", { name: /^Save/ }).click();
+    await page.getByRole("button", { name: /^Open folder/ }).waitFor();
+    await waitForFile(file("one"), "# one, renamed\n\nText of one. Kept words.\n");
+  } finally {
+    await close();
+  }
+});
+
+test("a kept text and its file written meanwhile in the same line: asked though another note shows", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const r = await rig();
+  const { page, read, file, close } = r;
+  try {
+    await keptText(r, " Kept words.");
+    elsewhere(file("one"), "Text of one.", "Text of one, pulled.");
+    await menu(page, /^Close hub/);
+    await question(page).getByRole("button", { name: /^Save/ }).click();
+    await changed(page, "one")
+      .getByRole("button", { name: /^Not now/ })
+      .click();
+    await page.waitForTimeout(800);
+    assert.equal(read("one"), "# one\n\nText of one, pulled.\n", "nothing written over it");
+    await marked(page, "one").waitFor({ timeout: 3000 });
+
+    // shown again: the typed text, and Ctrl S asks again
+    await tab(page, "one").click();
+    await doc(page).getByText("Text of one. Kept words.").waitFor({ timeout: 5000 });
+    await page.keyboard.press("ControlOrMeta+s");
+    await changed(page, "one").getByRole("button", { name: "Keep mine" }).click();
+    await waitForFile(file("one"), "# one\n\nText of one. Kept words.\n");
+    await marked(page, "one").waitFor({ state: "detached" });
+  } finally {
+    await close();
+  }
+});
+
+test("a kept text shown again after its file was written: its save merges, a text file's too", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const r = await rig();
+  const { page, file, readOnly, close } = r;
+  try {
+    await keptText(r, " Kept words.");
+    elsewhere(file("one"), "# one", "# one, renamed");
+    await tab(page, "one").click();
+    await doc(page).getByText("Text of one. Kept words.").waitFor({ timeout: 5000 });
+    await page.waitForTimeout(500); // read from disk again by now
+    await doc(page).getByText("Text of one. Kept words.").click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await waitForFile(file("one"), "# one, renamed\n\nText of one. Kept words.\n");
+    await doc(page).getByText("one, renamed").waitFor();
+
+    const text = path.join(path.dirname(file("one")), "t.txt");
+    fs.writeFileSync(text, "alpha\n\nbeta\n");
+    await page.getByRole("treeitem", { name: /^t\.txt/ }).dblclick();
+    const src = page.locator(".cm-content").first();
+    await src.getByText("alpha").click();
+    readOnly("one", true);
+    await page.keyboard.press("End");
+    await page.keyboard.type(" kept");
+    await page.locator(".toast", { hasText: "t.txt" }).first().waitFor();
+    await tab(page, "two").click();
+    await doc(page).getByText("Text of two.").waitFor();
+    readOnly("one", false);
+    elsewhere(text, "beta", "beta, pulled");
+    await tab(page, "t.txt").click();
+    await src.getByText("alpha kept").click();
+    await page.waitForTimeout(500);
+    await page.keyboard.press("ControlOrMeta+s");
+    await waitForFile(text, "alpha kept\n\nbeta, pulled\n");
+  } finally {
+    await close();
+  }
+});

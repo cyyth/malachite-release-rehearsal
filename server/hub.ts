@@ -9,9 +9,11 @@ import { execFileSync } from "node:child_process";
 import { bodyHash, diagramLinks, join, split } from "./note.ts";
 import { starter } from "../shared/starters.ts";
 import { packagesIn, withPackage, withoutPackage } from "./hubToml.ts";
+import { withLock } from "./fileLock.ts";
 import { viewsPlace, type ViewsPlace } from "./gitIgnore.ts";
 import { FolderTrash, TrashError, stampOf, type Stamp } from "@paperboatlab/ui/trash-server";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
+import { withoutBom } from "../shared/text.ts";
 import type { Entry, Trashed, ViewFile } from "../shared/types.ts";
 
 export type { Entry, Trashed };
@@ -48,6 +50,17 @@ export class HubError extends Error {
     this.id = said.id;
   }
 }
+
+/** A save made on a text the file no longer holds (malachite#523): the page gets the one there now (`text`), and
+ *  merges what was typed into it. */
+export class MovedOn extends HubError {
+  readonly text: string;
+  constructor(rel: string, text: string) {
+    super(say("malachite.msg.changed-on-disk", { path: rel }), 409);
+    this.text = text;
+  }
+}
+const textHash = (text: string) => createHash("sha256").update(withoutBom(text)).digest("hex");
 
 const HIDDEN = new Set([".malachite", ".git", "node_modules", ".DS_Store"]);
 export const SCHEMA = 3; // 1: hub.toml at the root; 2: .malachite/hub.toml, with an id; 3: the log in .malachite/log/
@@ -944,14 +957,21 @@ export class Hub {
     return fs.readFileSync(abs, "utf8");
   }
 
-  /** Writes a note; a sealed one refuses (corrections are annotations or a new note). */
-  write(rel: string, text: string) {
+  /** Writes a note; a sealed one refuses (corrections are annotations or a new note). `base`: the hash of the text
+   *  the new one was made on; a file that holds another by now (another window or program wrote it) is left, and said
+   *  (`MovedOn`). Without one, written whatever is there. */
+  write(rel: string, text: string, base?: string) {
     this.writable(rel);
     const abs = this.resolve(rel);
-    if (fs.existsSync(abs) && split(fs.readFileSync(abs, "utf8")).props.sealed)
-      throw new HubError(say("malachite.msg.note-sealed", { path: rel }), 409);
-    if (split(text).props.sealed) throw new HubError(say("malachite.msg.seal-by-writing"), 409);
-    this.put(abs, text);
+    // the read, the check and the write are one, for two servers on this hub too
+    withLock(path.join(paperboatHome(), "hubs", this.conf.id, "write.lock"), () => {
+      const now = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
+      if (now !== null && split(now).props.sealed)
+        throw new HubError(say("malachite.msg.note-sealed", { path: rel }), 409);
+      if (split(text).props.sealed) throw new HubError(say("malachite.msg.seal-by-writing"), 409);
+      if (base !== undefined && now !== null && now !== text && textHash(now) !== base) throw new MovedOn(rel, now);
+      this.put(abs, text);
+    });
     this.log("note.updated", rel);
   }
 

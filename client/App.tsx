@@ -56,6 +56,7 @@ import {
 import type { Mode } from "./commands.ts";
 import { missingIn } from "./create.ts";
 import { AboutDialog } from "./AboutDialog.tsx";
+import { ClashDialog } from "./ClashDialog.tsx";
 import { useFileActions } from "./fileActions.ts";
 import { extOf, knowApps, ownerOf, type RegistryApp } from "./files.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
@@ -76,6 +77,7 @@ import { LinksPanel } from "./LinksPanel.tsx";
 import type { CodeLook } from "./Note.tsx";
 import { NoteBay } from "./NoteBay.tsx";
 import { useNoteEditing } from "./noteEditing.tsx";
+import { mergeView } from "./mergeView.ts";
 import { noteSizeKeys } from "./noteSize.ts";
 import { OpenDialogs } from "./OpenDialogs.tsx";
 import { OtherPages } from "./OtherPages.tsx";
@@ -233,30 +235,58 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const checkpoint = useCallback(() => void api.checkpointHistory().catch(() => {}), []);
   const typedIn = useRef(new Set<string>()); // the files typed in since their last version
   // what is typed and not yet saved (useDraft.ts): saved 700 ms after the last key, on Ctrl S, and before what needs it
-  const { draft, dirty, others, saved, flush, typed, dropDraft, dropAll, unsavedFiles, saveAll, showDraft, written } =
-    useDraft({
-      locked: () => lockedRef.current,
-      onSaved: (p) => {
-        if (extOf(p) === "md")
-          api.note(p).then(
-            (n) => currentRef.current === p && setNote(n),
-            () => {},
-          ); // the note as saved (properties, cells)
-      },
-      onTyped: (path, text, first) => {
-        typedIn.current.add(path);
-        if (first) keep(path); // the first key in this file keeps a preview, even while another file's draft still saves
-        if (extOf(path) === "md") {
-          // the properties table follows the front matter: redrawn only when it changes
-          const m = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(text),
-            f = m ? m[0] : "",
-            o = frontRef.current;
-          if (!o || o.path !== path || o.text !== f) setFront({ path, text: f });
-        }
-      },
-      show,
-      asking: !!unsaved,
-    });
+  const {
+    draft,
+    dirty,
+    others,
+    saved,
+    flush,
+    typed,
+    dropDraft,
+    dropAll,
+    unsavedFiles,
+    saveAll,
+    showDraft,
+    fromDisk,
+    onDisk,
+    savingOf,
+    clash,
+    clashed,
+    resolve: answer,
+    later,
+  } = useDraft({
+    locked: () => lockedRef.current,
+    onSaved: (p) => {
+      if (extOf(p) === "md")
+        api.note(p).then(
+          (n) => currentRef.current === p && setNote(n),
+          () => {},
+        ); // the note as saved (properties, cells)
+    },
+    onTyped: (path, text, first) => {
+      typedIn.current.add(path);
+      if (first) keep(path); // the first key in this file keeps a preview, even while another file's draft still saves
+      if (extOf(path) === "md") {
+        // the properties table follows the front matter: redrawn only when it changes
+        const m = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(text),
+          f = m ? m[0] : "",
+          o = frontRef.current;
+        if (!o || o.path !== path || o.text !== f) setFront({ path, text: f });
+      }
+    },
+    // another window's or program's changes, in other lines than what is typed: into the editor that shows the file
+    onMerged: (path, mine, merged, step) => {
+      if (extOf(path) !== "md") {
+        if (path === currentRef.current && plainView.current) mergeView(plainView.current, merged, step);
+      } else if (path === currentRef.current && noteRef.current?.path === path) {
+        if (modeRef.current === "blocks") blocksApi.current?.merge(mine, merged, step);
+        else if (liveView.current) mergeView(liveView.current, merged, step);
+        setFront(null); // the properties table reads the note again
+      }
+    },
+    show,
+    asking: !!unsaved,
+  });
   const { answerHub, hubNeeds, installNeeds, needs, needsHub } = useHubNeeds({ fail, show });
   const currentRef = useRef(current);
   currentRef.current = current;
@@ -369,6 +399,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     docStates,
     draft,
     dropAll,
+    dropDraft,
     fail,
     liveView: () => liveView.current,
     loadRecent,
@@ -376,8 +407,10 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     needs,
     needsHub,
     noteRef,
+    onDisk,
     open: (p, side, view, glance) => open(p, side, view, glance),
     plainView,
+    savingOf,
     reload,
     setFront,
     setHub,
@@ -391,6 +424,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     setTree,
     show,
     showDraft,
+    fromDisk,
     wsId,
   });
 
@@ -439,8 +473,9 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   useEffect(() => {
     const was = left.current;
     left.current = current;
-    if (was && was !== current && typedIn.current.delete(was)) void written(was).then(checkpoint);
-  }, [current, written, checkpoint]);
+    if (was && was !== current && typedIn.current.delete(was))
+      void (savingOf(was) ?? Promise.resolve()).then(checkpoint);
+  }, [current, savingOf, checkpoint]);
   // Ctrl S, wherever the key is heard (the editor's own key, the window's Save): the save comes first, then the version
   useEffect(() => {
     const save = (e: KeyboardEvent) => {
@@ -576,6 +611,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     switchTo,
   } = useWindowActions({
     apps,
+    clashed,
     draft,
     fail,
     flush,
@@ -637,6 +673,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   } = useNoteEditing({
     appFor,
     card,
+    clashed,
     createFiles,
     current,
     currentRef,
@@ -959,6 +996,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     t,
                     tabItems,
                     typed,
+                    notSaved: !!current && clashed(current),
                     unsaved,
                   }}
                 />
@@ -968,6 +1006,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     allLinks,
                     current,
                     dropDraft,
+                    fromDisk,
                     fail,
                     fit,
                     glance,
@@ -1014,6 +1053,13 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
             ws,
           }}
         />
+        {clash && (
+          <ClashDialog
+            path={clash}
+            later={later}
+            answer={(pick) => void answer(clash, pick, () => api.checkpointHistory()).catch(fail)}
+          />
+        )}
         <OpenDialogs
           {...{
             dropAll,

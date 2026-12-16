@@ -1012,6 +1012,17 @@
       "fix": "Read the reason; once it is fixed, Ctrl S (or the next pause in your typing) saves it."
     },
     {
+      "id": "malachite.msg.changed-on-disk",
+      "level": "error",
+      "from": "server",
+      "title": "{path} changed on disk",
+      "params": {
+        "path": "the note"
+      },
+      "meaning": "Another window or program changed the file since this window read it, so this window's text wasn't written over that change.",
+      "fix": "The window merges the two and saves again. Where both changed the same lines, it asks which stays."
+    },
+    {
       "id": "malachite.msg.note-sealed",
       "level": "error",
       "from": "server",

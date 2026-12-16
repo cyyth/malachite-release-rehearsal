@@ -128,6 +128,11 @@
       "title": "Save changes?"
     },
     {
+      "id": "malachite.dialog.changed-on-disk",
+      "kind": "dialog",
+      "title": "A file changed on disk"
+    },
+    {
       "id": "malachite.dialog.new-file",
       "kind": "dialog",
       "title": "New file"
@@ -661,6 +666,11 @@
       "id": "malachite.msg.save-failed",
       "kind": "message",
       "title": "Couldn't save {name}"
+    },
+    {
+      "id": "malachite.msg.changed-on-disk",
+      "kind": "message",
+      "title": "{path} changed on disk"
     },
     {
       "id": "malachite.msg.note-sealed",

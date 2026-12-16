@@ -41,6 +41,12 @@ export type HubLoadOf = {
   draft: RefObject<Draft | null>;
   dropAll: () => void;
   showDraft: (path: string | null) => void;
+  dropDraft: (path?: string) => void;
+  /** The text a file's typing is made on (useDraft): `fromDisk` sets it as an editor takes the disk's. */
+  onDisk: (path: string) => string | undefined;
+  fromDisk: (path: string, text: string) => void;
+  /** A save of the file still on its way, if one is. */
+  savingOf: (path: string) => Promise<void> | undefined;
   fail: (e: unknown, title?: string) => number;
   liveView: () => EditorView | null;
   loadRecent: () => Promise<void>;
@@ -72,6 +78,7 @@ export function useHubLoad(o: HubLoadOf) {
     docStates,
     draft,
     dropAll,
+    dropDraft,
     fail,
     liveView,
     loadRecent,
@@ -79,9 +86,11 @@ export function useHubLoad(o: HubLoadOf) {
     needs,
     needsHub,
     noteRef,
+    onDisk,
     open,
     plainView,
     reload,
+    savingOf,
     setFront,
     setHub,
     setHubs,
@@ -94,6 +103,7 @@ export function useHubLoad(o: HubLoadOf) {
     setTree,
     show,
     showDraft,
+    fromDisk,
     wsId,
   } = o;
   const { setTabs, current, setCurrent, setPreview, setPinned } = useTabs();
@@ -160,6 +170,7 @@ export function useHubLoad(o: HubLoadOf) {
     reload();
   }, [wsId]);
 
+  const textShown = useRef<string | null>(null); // the text file whose editor is on screen
   /** The file's note or text, read again; `disk`: it changed on disk while it shows, so the editor takes the new text
    *  in place, as one step Ctrl Z takes back (its key doesn't change, so it wouldn't be drawn again). */
   const load = useCallback(
@@ -170,20 +181,31 @@ export function useHubLoad(o: HubLoadOf) {
         setLinks(null);
         return;
       }
-      const t = extOf(p);
+      // shown again while it is still being saved: read once it is, else its editor would hold the text from before
+      const unsaved = !disk && savingOf(p);
+      if (unsaved) return void unsaved.then(() => currentRef.current === p && load(p));
+      const t = extOf(p),
+        was = onDisk(p);
+      if (textShown.current !== p) textShown.current = null;
       if (t === "md") {
         api.note(p).then((n) => {
           if (currentRef.current !== p) return;
           // typed in while the disk's text was on its way (a note just made: its own file event): the typing wins, as
-          // when it came before the event, and saves over it
+          // when it came before the event, and is merged with it as it saves
           if (disk && draft.current?.path === p) return;
-          if (disk && noteRef.current?.path === p) {
+          // saved while it was on its way: what was read may be from before
+          if (disk && onDisk(p) !== was) return load(p, true);
+          const same = noteRef.current?.path === p;
+          if (disk && same) {
             if (modeRef.current === "blocks") blocksApi()?.reload(n.text);
             else {
               const v = liveView();
               if (v) reloadText(v, n.text);
             }
+            dropDraft(p); // Edit source heard the new text as typing
           }
+          // the disk's text is what typing here is made on once an editor takes it: a note read again keeps its own
+          if (disk || !same) fromDisk(p, n.text);
           setNote(n);
           if (draft.current?.path !== p) setFront(null);
           setPlain(null);
@@ -197,10 +219,15 @@ export function useHubLoad(o: HubLoadOf) {
         setLinks(null);
         if (TEXT.has(t) || t === "svg")
           api.text(p).then((s) => {
-            if (currentRef.current === p) {
-              if (disk && plainView.current) reloadText(plainView.current, s);
-              setPlain({ path: p, text: s });
+            if (currentRef.current !== p || (disk && draft.current?.path === p)) return;
+            if (disk && onDisk(p) !== was) return load(p, true);
+            if (disk && plainView.current) {
+              reloadText(plainView.current, s);
+              dropDraft(p); // the editor heard the new text as typing
             }
+            if (disk || textShown.current !== p) fromDisk(p, s);
+            textShown.current = p;
+            setPlain({ path: p, text: s });
           }, fail);
         else setPlain(null);
       }
