@@ -207,7 +207,7 @@ export const api = {
   /** What removing a hub from the list offers to remove too: what only it brought. */
   hubBrought: (id: string) => call<Brought>("POST", "/api/hubs/brought", { id }),
   /** The registry's apps: the types each opens (apps.toml `opens`) and whether it is installed. */
-  apps: () => call<RegistryApp[]>("GET", "/api/apps"),
+  apps: (fresh = false) => call<RegistryApp[]>("GET", fresh ? "/api/apps?fresh=1" : "/api/apps"),
   openIn: (app: string, p: string, copy: boolean) =>
     call<{ url: string; folder: string; file: string }>("POST", "/api/apps/open", { app, path: p, copy }),
   /** What runs now (`paperboat session list`): Switch app… keeps this hub's. */

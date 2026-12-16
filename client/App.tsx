@@ -55,7 +55,7 @@ import type { Mode } from "./commands.ts";
 import { missingIn } from "./create.ts";
 import { AboutDialog } from "./AboutDialog.tsx";
 import { useFileActions } from "./fileActions.ts";
-import { extOf, knowApps, type RegistryApp } from "./files.tsx";
+import { extOf, knowApps, ownerOf, type RegistryApp } from "./files.tsx";
 import { FilesPanel } from "./FilesPanel.tsx";
 import { useFileTree } from "./fileTree.tsx";
 import { hasTocBlock, useHubContents } from "./tocLook.ts";
@@ -324,15 +324,41 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   );
   useEffect(() => {
     loadWs();
-    api.apps().then(
+    api.examples().then(setExamples, () => {});
+  }, [loadWs]);
+  // the apps installed beside Malachite: read when the page loads, and again when the window is back in front (an app may
+  // have been installed or removed in a terminal meanwhile, malachite#354) and when a file another app owns is opened
+  const lastApps = useRef("");
+  const readApps = useCallback((fresh: boolean) => {
+    api.apps(fresh).then(
       (all) => {
+        const now = JSON.stringify(all);
+        if (now === lastApps.current) return;
+        lastApps.current = now;
         knowApps(all);
         setApps(all.filter((a) => a.installed));
       },
-      () => setApps([]),
+      () => {
+        lastApps.current = "";
+        setApps([]);
+      },
     );
-    api.examples().then(setExamples, () => {});
-  }, [loadWs]);
+  }, []);
+  useEffect(() => {
+    readApps(false);
+    const back = () => {
+      if (document.visibilityState !== "hidden") readApps(true);
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [readApps]);
+  useEffect(() => {
+    if (current && ownerOf(current)) readApps(false); // the server keeps what it read for 10 s
+  }, [current, readApps]);
   const { load, pending } = useHubLoad({
     blocksApi: () => blocksApi.current,
     currentRef,

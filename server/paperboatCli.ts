@@ -98,12 +98,13 @@ export function paperboat(args: string[], input?: string, timeout = 120_000): Pr
 
 /** The registry's apps (paperboat app list): the types each opens (apps.toml `opens`, who opens a file) and whether it
  *  is installed beside Malachite; asked at most every 10 s of the same paperboat and home (another, a test's
- *  stand-in, is asked afresh). */
+ *  stand-in, is asked afresh), and again whenever `fresh`. */
 type AppInfo = { name: string; label: string; opens: string[]; installed: boolean };
 let appsSeen: { at: number; key: string; list: AppInfo[] } | undefined;
-export async function registryApps() {
+export async function registryApps(fresh = false) {
   const key = [process.env.PAPERBOAT_BIN, process.env.PAPERBOAT_HOME].join("\0");
-  if (!appsSeen || appsSeen.key !== key || Date.now() - appsSeen.at > 10_000) {
+  // `fresh`: the page is back in front (malachite#354), where an app may have been installed or removed meanwhile
+  if (fresh || !appsSeen || appsSeen.key !== key || Date.now() - appsSeen.at > 10_000) {
     const all: { name: string; label: string; installed: unknown; opens?: string[] }[] = await paperboat([
       "app",
       "list",

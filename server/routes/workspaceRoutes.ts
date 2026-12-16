@@ -133,7 +133,7 @@ export const workspaceRoutes: Routes<Ctx> = {
     await paperboat(["launcher", "--page", body.page === "packages" ? "packages" : "runtimes"]);
     return {};
   },
-  "GET /api/apps": async () => await registryApps().catch(() => []),
+  "GET /api/apps": async ({ url }) => await registryApps(url.searchParams.has("fresh")).catch(() => []),
   "GET /api/sessions": async () => {
     return await paperboat(["session", "list"], undefined, 10_000).catch(() => []); // what runs now: Switch app…
   },
