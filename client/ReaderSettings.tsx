@@ -5,7 +5,7 @@
 // An example shows them read-only.
 import { Icon, Segmented, Select, SettingRow, SettingsSection, type SelectOption } from "@paperboatlab/ui";
 import { READER_MARGINS } from "@paperboatlab/ui/reader";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import type { Entry, ReaderConf, ReaderKey } from "../shared/types.ts";
 
@@ -46,6 +46,8 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
   });
   const [glob, setGlob] = useState("");
   const [title, setTitle] = useState("");
+  const sending = useRef(Promise.resolve());
+  const waiting = useRef(0);
   useEffect(() => {
     api.readerConf().then((c) => {
       setConf(c);
@@ -54,11 +56,26 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
     api.tree().then((t) => setChoices(readerChoices(t)), onFail);
   }, []);
   if (!conf) return null;
-  const set = (key: ReaderKey, value: string): Promise<void> =>
-    api.readerSet(key, value).then((c) => {
-      setConf(c);
-      if (key === "title") setTitle(c.written.title); // another row's answer never resets what is typed here
-    }, onFail);
+  // one change at a time, each shown at once: the next is made on it, not on what the server last answered
+  // (malachite#539)
+  const set = (key: ReaderKey, value: string): Promise<void> => {
+    setConf((c) => c && { ...c, written: { ...c.written, [key]: value } });
+    waiting.current++;
+    sending.current = sending.current.then(() =>
+      api.readerSet(key, value).then(
+        (c) => {
+          if (!--waiting.current) setConf(c);
+          if (key === "title") setTitle(c.written.title); // another row's answer never resets what is typed here
+        },
+        (e) => {
+          waiting.current--;
+          onFail(e);
+          return api.readerConf().then(setConf, onFail); // not saved: what the file says
+        },
+      ),
+    );
+    return sending.current;
+  };
   const hint = (text: string, key: ReaderKey): ReactNode => {
     const w = conf.wrong[key];
     return w ? (
@@ -190,8 +207,13 @@ export function ReaderSettings({ readOnly, onFail }: { readOnly?: boolean; onFai
                   placeholder="diagrams/*.svg"
                   onChange={(e) => setGlob(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter" || !glob.trim()) return;
-                    set("hidden", JSON.stringify([...hidden, glob.trim()])).then(() => setGlob(""));
+                    const typed = glob.trim();
+                    if (e.key !== "Enter" || !typed) return;
+                    const added = hidden.includes(typed)
+                      ? undefined
+                      : set("hidden", JSON.stringify([...hidden, typed]));
+                    // what was typed meanwhile stays
+                    void Promise.resolve(added).then(() => setGlob((g) => (g.trim() === typed ? "" : g)));
                   }}
                 />
               </label>

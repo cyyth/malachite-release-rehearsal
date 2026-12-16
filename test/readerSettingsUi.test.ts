@@ -220,12 +220,16 @@ test("Settings › Hub › Reader › Hidden: a folder picked, a glob typed, a c
     await well.scrollIntoViewIfNeeded();
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await well.click();
+    // the server slow to answer: the glob, typed right after, is added to the folder just picked (malachite#539)
+    await page.route("**/api/hub/reader", async (route) => {
+      await new Promise((r) => setTimeout(r, 700));
+      await route.continue();
+    });
     await page.locator(".select-menu .menu-item", { hasText: /^assets$/ }).click();
-    await waitForFile(file, (t) => /^hidden = \["assets"\]$/m.test(t));
-    // a glob, typed
     await row.getByLabel("Hide a glob").fill("diagrams/*.svg");
     await row.getByLabel("Hide a glob").press("Enter");
     await waitForFile(file, (t) => /^hidden = \["assets", "diagrams\/\*\.svg"\]$/m.test(t));
+    await page.unroute("**/api/hub/reader");
     await row.locator(".chip").nth(1).waitFor();
     assert.deepEqual(await row.locator(".chip").allInnerTexts(), ["assets", "diagrams/*.svg"]);
     assert.equal(await row.getByLabel("Hide a glob").inputValue(), "", "the well is empty for the next");
