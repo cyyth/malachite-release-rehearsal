@@ -83,6 +83,12 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
 .doc details.callout[open] .callout-fold { transform: rotate(90deg); }
 /* a Markdown table in a note: a grid of hairlines; a data table in a card is the kit's .table */
 .doc table:not(.table) { border-collapse: collapse; margin: 0 0 12px; } .doc table:not(.table) :is(th, td) { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+/* the reader's wide things stay in their column (malachite#447, #453): a table or a code block takes at most the column's
+   width and scrolls inside itself when its content can't fit (never the page sideways), a long word breaks; inline code breaks anywhere when nothing else lets it
+   (a long name in a cell no longer takes the width its words would need, so the prose beside it keeps its share) */
+.reader-doc { overflow-wrap: break-word; }
+.reader-doc :is(table:not(.table), pre) { display: block; max-width: 100%; overflow-x: auto; }
+.reader-doc :is(p, li, th, td, dd, dt, blockquote, summary) code { overflow-wrap: anywhere; }
 .doc img { max-width: 100%; border-radius: var(--radius-md); }
 /* a link in a note, whatever it points at ([[note]], [text](note.md), a file, a heading, a web address): the app's accent
    for the text (≥ 4.5:1 on the note, light and dark) and a softer accent underline, full on hover; a keyboard focus is
