@@ -13,6 +13,7 @@ import { SITE_ROUTE, serveSite } from "./site.ts";
 import { Control, ControlError } from "./control.ts";
 import { Index } from "./noteIndex.ts";
 import { NoSession, Sessions } from "./sessions.ts";
+import { Edits, LINES } from "./edits.ts";
 import { History } from "./history.ts";
 import { Hub, HubError, isViewPath, launched } from "./hub.ts";
 import { addRecent, hubAbove, remember, settings, watchSettings } from "./knownHubs.ts";
@@ -28,6 +29,9 @@ import { exampleRoutes } from "./routes/exampleRoutes.ts";
 import { makeRoutes } from "./routes/makeRoutes.ts";
 import { readerRoutes } from "./routes/readerRoutes.ts";
 import { siteRoutes } from "./routes/siteRoutes.ts";
+import type { Who } from "./who.ts";
+import { type Guest, Share, SHARE_HELP, shareArgs, shareTo, type ShareTo, shareWords } from "./share.ts";
+import { codeFile, newCode, spoken } from "./shareCode.ts";
 
 export const DEFAULT_PORT = 30474; // Malachite's home port (paperboat/apps.toml); other hubs get --port from the CLI (30500–30599)
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
@@ -49,7 +53,7 @@ const HISTORY_IDLE_MS = 120_000;
 
 export type { Workspace };
 
-/** `ask`: a plain folder the page offers to make a hub (NotAHub) instead of making it one unasked. `historyIdleMs`:
+/** `share`: the hub also on another address, for others (`--share`, share.ts). `ask`: a plain folder the page offers to make a hub (NotAHub) instead of making it one unasked. `historyIdleMs`:
  *  how long the hub's files must be still before the idle version (two minutes; the tests take less, so they need
  *  not wait). */
 export function serve(
@@ -57,12 +61,14 @@ export function serve(
   port = DEFAULT_PORT,
   control = new Control(),
   ask?: string,
-  { historyIdleMs = HISTORY_IDLE_MS }: { historyIdleMs?: number } = {},
+  { historyIdleMs = HISTORY_IDLE_MS, share: to }: { historyIdleMs?: number; share?: ShareTo } = {},
 ) {
   const clients = new Set<http.ServerResponse>();
+  let share: Share | undefined;
   const emit = (e: Record<string, unknown>) => {
     const s = `data: ${JSON.stringify(e)}\n\n`;
     for (const c of clients) c.write(s);
+    share?.emit(e);
   };
   // who this server is, first on each /events connection (the kit's ServerHello; ServerGone in the page, QA U2)
   const hello = serverHello();
@@ -123,10 +129,12 @@ export function serve(
       }
     };
     // one version, now: whatever changed since the last one (null when nothing did)
+    const edits = to && !hub.example ? new Edits(hub, history) : undefined;
+    const save = (rest?: Who) => (edits ? edits.version(rest) : history.save());
     let saidFull = false; // no version for want of room: said once, until one is made again
-    const commit = () => {
+    const commit = (rest?: Who) => {
       try {
-        const id = history.save();
+        const id = save(rest);
         if (id) saidFull = false;
         if (id && !packTimer)
           packTimer = setTimeout(() => {
@@ -146,13 +154,13 @@ export function serve(
     const saveSoon = () => {
       // a version once the files have been still for a while; the bundle every few minutes after that
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(commit, historyIdleMs).unref(); // never what keeps the process up: closing saves anyway
+      saveTimer = setTimeout(() => commit(), historyIdleMs).unref(); // never what keeps the process up: closing saves anyway
     };
     /** A version now, not when the idle time is over: what the timer had pending is committed, not dropped. */
-    const flushHistory = () => {
+    const flushHistory = (rest?: Who) => {
       clearTimeout(saveTimer);
       saveTimer = undefined;
-      return commit();
+      return commit(rest);
     };
     // what was trashed longer ago than the hub's keep leaves (Settings › Hub › Keep history)
     try {
@@ -202,7 +210,7 @@ export function serve(
       clearTimeout(packTimer);
       sessions.stop(); // this hub's sessions end; the daemon connection stays for the next hub
       try {
-        history.save();
+        save();
         history.pack();
       } catch {
         /* the next open saves it */
@@ -213,7 +221,8 @@ export function serve(
         /* gone */
       }
     };
-    return { hub, history, index, sessions, saveSoon, holdSave: () => clearTimeout(saveTimer), flushHistory, close };
+    const holdSave = () => clearTimeout(saveTimer);
+    return { hub, history, edits, index, sessions, saveSoon, holdSave, flushHistory, close };
   };
 
   let cur: Open | null = null;
@@ -254,17 +263,25 @@ export function serve(
     `localhost:${(server.address() as any)?.port}`,
   ];
 
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://x");
+  /** Answers a request: this computer's own page's, or a `guest`'s, which share.ts has let in (its Host and Origin,
+   *  its session, its route). */
+  const answer = async (req: http.IncomingMessage, res: http.ServerResponse, guest?: Guest) => {
+    // a refusal as whoever asked may read it
+    const no = (status: number, r: { error: string; id?: string }) => send(res, status, guest ? guest.plain(r) : r);
     try {
-      if (!host().includes(req.headers.host ?? "")) return send(res, 421, refusal(say("malachite.msg.wrong-host")));
-      if (req.method !== "GET" && req.headers.origin && !host().some((h) => req.headers.origin === `http://${h}`))
-        return send(res, 403, refusal(say("malachite.msg.wrong-origin")));
+      const url = new URL(req.url ?? "/", "http://x");
+      if (!guest) {
+        if (!host().includes(req.headers.host ?? "")) return send(res, 421, refusal(say("malachite.msg.wrong-host")));
+        if (req.method !== "GET" && req.headers.origin && !host().some((h) => req.headers.origin === `http://${h}`))
+          return send(res, 403, refusal(say("malachite.msg.wrong-origin")));
+      }
       // a web page in the hub, for the user's browser (the kit's Open in browser): sandboxed, its files beside it
       if (url.pathname.startsWith(PAGE_ROUTE)) return servePage(req, res, cur?.hub.root, url.pathname);
       // the open hub's last site export, read-only, as a static server shows it (the export's Open in browser)
       if (url.pathname.startsWith(SITE_ROUTE)) return serveSite(req, res, cur?.hub, url.pathname);
-      if (!url.pathname.startsWith("/api/") && url.pathname !== "/events") return file(res, url.pathname);
+      if (!url.pathname.startsWith("/api/") && url.pathname !== "/events")
+        return file(res, url.pathname, { guest, shared: !!share });
+      if (url.pathname === "/events" && guest) return guest.listen();
       if (url.pathname === "/events") {
         res.writeHead(200, {
           "content-type": "text/event-stream",
@@ -284,13 +301,16 @@ export function serve(
       };
       // a file's bytes (a picture dropped in a note, an edited picture): before the JSON body is read
       if (req.method === "POST" && url.pathname === "/api/upload") {
-        const { hub, index } = need();
+        guest?.check(url, {});
+        const { hub, index, edits, flushHistory } = need();
         hub.writable();
-        const p = await upload(req, hub, q("path"), url.searchParams.get("replace") === "1");
+        const put = () => upload(req, hub, q("path"), url.searchParams.get("replace") === "1");
+        const p = await (edits ? edits.change("POST /api/upload", undefined, flushHistory, put) : put());
         index.update(p);
         return send(res, 200, { path: p });
       }
       const body = req.method === "GET" ? {} : await json(req);
+      guest?.check(url, body);
       const route = `${req.method} ${url.pathname}`;
       const c: Ctx = {
         body,
@@ -310,20 +330,27 @@ export function serve(
         real,
       };
       // what works without a hub: the workspace, the hubs, the shared store, About, the examples; the rest needs one
+      const others = guest?.answers.get(route);
+      if (others) return respond(res, await others({ ...c, ...need() }));
       const free = WITHOUT_HUB.get(route);
       if (free) return respond(res, await free(c));
       const open = need(),
         inHub = IN_HUB.get(route);
-      if (inHub) return respond(res, await inHub({ ...c, ...open }));
+      if (inHub) {
+        const run = async () => inHub({ ...c, ...open });
+        const { edits, flushHistory } = open;
+        const file = LINES.get(route)?.(url, body);
+        return respond(res, await (edits ? edits.change(route, file, flushHistory, run) : run()));
+      }
       return send(res, 404, refusal(say("malachite.msg.bad-request", { why: `no ${route}` })));
     } catch (e) {
       // a refusal names its catalogue message (shared/messages.ts): the page's toast offers Learn more on its page
-      if (e instanceof HubError) return send(res, e.status, { error: e.message, id: e.id });
-      if (e instanceof ControlError) return send(res, 503, { error: e.message, id: e.id });
-      if (e instanceof NoSession) return send(res, 409, { error: e.message, id: e.id });
+      if (e instanceof HubError) return no(e.status, { error: e.message, id: e.id });
+      if (e instanceof ControlError) return no(503, { error: e.message, id: e.id });
+      if (e instanceof NoSession) return no(409, { error: e.message, id: e.id });
       // a file not saved (read-only, a full disk): the kit's words name it, and it is as it was
       if (e instanceof WriteError)
-        return send(res, e.status, refusal(say("malachite.msg.write-refused", { error: e.message })));
+        return no(e.status, refusal(say("malachite.msg.write-refused", { error: e.message })));
       // a disk that takes no write, in plain words (the file is as it was: every write is whole or not at all); only for
       // the system's bare line: one that already says what failed (the trash: "a.csv couldn't go to the trash: …") stays
       const bare = String((e as Error).message).startsWith(`${(e as NodeJS.ErrnoException).code}:`);
@@ -332,15 +359,18 @@ export function serve(
       if (code === "EACCES" || code === "EPERM" || code === "EROFS")
         return send(res, 403, refusal(say("malachite.msg.write-denied")));
       console.error(e);
-      return send(res, 500, refusal(say("malachite.msg.server-failed", { error: String((e as Error).message ?? e) })));
+      return no(500, refusal(say("malachite.msg.server-failed", { error: String((e as Error).message ?? e) })));
     }
-  });
+  };
+  const server = http.createServer((req, res) => void answer(req, res));
+  if (to) share = new Share(to, need().hub.root, { hello, hub: () => cur?.hub, isPage: (p) => !!distFile(p), answer });
 
   server.listen(port, "127.0.0.1");
   // settings.json changed (another app, the Launcher, another window): every page takes it at once
   const unwatch = watchSettings(() => emit({ type: "settings", settings: settings() }));
   server.on("close", () => {
     unwatch();
+    share?.close();
     cur?.close();
     cur = null;
     control.close();
@@ -348,6 +378,7 @@ export function serve(
   });
   return {
     server,
+    share,
     get hub() {
       return cur?.hub;
     },
@@ -377,18 +408,26 @@ function json(req: http.IncomingMessage): Promise<any> {
   });
 }
 
-function file(res: http.ServerResponse, p: string) {
-  // a folder's page: / is the app, /reader/ Malachite reader
-  const rel = `${decodeURIComponent(p).replace(/^\/+/, "")}${p.endsWith("/") ? "index.html" : ""}`;
-  const abs = path.resolve(DIST, rel);
-  if (!abs.startsWith(DIST + path.sep) || !fs.existsSync(abs) || !fs.statSync(abs).isFile())
-    return send(res, 404, refusal(say("malachite.msg.file-not-found", { path: rel })));
+/** A path's file in dist/; a folder's page: / is the app, /reader/ Malachite reader. */
+const distPath = (p: string) => `${decodeURIComponent(p).replace(/^\/+/, "")}${p.endsWith("/") ? "index.html" : ""}`;
+function distFile(p: string): string | null {
+  const abs = path.resolve(DIST, distPath(p));
+  return abs.startsWith(DIST + path.sep) && fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : null;
+}
+
+/** `shared`: the hub is open to others too (`--share`), which this computer's own page is told (client/guest.ts). */
+function file(res: http.ServerResponse, p: string, { guest, shared }: { guest?: Guest; shared: boolean }) {
+  const rel = distPath(p),
+    abs = distFile(p);
+  if (!abs) return send(res, 404, refusal(say("malachite.msg.file-not-found", { path: rel })));
   // the page's first frame in the user's theme (a picked light or dark; system: the browser's own), before its script
   if (rel === "index.html" || rel === "reader/index.html") {
-    const t = settings().theme,
-      html = fs.readFileSync(abs, "utf8");
+    const html = fs.readFileSync(abs, "utf8"),
+      t = guest ? undefined : settings().theme;
     res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" });
-    return res.end(t === "light" || t === "dark" ? html.replace(/<html\b/, `<html data-theme="${t}"`) : html);
+    if (guest) return res.end(guest.page(html));
+    const has = `${t === "light" || t === "dark" ? ` data-theme="${t}"` : ""}${shared ? " data-shared" : ""}`;
+    return res.end(html.replace(/<html\b/, `<html${has}`));
   }
   stream(res, abs, { "content-type": TYPES[path.extname(abs)] ?? "application/octet-stream" });
 }
@@ -478,10 +517,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const args = process.argv.slice(2);
   const pi = args.indexOf("--port");
   const port = pi >= 0 ? Number(args.splice(pi, 2)[1]) : Number(process.env.MALACHITE_PORT ?? DEFAULT_PORT);
+  const { share: address, asked, cells, fresh } = shareArgs(args);
   const dir = args[0];
   if (args.includes("--help") || args.includes("-h")) {
     console.log(
-      "usage: malachite [<hub folder>] [--port N]\n  Serves Malachite on 127.0.0.1, in the hub the folder is in, or on the Start page (a plain folder: it asks to make it a hub).\n       malachite hub …  the hubs this machine knows (paperboat hub …)",
+      "usage: malachite [<hub folder>] [--port N]\n  Serves Malachite on 127.0.0.1, in the hub the folder is in, or on the Start page (a plain folder: it asks to make it a hub).\n       malachite hub …  the hubs this machine knows (paperboat hub …)" +
+        SHARE_HELP,
     );
     process.exit(0);
   }
@@ -491,23 +532,45 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   // `paperboat example open` says the folder is an example (PAPERBOAT_EXAMPLE): it opens as the hub, as it
   // is; else a folder in a hub opens that hub, and a plain one is the Start page, asking to make it one
   const root = dir ? (launched(dir) ? path.resolve(dir) : hubAbove(dir)) : null;
-  // a hub that can't be opened says why in its own words, not with a stack
-  let started: ReturnType<typeof serve>;
+  const failed = (e: Error) => {
+    console.error(`malachite: ${e.message}`);
+    process.exit(1);
+  };
+  let to: ShareTo | undefined;
+  if (asked || cells || fresh)
+    try {
+      if (!root)
+        throw new HubError(say("malachite.msg.share-address", { why: "sharing is of one hub: give its folder" }));
+      if (!asked && cells)
+        throw new HubError(say("malachite.msg.share-address", { why: "--share-cells goes with --share <address>" }));
+      if (asked) to = await shareTo(address, port, cells);
+      if (fresh) {
+        const code = newCode(root);
+        // a Malachite that shares this hub now takes it at once, so there is no other to start
+        if (!asked) {
+          console.log(
+            process.stdout.isTTY ? `new developer code: ${spoken(code)}` : `new developer code: in ${codeFile(root)}`,
+          );
+          process.exit(0);
+        }
+      }
+    } catch (e) {
+      failed(e as Error);
+    }
+  let app: ReturnType<typeof serve> | undefined;
   try {
-    started = serve(root, port, undefined, dir && !root ? path.resolve(dir) : undefined);
+    app = serve(root, port, undefined, dir && !root ? path.resolve(dir) : undefined, { share: to });
   } catch (e) {
-    if (!(e instanceof HubError)) throw e;
-    console.error(`malachite: ${e.message}`);
-    process.exit(1);
+    // a hub that can't be opened says why in its own words, not with a stack
+    if (!to && !(e instanceof HubError)) throw e;
+    failed(e as Error);
   }
-  const { server, hub } = started;
-  server.on("listening", () =>
-    console.log(`Malachite: ${hub ? `${hub.name} (${hub.root})` : "no hub"} on http://127.0.0.1:${port}/`),
-  );
-  server.on("error", (e) => {
-    console.error(`malachite: ${e.message}`);
-    process.exit(1);
+  const { server, hub, share } = app!;
+  server.on("listening", () => {
+    console.log(`Malachite: ${hub ? `${hub.name} (${hub.root})` : "no hub"} on http://127.0.0.1:${port}/`);
+    share?.listen(port).then(() => console.log(shareWords(share, !!process.stdout.isTTY)), failed);
   });
+  server.on("error", failed);
   for (const s of ["SIGINT", "SIGTERM"])
     process.on(s, () => {
       server.close();

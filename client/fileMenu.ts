@@ -5,6 +5,7 @@ import { type MenuEntry, type MenuItem, webPageItem } from "@paperboatlab/ui";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import type { StaleLinks } from "./api.ts";
 import { ownerOf, extOf } from "./files.tsx";
+import { guest } from "./guest.ts";
 import { MAKE_ITEM } from "./makeWords.ts";
 
 export type FileActions = {
@@ -55,10 +56,10 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
     items.push({ id: "open", label: "Open", shortcut: "Enter", run: () => a.open(e.path) });
     items.push({ id: "side", label: "Open to the side", shortcut: "Ctrl Enter", run: () => a.open(e.path, true) });
     const there = a.openIn(e.path); // its app, installed; an app the manifests name but isn't here says so
-    const page = webPageItem(e.path); // a web page: Malachite shows its source, the browser the page
+    const page = guest ? null : webPageItem(e.path); // a web page: Malachite shows its source, the browser the page
     if (page) items.push(page);
     if (there) items.push(there);
-    else if (owner)
+    else if (owner && !guest)
       items.push({
         id: "in",
         label: `Open in ${owner}`,
@@ -85,7 +86,7 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
         ...ro,
       },
     );
-  } else if (owner) {
+  } else if (owner && !guest) {
     items.push(
       "-",
       { group: owner },
@@ -100,7 +101,8 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
     );
   }
   // a package of it: notes become templates; the dialog greys what nothing takes
-  items.push("-", { id: "make", label: MAKE_ITEM, icon: "package", run: () => a.makePackage(e.path), ...ro });
+  if (!guest)
+    items.push("-", { id: "make", label: MAKE_ITEM, icon: "package", run: () => a.makePackage(e.path), ...ro });
   items.push("-", { id: "rename", label: "Rename…", shortcut: "F2", run: () => a.rename(e.path), ...ro });
   // a folder's own emoji (paperboat-ui#358): drawn by the kit's tree, kept in .malachite/icons.toml
   if (dir && !e.ghost && a.pickIcon && a.setIcon) {
@@ -127,7 +129,7 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
   if (!dir)
     items.push({ id: "link", label: `Copy link  [[${name}]]`, icon: "copy", run: () => a.copy(`[[${name}]]`, "Link") });
   items.push({ id: "path", label: "Copy path", icon: "copy", run: () => a.copy(e.path, "Path") });
-  items.push({ id: "reveal", label: "Reveal in file manager", run: () => a.reveal(e.path) });
+  if (!guest) items.push({ id: "reveal", label: "Reveal in file manager", run: () => a.reveal(e.path) });
   if (!dir)
     items.push(
       "-",

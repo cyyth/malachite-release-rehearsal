@@ -9,6 +9,7 @@ import type { Lang } from "../shared/langs.ts";
 import { api } from "./api.ts";
 import { CsvPlot } from "./EmbedCards.tsx";
 import { FileGlyph, extOf, mediaOf, ownerOf } from "./files.tsx";
+import { guest } from "./guest.ts";
 import type { CodeLook } from "./Note.tsx";
 
 // the editor asks the hub's running session (lint, complete): /api/ask answers only while one runs
@@ -66,11 +67,13 @@ export function FileView({
               ? example
                 ? `${owner}'s file: open it there as the example, or copy it out to work on it alone.`
                 : `${owner}'s file: open it there on this hub.`
-              : owner
-                ? `${owner} draws this once it is installed (paperboat app install ${owner.toLowerCase()}); until then Malachite shows its text.`
-                : mediaOf(path)
-                  ? `a ${mediaOf(path) === "image" ? "picture" : mediaOf(path)} in the hub`
-                  : "a file in the hub"}
+              : owner && guest
+                ? `${owner}'s file: Malachite shows its text.`
+                : owner
+                  ? `${owner} draws this once it is installed (paperboat app install ${owner.toLowerCase()}); until then Malachite shows its text.`
+                  : mediaOf(path)
+                    ? `a ${mediaOf(path) === "image" ? "picture" : mediaOf(path)} in the hub`
+                    : "a file in the hub"}
           </small>
           {app && (
             <span className="fcard-keys">
@@ -102,7 +105,7 @@ export function FileView({
       )}
       {mediaOf(path) && media(path, "")}
       {t === "csv" && text !== null && <CsvPlot text={text} />}
-      {isWebPage(path) && <WebPageBar path={path} />}
+      {isWebPage(path) && !guest && <WebPageBar path={path} />}
       {text !== null && (
         <div className="fedit">
           <Editor

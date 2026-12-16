@@ -7,6 +7,7 @@ import {
   Key,
   SettingRow,
   Settings,
+  type SettingsPage,
   SettingsSection,
   ShortcutList,
   type Command,
@@ -16,6 +17,7 @@ import { HubSettings, type Hub as KitHub } from "@paperboatlab/ui/hub";
 import type { SharedSettings, useSettings } from "@paperboatlab/ui/workspace";
 import type { HubConf, Place } from "./api.ts";
 import { EDITOR_KEYS, MENUS } from "./commands.ts";
+import { guest } from "./guest.ts";
 import { HubPackagesSettings } from "./HubPackagesSettings.tsx";
 import { ReaderSettings } from "./ReaderSettings.tsx";
 import type { HubNeedRow } from "./hubNotice.ts";
@@ -33,6 +35,9 @@ export type HubPageActs = {
   install: (row: HubNeedRow) => Promise<boolean>;
   fail: (e: unknown) => void;
 };
+
+/** From another computer (guest.ts): without the hub's settings, the sharing computer's. */
+const forPage = (pages: SettingsPage[]) => (guest ? pages.filter((p) => p.id !== "hub") : pages);
 
 /** Settings open on `page`. `locked`: why the open hub can't be changed (an example), else undefined. */
 export function SettingsDialog({
@@ -63,7 +68,7 @@ export function SettingsDialog({
       app="Malachite"
       page={page}
       onClose={onClose}
-      pages={[
+      pages={forPage([
         {
           id: "general",
           label: "General",
@@ -97,11 +102,13 @@ export function SettingsDialog({
                   <span className="set-fact">In the note's folder</span>
                 </SettingRow>
               </SettingsSection>
-              <SettingsSection title="New hubs">
-                <SettingRow label="Folder" hint="New hub makes them here; Connect to a hub… opens one anywhere">
-                  <span className="set-fact">~/Documents/paperboat</span>
-                </SettingRow>
-              </SettingsSection>
+              {!guest && (
+                <SettingsSection title="New hubs">
+                  <SettingRow label="Folder" hint="New hub makes them here; Connect to a hub… opens one anywhere">
+                    <span className="set-fact">~/Documents/paperboat</span>
+                  </SettingRow>
+                </SettingsSection>
+              )}
               <p className="settings-note">Nothing here to change yet: this is how Malachite works today.</p>
             </>
           ),
@@ -189,7 +196,7 @@ export function SettingsDialog({
           icon: "keys",
           body: <ShortcutList commands={[...commands, ...EDITOR_KEYS]} menus={MENUS} />,
         },
-      ]}
+      ])}
     />
   );
 }

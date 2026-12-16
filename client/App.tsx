@@ -67,6 +67,7 @@ import { type FilesOrder, hasToctree, NO_GHOSTS, ordered } from "./treeOrder.ts"
 import { hubLinks } from "./Graph.tsx";
 import { docsAt, HELP, news } from "./help.ts";
 import type { MessageId } from "../shared/messages.ts";
+import { GuestGone } from "./GuestGone.tsx";
 import { HubBanners } from "./HubBanners.tsx";
 import { HubDialogs } from "./HubDialogs.tsx";
 import { opened, useHubFlow } from "./hubFlow.ts";
@@ -1092,6 +1093,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         <HelpScope id={HELP["server-gone"]}>
           <ServerGone app="Malachite" />
         </HelpScope>
+        <GuestGone save={saveAll} />
       </div>
     </DocsScope>
   );

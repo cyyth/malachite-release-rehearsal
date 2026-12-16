@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { api, type Entry, fileOps, type Item, type StaleLinks, type Workspace } from "./api.ts";
+import { guest } from "./guest.ts";
 import type { Mode } from "./commands.ts";
 import { newFilePath, newFileTypes } from "./create.ts";
 import { type FileActions, fileMenu } from "./fileMenu.ts";
@@ -356,9 +357,9 @@ export function useFileActions(o: FileActionsOf) {
   const sealedLinks = (links: { sealed: string[]; sealedLinks: number }, path: string) => {
     if (!links.sealed.length) return;
     const id = show(
-      toast("malachite.msg.links-sealed", {
+      toast(guest ? "malachite.msg.links-kept" : "malachite.msg.links-sealed", {
         links: count(links.sealedLinks, "link"),
-        notes: count(links.sealed.length, "sealed note"),
+        notes: count(links.sealed.length, guest ? "note" : "sealed note"),
         path,
       }),
     );

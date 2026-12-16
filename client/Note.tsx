@@ -17,8 +17,10 @@ import { Editor, julia, python, type EditorSettings } from "@paperboatlab/ui/edi
 import { baseName } from "@paperboatlab/ui/workspace";
 import { useEffect, useState } from "react";
 import type { Lang } from "../shared/langs.ts";
-import { cardState, webCellHash } from "../shared/cells.ts";
+import { cardState } from "../shared/cells.ts";
 import type { Cell, NoteData, Output, Props, Run } from "./api.ts";
+import { webCellHash } from "./cellHash.ts";
+import { NO_CELLS } from "./guest.ts";
 
 const PROPS: Record<string, [IconName, string]> = {
   created: ["calendar", "created"],
@@ -215,6 +217,13 @@ function Out({ o }: { o: Output }) {
 
 export type CodeLook = { settings: EditorSettings; appTheme: "light" | "dark" };
 
+/** At a cell that doesn't run from here (a hub shared without --share-cells, guest.ts), in place of its Run. */
+const NoCells = () => (
+  <span className="nocell" title={NO_CELLS}>
+    doesn't run from this computer
+  </span>
+);
+
 export function CellView({
   cell,
   n,
@@ -252,7 +261,9 @@ export function CellView({
           </span>
         )}
         <span className="row-end">
-          {busy ? (
+          {NO_CELLS ? (
+            <NoCells />
+          ) : busy ? (
             <Key size="sm" icon="debug-stop" onClick={onStop} title="Stop (restarts the session if it doesn't stop)">
               Stop
             </Key>
@@ -333,7 +344,7 @@ export function RunCard({
     lines = cell.code.replace(/\n$/, "").split("\n").length,
     again = state === "stale" || state === "error";
   const go = () => {
-    if (!sealed && !cell.big) acts.run(cell);
+    if (!sealed && !cell.big && !NO_CELLS) acts.run(cell);
   };
   const pill = {
     fresh: <>cached · {clockTime(run?.ran)}</>,
@@ -382,7 +393,9 @@ export function RunCard({
         </span>
       )}
       <span className="row-end">
-        {cell.big ? null : busy ? (
+        {cell.big ? null : NO_CELLS ? (
+          <NoCells />
+        ) : busy ? (
           <Key
             size="sm"
             icon="debug-stop"
@@ -429,14 +442,16 @@ export function RunCard({
               label: "Rerun",
               icon: "play",
               shortcut: "Ctrl Enter",
-              disabled: sealed || busy || !!cell.big,
+              disabled: sealed || busy || !!cell.big || !!NO_CELLS,
+              why: NO_CELLS,
               run: go,
             },
             {
               id: "clear",
               label: "Clear output",
               icon: "circle-slash",
-              disabled: sealed || busy || state === "never",
+              disabled: sealed || busy || state === "never" || !!NO_CELLS,
+              why: NO_CELLS,
               run: () => acts.clear(cell),
             },
           ]}
@@ -498,23 +513,28 @@ export function RunCard({
           <code>
             {run.hash.slice(0, 7)} → {cell.hash.slice(0, 7)}
           </code>
-          <span className="row-end">
-            <Key size="sm" kind="primary" icon="play" shortcut="Ctrl Enter" onClick={go} disabled={sealed}>
-              Rerun
-            </Key>
-          </span>
+          {!NO_CELLS && (
+            <span className="row-end">
+              <Key size="sm" kind="primary" icon="play" shortcut="Ctrl Enter" onClick={go} disabled={sealed}>
+                Rerun
+              </Key>
+            </span>
+          )}
         </div>
       )}
       {state === "never" && (
         <div className="rnever">
           <b>Not run yet</b>
           <span>
-            Run it to see its output here. Malachite keeps the result against the file's text, so the note opens with it
-            next time and knows when the file has changed.
+            {NO_CELLS
+              ? `${NO_CELLS}.`
+              : "Run it to see its output here. Malachite keeps the result against the file's text, so the note opens with it next time and knows when the file has changed."}
           </span>
-          <Key size="sm" icon="play" shortcut="Ctrl Enter" onClick={go} disabled={sealed}>
-            Run
-          </Key>
+          {!NO_CELLS && (
+            <Key size="sm" icon="play" shortcut="Ctrl Enter" onClick={go} disabled={sealed}>
+              Run
+            </Key>
+          )}
         </div>
       )}
       {shown && shown.outputs.length > 0 && (

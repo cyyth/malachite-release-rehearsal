@@ -18,6 +18,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import type { VersionDiffFile, VersionDiffResponse } from "../shared/types.ts";
 import { wikiLink } from "../shared/wikilink.ts";
 import { api, type LogEvent, type Links, type Version } from "./api.ts";
+import { guest, NO_WHOLE_HUB } from "./guest.ts";
 import { FileGlyph } from "./files.tsx";
 import { HELP } from "./help.ts";
 import { groupBursts } from "./versionBursts.ts";
@@ -131,8 +132,8 @@ export function LinksCard({
 const whenShown = (v: Version) =>
   new Date(v.time).toDateString() === new Date().toDateString() ? v.time.slice(11, 16) : v.time.slice(5, 10);
 
-/** One version's row: when, who, what, Restore (not on the newest: it is what is there now). */
-function Ver({ v, newest, onRestore }: { v: Version; newest: boolean; onRestore: () => void }) {
+/** One version's row: when, who, what, Restore (not on the newest: it is what is there now; `off`: why it can't). */
+function Ver({ v, newest, off, onRestore }: { v: Version; newest: boolean; off?: string; onRestore: () => void }) {
   return (
     <div className="ver">
       <time title={v.time}>{whenShown(v)}</time>
@@ -140,7 +141,7 @@ function Ver({ v, newest, onRestore }: { v: Version; newest: boolean; onRestore:
         {v.what} <em>{v.author}</em>
       </span>
       {!newest && (
-        <Key size="sm" kind="quiet" onClick={onRestore}>
+        <Key size="sm" kind="quiet" disabled={!!off} title={off} onClick={onRestore}>
           Restore
         </Key>
       )}
@@ -174,7 +175,8 @@ function Versions({
     };
   }, [p, changed]);
   if (!vs || vs.p !== p) return null;
-  const newest = vs.versions[0]?.id;
+  const newest = vs.versions[0]?.id,
+    off = whole ? NO_WHOLE_HUB : undefined;
   return (
     <>
       <div className="sh hr">
@@ -196,10 +198,11 @@ function Versions({
           {vs.example
             ? "An example keeps no versions: a copy of it does."
             : vs.full
-              ? "No versions: the disk of your settings is full. Free some room, then open the hub again."
+              ? `No versions: the disk ${guest ? "of the computer that shares this hub" : "of your settings"} is full. Free some room${guest ? " there" : ""}, then open the hub again.`
               : "History needs Git on this computer."}
         </p>
       )}
+      {off && <p className="empty-note">{off}.</p>}
       {vs.ok && vs.versions.length === 0 && <p className="empty-note">Saved changes become versions here.</p>}
       <div className="vers">
         {groupBursts(vs.versions.slice(0, 30)).map((row) =>
@@ -208,6 +211,7 @@ function Versions({
               key={row.version.id}
               v={row.version}
               newest={row.version.id === newest}
+              off={off}
               onRestore={() => onRestore(row.version, p)}
             />
           ) : (
@@ -230,7 +234,7 @@ function Versions({
               </div>
               {open.includes(row.id) &&
                 row.versions.map((v) => (
-                  <Ver key={v.id} v={v} newest={v.id === newest} onRestore={() => onRestore(v, p)} />
+                  <Ver key={v.id} v={v} newest={v.id === newest} off={off} onRestore={() => onRestore(v, p)} />
                 ))}
             </Fragment>
           ),

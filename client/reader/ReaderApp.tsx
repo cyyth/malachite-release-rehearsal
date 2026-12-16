@@ -10,6 +10,7 @@ import {
   type ReaderHeading,
   type ReaderMargin,
 } from "@paperboatlab/ui/reader";
+import { guest, guestSettings } from "../guest.ts";
 import { eventStream, ServerGone } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { bookContents, type BookContents, type SearchPage } from "../../shared/reader/book.ts";
@@ -41,10 +42,12 @@ type Look = { theme: Theme; scale: Scale };
 export function ReaderApp() {
   const [look, setLook] = useState<Look | null>(null);
   useEffect(() => {
-    get<{ theme?: Theme; scale?: Scale }>("/api/settings").then(
-      (s) => setLook({ theme: s.theme ?? "system", scale: s.scale ?? (1 as Scale) }),
-      () => setLook({ theme: "system", scale: 1 as Scale }),
-    );
+    (guest ? guestSettings.get() : get("/api/settings"))
+      .then((s) => s as { theme?: Theme; scale?: Scale })
+      .then(
+        (s) => setLook({ theme: s.theme ?? "system", scale: s.scale ?? (1 as Scale) }),
+        () => setLook({ theme: "system", scale: 1 as Scale }),
+      );
   }, []);
   return look && <ReaderPage first={look} />;
 }

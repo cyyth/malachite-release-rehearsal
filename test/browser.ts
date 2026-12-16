@@ -11,6 +11,7 @@ import { type Browser, chromium, type Page } from "playwright-core";
 import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
+import type { Share, ShareTo } from "../server/share.ts";
 import { standInCli } from "./standIn.ts";
 
 /** The Chrome to drive: CHROME, else the first Chrome or Chromium found where Linux or macOS keeps it. The browser
@@ -58,6 +59,8 @@ export interface App {
   browser: Browser;
   /** The page's address, ending in "/". */
   url: string;
+  /** The hub shared with others, when `share` asked for it. */
+  share?: Share;
   /** Closes the browser and the server, waits for the CLI calls still running, puts the environment back and deletes `tmp`. */
   close(): Promise<void>;
 }
@@ -65,10 +68,20 @@ export interface App {
 /** Malachite's server on `hub` (null: no hub) and a browser to drive it. Paperboat's home and the settings folder are
  *  `tmp/home` and `tmp/config` unless given, `bin` is the paperboat CLI it runs (a stand-in unless given, never the one
  *  on the machine's PATH: it writes its cache into the home after the test has gone), and `sock` the daemon's socket
- *  (`tmp/none.sock`, where nothing answers, unless given). */
+ *  (`tmp/none.sock`, where nothing answers, unless given). `share`: the hub also on another address; `args`: the
+ *  browser's own. */
 export async function startApp(
   hub: string | null,
-  o: { tmp: string; home?: string; config?: string; bin?: string; sock?: string; ask?: string },
+  o: {
+    tmp: string;
+    home?: string;
+    config?: string;
+    bin?: string;
+    sock?: string;
+    ask?: string;
+    share?: ShareTo;
+    args?: string[];
+  },
 ): Promise<App> {
   const home = o.home ?? path.join(o.tmp, "home");
   const set: Record<string, string> = {
@@ -78,11 +91,15 @@ export async function startApp(
   };
   const before = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
   Object.assign(process.env, set);
-  const { server } = serve(hub, 0, new Control(o.sock ?? path.join(o.tmp, "none.sock"), false), o.ask);
+  const { server, share } = serve(hub, 0, new Control(o.sock ?? path.join(o.tmp, "none.sock"), false), o.ask, {
+    share: o.share,
+  });
   await new Promise((r) => server.once("listening", r));
-  const browser = await chromium.launch({ executablePath: chrome });
+  await share?.listen((server.address() as { port: number }).port);
+  const browser = await chromium.launch({ executablePath: chrome, args: o.args });
   return {
     server,
+    share,
     browser,
     url: `http://127.0.0.1:${(server.address() as { port: number }).port}/`,
     async close() {

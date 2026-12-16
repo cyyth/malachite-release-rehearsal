@@ -13,13 +13,14 @@ import { diskFull } from "./disk.ts";
 import { withLock } from "./fileLock.ts";
 import { HubError, machine, type Hub } from "./hub.ts";
 import { paperboatHome } from "./knownHubs.ts";
+import { checkWho, type Who, whoActs } from "./who.ts";
 import { say } from "../shared/messages.ts";
 import type { VersionDiffFile } from "../shared/types.ts";
 
 export type Version = { id: string; time: string; author: string; what: string };
 /** What the server's idle version timer offers the routes (server/main.ts): a version now, whatever it had pending;
  *  its id, or null when nothing had changed. */
-export type FlushHistory = () => string | null;
+export type FlushHistory = (rest?: Who) => string | null;
 
 /** No version's file is shown as text when it is bigger than this (a diff of it is of no use, and it would be read whole). */
 export const TEXT_MAX = 16 << 20;
@@ -28,6 +29,10 @@ export const TEXT_MAX = 16 << 20;
  *  and a big hub's files never all in memory at once. */
 const BATCH_FILES = 200,
   BATCH_BYTES = 32 << 20;
+
+/** One of several versions made at once (edits.ts): whose it is (none: the hub's author), and the text it has of these
+ *  files in place of what is on disk (null: not there yet). */
+export type Step = { by?: Who; files: Map<string, Buffer | null> };
 
 /** A file of a version, as `git diff --raw` names it. */
 type Blob = { mode: string; sha: string; rel: string };
@@ -88,10 +93,10 @@ export class History {
   }
   /** One Git command in the hub's history, as bytes; `env` adds to its environment (a second index, say), `input` is
    *  what it reads. */
-  private run(args: string[], env?: NodeJS.ProcessEnv, input?: string): Buffer {
+  private run(args: string[], env?: NodeJS.ProcessEnv, input?: string | Buffer): Buffer {
     return this.locked(() => this.runNow(args, env, input));
   }
-  private runNow(args: string[], env?: NodeJS.ProcessEnv, input?: string): Buffer {
+  private runNow(args: string[], env?: NodeJS.ProcessEnv, input?: string | Buffer): Buffer {
     return execFileSync("git", args, {
       cwd: this.hub.root,
       stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
@@ -178,11 +183,73 @@ export class History {
     return out;
   }
 
-  /** A version of whatever changed, or nothing when nothing did. Without words, says what changed. Returns its id. */
-  save(what?: string): string | null {
-    return this.ok ? this.locked(() => this.saveNow(what)) : null;
+  /** A version of whatever changed, or nothing when nothing did. Without words, says what changed. Returns its id.
+   *  `by`: whose it is (none: the hub's author). */
+  save(what?: string, by?: Who): string | null {
+    if (!this.ok) return null;
+    return this.locked(() => {
+      this.stage();
+      return this.commit(what, by);
+    });
   }
-  private saveNow(what?: string): string | null {
+
+  /** The files that differ from the last version, removed ones too; `fresh`: not in it. */
+  changed(): { rel: string; fresh: boolean }[] {
+    const all = this.git("--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all");
+    return all
+      .split("\0")
+      .filter(Boolean)
+      .map((l) => ({ rel: l.slice(3), fresh: l[0] === "A" || l[0] === "?" }));
+  }
+  /** A file as the last version has it, or null. */
+  last(rel: string): Buffer | null {
+    try {
+      return this.run(["cat-file", "blob", `HEAD:${rel}`]);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Several versions of whatever changed, in order, each under its own name. The first has what no step names too.
+   *  `made`: told of each that is done, as a later one may fail. */
+  saveSteps(steps: Step[], made: (i: number) => void = () => {}): string | null {
+    if (!this.ok) return null;
+    return this.locked(() => {
+      this.stage();
+      const rels = [...new Set(steps.flatMap((s) => [...s.files.keys()]))];
+      // what is versioned of them, with its mode: an ignored file isn't there, and a link is left as it is
+      const mode = new Map<string, string>();
+      for (let i = 0; i < rels.length; i += 200)
+        for (const l of this.git("ls-files", "-z", "-s", "--", ...rels.slice(i, i + 200)).split("\0")) {
+          const m = /^(100\d+) \w+ 0\t(.+)$/s.exec(l);
+          if (m) mode.set(m[2], m[1]);
+        }
+      // one that went is in the versions before whoever took it away
+      for (const rel of this.hasHead() ? rels : []) {
+        if (mode.has(rel) || fs.existsSync(path.join(this.hub.root, rel))) continue;
+        const m = /^(100\d+) /.exec(this.git("ls-tree", "HEAD", "--", rel));
+        mode.set(rel, m?.[1] ?? "100644");
+      }
+      let id: string | null = null;
+      for (const [i, s] of steps.entries()) {
+        for (const [rel, text] of s.files) {
+          const m = mode.get(rel);
+          if (!m) continue;
+          if (text === null) this.git("update-index", "--force-remove", "--", rel);
+          else {
+            const sha = this.run(["hash-object", "-w", "--stdin", "--path", rel], undefined, text).toString().trim();
+            this.git("update-index", "--add", "--cacheinfo", `${m},${sha},${rel}`);
+          }
+        }
+        id = this.commit(undefined, s.by) ?? id;
+        made(i);
+      }
+      return id;
+    });
+  }
+
+  /** Everything that is versioned, as it is on disk, for the next version. */
+  private stage() {
     this.add(["-A"]);
     const always = this.always();
     for (let i = 0; i < always.length; i += 200) this.add(["-f", "--", ...always.slice(i, i + 200)]);
@@ -192,12 +259,18 @@ export class History {
       .split("\0")
       .filter((f) => f && !keep.has(f));
     if (stale.length) this.git("rm", "-q", "--cached", "--", ...stale);
-    // staged only: a file that couldn't be read is changed or unknown still, and nothing of it goes in
+  }
+  private commit(what?: string, by?: Who): string | null {
+    // staged only: a file that couldn't be read is changed or unknown still, and nothing of it goes in; one that only
+    // differs on disk is a later step's
     const status = this.git("status", "--porcelain")
       .split("\n")
       .filter((l) => l && l[0] !== " " && l[0] !== "?");
     if (!status.length) return null;
-    this.git("commit", "-q", "--no-verify", "-m", what ?? describe(status));
+    this.run(
+      ["commit", "-q", "--no-verify", "-m", what ?? describe(status)],
+      by && { GIT_AUTHOR_NAME: by.name, GIT_AUTHOR_EMAIL: `${by.guest}@guest.${machine()}` },
+    );
     return this.git("rev-parse", "--short=12", "HEAD").trim();
   }
 
@@ -393,7 +466,7 @@ export class History {
     this.hub.moveViews(this.restoredViews(id, rel));
     const when = this.git("log", "-1", "--format=%aI", id).trim().slice(0, 16).replace("T", " ");
     try {
-      return this.save(`Restored ${rel || "the hub"} from ${when}`);
+      return this.save(`Restored ${rel || "the hub"} from ${when}`, whoActs());
     } catch (e) {
       console.error(`malachite: history: ${(e as Error).message}`); // the files are back: the next version has them
       return null;
@@ -464,6 +537,7 @@ export class History {
         rel = diff[i + 1];
       if (mode === "000000" || mode === "160000") continue; // not in the version; a repository of its own
       if (inside(rel) !== rel) throw unsafe(rel); // checkPaths again, by our own rule, before the first write
+      checkWho(rel, "write");
       files.push({ mode, sha, rel });
     }
     // a read-only file is never replaced: each is asked before the first write, so none of the version is half there

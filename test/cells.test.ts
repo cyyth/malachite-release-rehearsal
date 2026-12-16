@@ -1,8 +1,23 @@
 // The cells the page finds are the server's: one fence scanner and one hash input in shared/cells.ts.
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
-import { cellAt, fenceAt, webCellHash } from "../shared/cells.ts";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
+import { cellAt, fenceAt } from "../shared/cells.ts";
 import { cellHash, parse } from "../server/note.ts";
+
+// the page's hash takes the kit's SHA-256, TypeScript that node doesn't strip under node_modules: bundled
+const out = path.join(import.meta.dirname, "../node_modules/.cache/cell-hash-test.mjs");
+await build({
+  entryPoints: [path.join(import.meta.dirname, "../client/cellHash.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  outfile: out,
+  logLevel: "silent",
+});
+const { webCellHash } = (await import(pathToFileURL(out).href)) as typeof import("../client/cellHash.ts");
 
 const NOTE = [
   "---",

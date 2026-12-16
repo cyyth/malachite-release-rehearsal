@@ -2,6 +2,8 @@
 import type { EditorView } from "@codemirror/view";
 import { readStored, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, reloadText } from "@paperboatlab/ui/editor";
+import { sharedHub } from "./guest.ts";
+import { mergeView } from "./mergeView.ts";
 import type { Needs } from "@paperboatlab/ui/packages";
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef } from "react";
 import {
@@ -70,6 +72,8 @@ export type HubLoadOf = {
   show: ReturnType<typeof useToasts>["show"];
   wsId: string | null;
 };
+
+const takeText = (v: EditorView, text: string) => (sharedHub ? mergeView(v, text, false) : reloadText(v, text));
 
 export function useHubLoad(o: HubLoadOf) {
   const {
@@ -172,7 +176,8 @@ export function useHubLoad(o: HubLoadOf) {
 
   const textShown = useRef<string | null>(null); // the text file whose editor is on screen
   /** The file's note or text, read again; `disk`: it changed on disk while it shows, so the editor takes the new text
-   *  in place, as one step Ctrl Z takes back (its key doesn't change, so it wouldn't be drawn again). */
+   *  in place, as one step Ctrl Z takes back (its key doesn't change, so it wouldn't be drawn again); in a hub others
+   *  are on, as no step of this window's. */
   const load = useCallback(
     (p: string | null, disk = false) => {
       if (!p) {
@@ -197,11 +202,11 @@ export function useHubLoad(o: HubLoadOf) {
           if (disk && onDisk(p) !== was) return load(p, true);
           const same = noteRef.current?.path === p;
           if (disk && same) {
-            if (modeRef.current === "blocks") blocksApi()?.reload(n.text);
-            else {
+            if (modeRef.current !== "blocks") {
               const v = liveView();
-              if (v) reloadText(v, n.text);
-            }
+              if (v) takeText(v, n.text);
+            } else if (sharedHub && was !== undefined) blocksApi()?.merge(was, n.text, false);
+            else blocksApi()?.reload(n.text);
             dropDraft(p); // Edit source heard the new text as typing
           }
           // the disk's text is what typing here is made on once an editor takes it: a note read again keeps its own
@@ -222,7 +227,7 @@ export function useHubLoad(o: HubLoadOf) {
             if (currentRef.current !== p || (disk && draft.current?.path === p)) return;
             if (disk && onDisk(p) !== was) return load(p, true);
             if (disk && plainView.current) {
-              reloadText(plainView.current, s);
+              takeText(plainView.current, s);
               dropDraft(p); // the editor heard the new text as typing
             }
             if (disk || textShown.current !== p) fromDisk(p, s);

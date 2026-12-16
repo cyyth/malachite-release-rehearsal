@@ -12,6 +12,7 @@ import type { HubPlace as Place } from "@paperboatlab/ui/hub";
 import type { FileOpReason, FileOps, Stamp } from "@paperboatlab/ui/files";
 import { eventStream, httpSettingsIO, type AppSession, type RecentStore } from "@paperboatlab/ui/workspace";
 import type { RegistryApp } from "./files.tsx";
+import { guest, guestSettings, NO_CELLS, unasked, refusedAs } from "./guest.ts";
 import { docsUrl } from "./help.ts";
 import type { Contents } from "../shared/reader/contents.ts";
 import type {
@@ -118,6 +119,8 @@ export type Peek = { sessions: Session[]; runtimes: { name: string; version: str
 const REASONS: Record<number, FileOpReason> = { 409: "taken", 404: "missing", 410: "trash-gone" };
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const none = unasked(method, url); // from another computer (guest.ts): what it would be refused
+  if (none !== undefined) return none as T;
   const r = await fetch(url, {
     method,
     headers: body ? { "content-type": "application/json" } : {},
@@ -125,6 +128,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   });
   const j = await r.json().catch(() => ({ error: r.statusText }));
   // a refusal names its catalogue message (shared/messages.ts): its toast offers Learn more on the docs' page
+  if (!r.ok) refusedAs(j.id);
   if (!r.ok)
     throw Object.assign(new Error(j.error ?? r.statusText), {
       body: j,
@@ -338,7 +342,8 @@ export const api = {
   /** The banner's Copy: into <to>/<its folder>, a hub of its own, opened in a new window. */
   copyExample: (id: string, to: string) => call<{ path: string }>("POST", "/api/examples/copy", { id, to }),
   runtimes: () => call<Peek>("GET", "/api/runtimes"),
-  ask: (lang: Lang, op: string, args: Record<string, unknown>) => call<unknown>("POST", "/api/ask", { lang, op, args }),
+  ask: (lang: Lang, op: string, args: Record<string, unknown>) =>
+    NO_CELLS ? Promise.reject(new Error(NO_CELLS)) : call<unknown>("POST", "/api/ask", { lang, op, args }),
   /** A file's bytes; `v` (its mtime) makes a changed file load again. */
   raw: (p: string, v?: number) => `/api/raw?path=${q(p)}${v ? `&v=${Math.round(v)}` : ""}`,
   /** Bytes into the hub: a new file gets a free name; `replace` sends the old one to the trash first. */
@@ -351,16 +356,18 @@ export const api = {
 };
 
 /** settings.json (every app's settings, the kit's schema), live: the server pushes it as it changes anywhere. */
-export const settingsIO = httpSettingsIO({
-  listen: (on) => listen(on),
-  // malachite.toml's [editor], [themes.*] and [files] show, what the user set there: moved into settings.json once
-  legacy: () =>
-    api.config().then((c) => ({
-      ...editorFromToml(c.text),
-      ...(c.text && /^\s*\[files\]/m.test(c.text) ? { "malachite.files": shownIn(c.text) } : {}),
-    })),
-  legacyName: "malachite.toml", // moved once, then never read again
-});
+export const settingsIO = guest
+  ? guestSettings
+  : httpSettingsIO({
+      listen: (on) => listen(on),
+      // malachite.toml's [editor], [themes.*] and [files] show, what the user set there: moved into settings.json once
+      legacy: () =>
+        api.config().then((c) => ({
+          ...editorFromToml(c.text),
+          ...(c.text && /^\s*\[files\]/m.test(c.text) ? { "malachite.files": shownIn(c.text) } : {}),
+        })),
+      legacyName: "malachite.toml", // moved once, then never read again
+    });
 
 /** The index with a watcher event's changes: items updated or added, paths gone; the order stays the server's. */
 export function patchItems(items: Item[], updated: Item[], gone: string[]): Item[] {

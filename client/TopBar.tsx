@@ -14,6 +14,7 @@ import {
 import { type useOpening, WorkspaceWell } from "@paperboatlab/ui/workspace";
 import type { KnownHub, Workspace } from "./api.ts";
 import { MENUS } from "./commands.ts";
+import { guest, NO_CELLS } from "./guest.ts";
 import { kitHub } from "./SettingsDialog.tsx";
 import { Runtimes } from "./Side.tsx";
 import { useDialogs, useLayout } from "./state/context.tsx";
@@ -80,7 +81,8 @@ export function TopBar(o: TopBarProps) {
         <span className="wm">Malachite</span>
       </span>
       <MenuBar commands={commands} menus={MENUS} />
-      {ws && (
+      {ws && guest && <b className="guest-hub">{ws.name}</b>}
+      {ws && !guest && (
         <WorkspaceWell
           workspace={ws}
           home={home}
@@ -108,15 +110,19 @@ export function TopBar(o: TopBarProps) {
             onClick={() => newNote()}
             items={[
               { id: "blank", label: "Blank note", shortcut: "Ctrl N", run: () => newNote() },
-              shelf.some((t) => t.notes.length)
-                ? { id: "template", label: "From a template…", meta: templateCount(shelf), run: fromTemplate }
-                : { id: "template", label: "From a template…", disabled: true, why: NO_TEMPLATES, run: () => {} },
+              ...(guest
+                ? []
+                : [
+                    shelf.some((t) => t.notes.length)
+                      ? { id: "template", label: "From a template…", meta: templateCount(shelf), run: fromTemplate }
+                      : { id: "template", label: "From a template…", disabled: true, why: NO_TEMPLATES, run: () => {} },
+                  ]),
             ]}
           >
             <span className="bar-label">New note</span>
           </SplitKey>
         )}
-        <Runtimes running={nRunning} version={peekVersion} />
+        {!NO_CELLS && <Runtimes running={nRunning} version={peekVersion} />}
         <Notifications {...notes} />
         {ws && page === "notes" && (
           <PanelsKey

@@ -767,6 +767,21 @@ export const MESSAGES = msg([
     fix: "Nothing to do. To point them at the file again, make a new note with the old name, or copy the sealed note and change the links in the copy.",
   },
   {
+    id: "malachite.msg.links-kept",
+    level: "warning",
+    from: "page",
+    title: "{links} left in {notes}",
+    detail: "sealed, or in the hub's own packages: links there still name {path}",
+    params: {
+      links: 'how many links those notes hold, as "3 links"',
+      notes: 'in how many notes, as "1 note"',
+      path: "the file's old path",
+    },
+    meaning:
+      "From another computer a rename or move rewrites no link in a sealed note, or in a note of the hub's own packages, which change only on the computer that shares the hub.",
+    fix: "Nothing to do. Whoever shares the hub can rewrite the links in its packages there.",
+  },
+  {
     id: "malachite.msg.links-nothing",
     level: "warning",
     from: "page",
@@ -1690,6 +1705,89 @@ export const MESSAGES = msg([
     params: { name: "the template", file: "the note in it" },
     meaning: "That template, or the note in it, isn't installed.",
     fix: "Run malachite template list for what there is, or install it.",
+  },
+
+  // ── a hub shared with others (malachite <hub> --share, a developer option) ──
+  {
+    id: "malachite.msg.share-address",
+    level: "error",
+    from: "server",
+    title: "{why}",
+    params: { why: "what --share can't take, and what it can" },
+    meaning: "malachite --share listens on one address of this computer, for one hub.",
+    fix: "Give the hub's folder and the address others open: malachite <hub> --share 192.168.1.20",
+  },
+  {
+    id: "malachite.msg.share-sign-in",
+    level: "error",
+    from: "server",
+    title: "sign in first: open this address in the browser and type the developer code",
+    meaning: "The hub is shared from another computer, and this browser isn't signed in, or its sign-in ended.",
+    fix: "Open the address in a new tab and sign in. What you typed stays in this one: save it again then.",
+  },
+  {
+    id: "malachite.msg.share-closed",
+    level: "error",
+    from: "server",
+    title: "only on the computer that shares this hub",
+    meaning:
+      "From another computer you work in this hub's notes and files. Other folders, settings, packages and apps stay with the computer that shares it.",
+    fix: "Do it there, or ask whoever runs it.",
+  },
+  {
+    id: "malachite.msg.share-cells-off",
+    level: "error",
+    from: "server",
+    title: "cells don't run from another computer here",
+    meaning:
+      "A cell is code that runs on the computer that shares the hub. It runs from others only when that is asked for.",
+    fix: "Run it there, or have Malachite started with --share-cells too.",
+  },
+  {
+    id: "malachite.msg.share-hidden",
+    level: "error",
+    from: "server",
+    title: "{path} isn't open to other computers",
+    params: { path: "a hidden file or folder" },
+    meaning:
+      "Names that start with a dot (.git, .env, .malachite) are the computer's own matters, not the hub's notes.",
+    fix: "Use a name that doesn't start with a dot, or change it on the computer that shares the hub.",
+  },
+  {
+    id: "malachite.msg.share-packages",
+    level: "error",
+    from: "server",
+    title: "{path} is in the hub's own packages: changed only on the computer that shares this hub",
+    params: { path: "a file or folder in packages/" },
+    meaning: "The hub's own packages install on that computer, so others read them and don't change them.",
+    fix: "Change it there, or put your file in another folder.",
+  },
+  {
+    id: "malachite.msg.share-whole-hub",
+    level: "error",
+    from: "server",
+    title: "the whole hub is restored, moved or trashed only on the computer that shares it",
+    meaning:
+      "The hub's settings and its own packages are that computer's: an older version of the whole hub would bring back theirs too.",
+    fix: "Restore a note or a folder here, or ask whoever shares the hub to restore the whole of it.",
+  },
+  {
+    id: "malachite.msg.share-hub-closed",
+    level: "error",
+    from: "server",
+    title: "the shared hub isn't open on its computer now",
+    meaning: "The computer that shares it closed the hub or opened another, which isn't shared.",
+    fix: "Ask for it to be opened again, then reload the page.",
+  },
+  {
+    id: "malachite.msg.needs-safe-origin",
+    level: "error",
+    from: "page",
+    title: "{what} doesn't work at this address",
+    detail: "a browser allows it only over https or on localhost",
+    params: { what: "copying a picture, or the capture of this tab" },
+    meaning: "The hub is shared over plain http, where a browser keeps some of its parts from every page.",
+    fix: "Save the picture instead, or open the hub through an SSH tunnel, at localhost.",
   },
 
   // ── requests no person makes ──

@@ -1,5 +1,5 @@
 // A note's cells, as the server and the page both find them: a fenced block in a runtime's language, known by the
-// hash of its language and code. The server hashes with node:crypto and the page with Web Crypto, over one input.
+// hash of its language and code. The server hashes with node:crypto, the page with the kit (client/cellHash.ts).
 import { split } from "./frontmatter.ts";
 import { LANGS, type Lang } from "./langs.ts";
 import type { Cell, Run } from "./types.ts";
@@ -18,15 +18,6 @@ export function fenceAt(lines: string[], i: number): { info: string; close: numb
  *  own outputs. */
 export const cellHashInput = (lang: Lang, code: string, file?: string) =>
   file ? `${lang}\n${file}\n${code}` : `${lang}\n${code}`;
-
-/** A note cell's hash with Web Crypto, for the page: the same as the server's `cellHash`. */
-export async function webCellHash(lang: Lang, code: string) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cellHashInput(lang, code)));
-  return [...new Uint8Array(d)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 16);
-}
 
 /** The cell around `pos` in a note's whole text: its language, code and line in the body, else null (outside any
  *  fenced block, or in one of no runtime's language). */

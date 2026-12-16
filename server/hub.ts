@@ -13,13 +13,22 @@ import { withLock } from "./fileLock.ts";
 import { viewsPlace, type ViewsPlace } from "./gitIgnore.ts";
 import { FolderTrash, TrashError, stampOf, type Stamp } from "@paperboatlab/ui/trash-server";
 import { checkWritable, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
+import { checkWho, mayWrite, whoActs } from "./who.ts";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import { withoutBom } from "../shared/text.ts";
 import type { Entry, Trashed, ViewFile } from "../shared/types.ts";
 
 export type { Entry, Trashed };
 
-export type Event = { time: string; actor: string; action: string; target?: string; details?: Record<string, unknown> };
+/** `guest`: the actor is someone signed in to a shared hub (who.ts), under a name they typed. */
+export type Event = {
+  time: string;
+  actor: string;
+  guest?: string;
+  action: string;
+  target?: string;
+  details?: Record<string, unknown>;
+};
 /** What a move carried besides the file (a note's diagrams): undo puts them back too. */
 export type Carried = { moved: { from: string; to: string }[]; copied: { path: string }[] };
 /** The hub's `keep` as a time, for the trash: what was trashed longer ago is cleared when the hub opens. */
@@ -703,6 +712,10 @@ export class Hub {
   get name() {
     return this.conf.name;
   }
+  /** Who acts now: someone signed in to a shared hub, else the hub's author. */
+  get actor() {
+    return whoActs()?.name ?? this.author;
+  }
   get author() {
     return this.conf.author;
   }
@@ -779,9 +792,11 @@ export class Hub {
   writable(...rels: string[]) {
     if (this.readOnly) throw new HubError(say("malachite.msg.hub-read-only", { name: this.name }), 403);
     if (this.example) throw new HubError(say("malachite.msg.example-read-only", { name: this.name }), 403);
-    for (const r of rels)
+    for (const r of rels) {
       if (Hub.own(this.rel(this.real(this.resolve(r)))))
         throw new HubError(say("malachite.msg.hub-own", { path: r }), 403);
+      checkWho(r, "write");
+    }
   }
   /** In the hub's own folder, `.malachite/`. */
   static own = (rel: string) => rel === ".malachite" || rel.startsWith(".malachite/");
@@ -799,7 +814,7 @@ export class Hub {
   }
   rel = (abs: string) => path.relative(this.root, abs).split(path.sep).join("/");
   /** Where `abs` really lands, through symlinks: its nearest existing folder's real path, and what is not there yet. */
-  private real(abs: string): string {
+  real(abs: string): string {
     for (let head = abs, tail = ""; ; tail = path.join(path.basename(head), tail), head = path.dirname(head)) {
       try {
         return path.join(fs.realpathSync.native(head), tail);
@@ -997,7 +1012,7 @@ export class Hub {
       ...kept,
       id: newId(),
       created: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-      author: this.author,
+      author: this.actor,
     };
     const head = `# ${title.trim() || "Untitled"}`;
     let body = `\n${head}\n\n`;
@@ -1036,7 +1051,7 @@ export class Hub {
               {
                 id,
                 created: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-                author: this.author,
+                author: this.actor,
                 kind: "note",
                 status: "open",
               },
@@ -1100,6 +1115,7 @@ export class Hub {
         ? diagramLinks(fs.readFileSync(a, "utf8"))
             .map((l) => [path.posix.join(dir(from), l), path.posix.join(dir(to), l)])
             .filter(([f, t]) => fs.existsSync(this.resolve(f)) && !fs.existsSync(this.resolve(t)))
+            .filter(([f, t]) => mayWrite(f) && mayWrite(t)) // one they may not change stays where it is
         : [];
     const shared = new Set<string>();
     if (carry.length) {
@@ -1152,7 +1168,7 @@ export class Hub {
       root: this.root,
       dir: path.join(this.root, ".malachite", "trash"),
     });
-    this.trashBin.actor = this.author; // the hub's author, as it is now
+    this.trashBin.actor = this.actor; // as it is now
     return this.trashBin;
   }
 
@@ -1199,6 +1215,7 @@ export class Hub {
     const at = t && this.rel(this.real(this.resolve(t.path)));
     if (t && at !== undefined && Hub.own(at) && !isViewPath(at))
       throw new HubError(say("malachite.msg.hub-own", { path: t.path }), 403);
+    if (t && !to && !isViewPath(t.path)) checkWho(t.path, "move"); // where it was, with all that is in it
     const r = asHub(() => this.bin.restore(id, to));
     this.log("file.restored", r.path, t && r.path !== t.path ? { was: t.path } : {});
     if (undone) this.log("file.undone", r.path, { trash: id });
@@ -1234,7 +1251,7 @@ export class Hub {
           ...props,
           status: "sealed",
           sealed: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-          sealed_by: this.author,
+          sealed_by: this.actor,
           hash: `sha256:${hash}`,
         },
         body,
@@ -1249,7 +1266,8 @@ export class Hub {
     if (this.readOnly) return;
     const e: Event = {
       time: new Date().toISOString(),
-      actor: this.author,
+      actor: this.actor,
+      ...(whoActs() ? { guest: whoActs()!.guest } : {}),
       action,
       ...(target ? { target } : {}),
       ...(details ? { details } : {}),

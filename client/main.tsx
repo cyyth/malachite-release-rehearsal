@@ -3,6 +3,7 @@ import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "prosemirror-view/style/prosemirror.css";
 import "./app.css";
+import "./plainHttp.ts"; // before the kit asks for a clipboard
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { writeStored } from "@paperboatlab/ui";

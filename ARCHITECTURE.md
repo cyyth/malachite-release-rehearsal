@@ -222,7 +222,8 @@ the same file (`test/roundtrip.test.ts`).
    protocols.
 7. **Other apps' files are shown, not changed.** An embed of a flow, a station or a Modelica file reads it to draw
    it; Malachite writes such a file only as a new file's starter (`shared/starters.ts`). Opening one goes to its app.
-8. **Local only.** The server listens on 127.0.0.1 and answers only its own Host and Origin.
+8. **Local only.** The server listens on 127.0.0.1 and answers only its own Host and Origin. `--share`, a developer
+   option, is the one exception: who is let in is in `server/share.ts`, and what they may do in `server/shareRoutes.ts`.
 9. **One hub at a time, only hubs.** Switching closes the old hub's sessions and saves its history. A plain folder
    becomes a hub before Malachite works in it.
 10. **A note's text is not trusted as HTML.** Raw HTML shows as text, links go only to http(s), mailto, the hub or

@@ -14,6 +14,7 @@ import { reveal } from "@paperboatlab/ui/app-server";
 import { split } from "../../shared/frontmatter.ts";
 import { say } from "../../shared/messages.ts";
 import { tilde } from "../knownHubs.ts";
+import { mayWrite } from "../who.ts";
 import { TEXT_MAX, asText } from "../history.ts";
 import { moveIcons, pruneIcons, readIcons, setIcon, withIcons } from "../folderIcons.ts";
 import type { LinkImpact, LinksRewritten, StaleLinks, VersionDiffResponse } from "../../shared/types.ts";
@@ -22,7 +23,8 @@ import { type HubCtx, type Routes, ANSWERED, Reply } from "./context.ts";
 /** One note whose links a move rewrites: its text before and after, and how many links. */
 type Rewritten = { path: string; before: string; after: string; links: number };
 /** What a move would rewrite (or did): the notes and their new text, how many links that is, and the sealed notes
- *  left as they are (a sealed note can't be written: its links keep naming the old place). */
+ *  left as they are (a sealed note can't be written: its links keep naming the old place), with those that who asks
+ *  may not change (who.ts). */
 type Plan = { files: Rewritten[]; links: number; sealed: string[]; sealedLinks: number };
 
 const under = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
@@ -130,7 +132,7 @@ function planLinks(hub: Hub, index: Index, from: string, to: string, ahead: bool
     }
     const r = rewriteLinks(text, map, md);
     if (!r.count) continue;
-    if (split(text).props.sealed) {
+    if (split(text).props.sealed || !mayWrite(it.path) || !mayWrite(notePost(it.path))) {
       sealed.push(notePost(it.path));
       sealedLinks += r.count;
       continue;
@@ -194,7 +196,7 @@ function putBack(hub: Hub, was: Rewritten[], at: (p: string) => string): { files
       } catch {
         /* gone since */
       }
-      if (now !== f.after) continue;
+      if (now !== f.after || !mayWrite(p)) continue;
       hub.write(p, f.before);
       files.push({ path: p, before: f.after, after: f.before, links: f.links });
     }

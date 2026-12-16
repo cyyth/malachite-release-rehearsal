@@ -28,7 +28,9 @@ import { api, type HubConf, type Item, type NoteData, type Workspace } from "./a
 import { malachiteCommands, MENUS, type Mode } from "./commands.ts";
 import type { BlockApi } from "./editor/BlockEditor.tsx";
 import type { FileActions } from "./fileMenu.ts";
+import { guest, guestCommands } from "./guest.ts";
 import { f1Key, HELP, openDocs, toast } from "./help.ts";
+import { captureCommands } from "./plainHttp.ts";
 import { screenshotSave } from "./screenshot.ts";
 import { useDialogs, useLayout, useTabs } from "./state/context.tsx";
 import type { PackageOffer } from "./state/dialogs.ts";
@@ -157,7 +159,7 @@ export function useWindowCommands(o: WindowCommandsOf) {
 
   // ── the commands: the menu bar, the command search (Ctrl K) and the shortcuts read this one list (commands.ts) ──
   const editing = () => !ro && !!note && !note.sealed && mode === "source" && !!liveView.current;
-  const commands: Command[] = malachiteCommands({
+  const all: Command[] = malachiteCommands({
     ws: ws ?? null,
     hubName: hub?.name,
     current,
@@ -232,7 +234,7 @@ export function useWindowCommands(o: WindowCommandsOf) {
         if (!current?.toLowerCase().endsWith(".md")) return;
         try {
           await flush.current(); // the note as typed
-          const sh = shell(),
+          const sh = guest ? null : shell(), // a path is the sharing computer's: others download it
             name = `${baseName(current).replace(/\.md$/i, "")}.html`;
           if (sh) {
             const to = await sh.pickSave(name, ["html"], "Export note as HTML");
@@ -359,7 +361,7 @@ export function useWindowCommands(o: WindowCommandsOf) {
       switchApp: openSwitcher,
     },
   });
-  commands.push(...shot.commands);
+  const commands = guestCommands([...all, ...captureCommands(shot.commands)]); // from another computer: what it may do
   useShortcuts(commands);
   // F1: the docs' page of the panel, page or dialog with the focus (its help id); elsewhere, Malachite's docs
   useEffect(() => {

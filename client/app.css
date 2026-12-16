@@ -154,6 +154,8 @@ a.wl.miss:hover, .wl.miss:hover, .pm-doc .miss:hover, .pm-doc .miss a:hover, .pm
 .cell.run { border-color: var(--accent-select); box-shadow: 0 0 0 1px var(--accent-select); }
 .chd { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
 .chd .tag { height: 20px; }
+.chd .nocell { font-family: var(--font-sans); }
+.win > .bar .guest-hub { font-size: var(--size-sm); white-space: nowrap; }
 .chd .runs { color: var(--accent-text); display: inline-flex; align-items: center; gap: 6px; }
 .cell .code { margin: 0 8px 8px; border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--line); }
 /* a cell's editor is as tall as its code (the kit's editor fills its box; its theme says 100 %) */
