@@ -120,6 +120,37 @@ test("the general trash still refuses .malachite; Restore of an entry from there
   assert.match(read(dir, ".malachite/hub.toml"), /h_viewact/);
 });
 
+test("Restore reads an entry's path in its plain form: no way round to .malachite", () => {
+  const dir = hubWith({});
+  const hub = new Hub(dir);
+  const ways = ["x/../.malachite/serving.pid", "views/../.malachite/hub.toml", "./.malachite/serving.pid"];
+  if (process.platform !== "win32") {
+    fs.symlinkSync(".malachite", path.join(dir, "settings"));
+    ways.push("settings/serving.pid");
+  }
+  const settings = read(dir, ".malachite/hub.toml");
+  ways.forEach((way, i) => {
+    // an entry as a folder that came from elsewhere may hold one
+    const id = `20261215-000000-${i}`,
+      t = path.join(dir, ".malachite/trash", id);
+    fs.mkdirSync(t, { recursive: true });
+    fs.writeFileSync(path.join(t, "held"), "planted\n");
+    const time = new Date().toISOString();
+    fs.writeFileSync(path.join(t, "trashed.json"), JSON.stringify({ path: way, stored: "held", kind: "file", time }));
+    assert.throws(() => hub.restore(id), refused(403), way);
+    assert.ok(fs.existsSync(path.join(t, "held")), way);
+  });
+  assert.ok(!fs.existsSync(path.join(dir, ".malachite/serving.pid")));
+  assert.equal(read(dir, ".malachite/hub.toml"), settings);
+});
+
+test("the trash itself stays out of what Malachite keeps: history, log, saved outputs", () => {
+  const hub = new Hub(hubWith({ ".malachite/out/n/c.json": "{}" }));
+  // the Hub refuses all of .malachite on its own; this holds for a way in that forgets to ask it
+  for (const own of ["history", "log", "out"])
+    assert.throws(() => hub["bin"].put(`.malachite/${own}`), /stays out of/, own);
+});
+
 test("a rename writes the new file, then takes the old one; a name that is taken is 409 and nothing changes", () => {
   const dir = hubWith({
     ".malachite/views/board.toml": VIEW("Board"),

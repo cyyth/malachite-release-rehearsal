@@ -505,6 +505,17 @@ export class History {
     fs.renameSync(tmp, to);
   }
 
+  /** The newest version two pasts share, or "" when they share none: each machine began its history before the
+   *  other's came with the sync. */
+  private shared(a: string, b: string) {
+    try {
+      return this.git("merge-base", a, b).trim();
+    } catch (e) {
+      if ((e as { status?: number }).status === 1) return ""; // Git's word for none
+      throw e;
+    }
+  }
+
   /** Every other machine's bundle, merged in: their past joins ours; the files on disk stay as they are. */
   merge(): string[] {
     const dir = path.join(this.hub.root, ".malachite", "history"),
@@ -521,7 +532,7 @@ export class History {
       const theirs = this.git("rev-parse", ref).trim();
       if (this.hasHead()) {
         const ours = this.git("rev-parse", "HEAD").trim();
-        if (this.git("merge-base", ours, theirs).trim() === theirs) continue; // nothing new from them
+        if (this.shared(ours, theirs) === theirs) continue; // nothing new from them
         this.save("Changes on this machine");
         // keep the files as they are (the sync brought them), with both pasts as parents
         const tree = (this.git("add", "-A"), this.git("write-tree").trim());

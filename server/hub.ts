@@ -1150,7 +1150,12 @@ export class Hub {
    *  `trashed.json` saying what, from where, who and when, so it can come back. Julix and Articula use it in a hub. */
   private trashBin?: FolderTrash;
   private get bin() {
-    this.trashBin ??= new FolderTrash({ root: this.root, dir: path.join(this.root, ".malachite", "trash") });
+    this.trashBin ??= new FolderTrash({
+      root: this.root,
+      dir: path.join(this.root, ".malachite", "trash"),
+      // what Malachite keeps for itself; views are the user's, and go to the trash and back
+      keepOut: [".malachite/history", ".malachite/log", ".malachite/out"],
+    });
     this.trashBin.actor = this.author; // the hub's author, as it is now
     return this.trashBin;
   }
@@ -1193,8 +1198,10 @@ export class Hub {
   restore(id: string, undone = false, to?: string): string {
     this.writable(...(to ? [to] : []));
     const t = this.trashed().find((x) => x.id === id);
-    // what came from `.malachite/` is a view (trashView), and back in `.malachite/views` only: Restore writes nothing else there
-    if (t && Hub.own(t.path) && !isViewPath(t.path))
+    // what came from `.malachite/` is a view (trashView), and back in `.malachite/views` only: Restore writes nothing else
+    // there. Its path is checked in the plain form, as it lands: `x/../.malachite/…` and a link into it are in it too
+    const at = t && this.rel(this.real(this.resolve(t.path)));
+    if (t && at !== undefined && Hub.own(at) && !isViewPath(at))
       throw new HubError(say("malachite.msg.hub-own", { path: t.path }), 403);
     const r = asHub(() => this.bin.restore(id, to));
     this.log("file.restored", r.path, t && r.path !== t.path ? { was: t.path } : {});

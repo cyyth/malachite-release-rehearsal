@@ -382,3 +382,48 @@ test("a file's path is a name to Git, never a pattern: Restore and Versions take
       assert.equal(read("ab.md"), "two\n", f);
     }
   }));
+
+test("two histories with no version in common (each machine began before the other's came) open in the app's server", async () => {
+  const a = tmp("hub-a-"),
+    b = tmp("hub-b-"),
+    homeA = tmp("pb-a-"),
+    homeB = tmp("pb-b-");
+  fs.mkdirSync(path.join(a, ".malachite"));
+  fs.writeFileSync(path.join(a, ".malachite", "hub.toml"), 'schema = 1\nid = "h_apart"\nname = "Apart"\n');
+  fs.cpSync(a, b, { recursive: true }); // synced before either machine had a version
+  for (const [home, machine, dir, file] of [
+    [homeA, "desk", a, "desk.md"],
+    [homeB, "laptop", b, "laptop.md"],
+  ])
+    on(home, machine, () => {
+      const h = new History(new Hub(dir));
+      fs.writeFileSync(path.join(dir, file), `from the ${machine}\n`);
+      h.save();
+      h.pack();
+    });
+  // the sync brings the laptop's bundle and its file to the desk
+  fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
+  fs.copyFileSync(path.join(b, "laptop.md"), path.join(a, "laptop.md"));
+  const was = [process.env.PAPERBOAT_HOME, process.env.MALACHITE_MACHINE] as const;
+  process.env.PAPERBOAT_HOME = homeA;
+  process.env.MALACHITE_MACHINE = "desk";
+  try {
+    for (const open of ["first", "again"]) {
+      const { server } = serve(a, 0, new Control(path.join(homeA, "none.sock"), false));
+      try {
+        await new Promise((r) => server.once("listening", r));
+        const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/versions`;
+        const { versions } = (await (await fetch(at)).json()) as { versions: unknown[] };
+        assert.ok(versions.length, `${open}: the hub is open, with its versions`);
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
+    }
+    // the laptop's past is in this one now: nothing of it is new
+    assert.deepEqual(new History(new Hub(a)).merge(), []);
+    for (const f of ["desk.md", "laptop.md"]) assert.ok(fs.existsSync(path.join(a, f)), f);
+  } finally {
+    [process.env.PAPERBOAT_HOME, process.env.MALACHITE_MACHINE] = was as [string, string];
+  }
+});
