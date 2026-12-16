@@ -589,6 +589,17 @@ test("a docs site: two versions of a guide and another guide, the picker, the ba
   await doc.getByRole("heading", { name: "Rig guide", level: 1 }).waitFor({ timeout: 15_000 });
   assert.deepEqual(failures(page), []);
 
+  // a list written for another host (a local build of the site, the live list): the guide's name once, every version
+  const live = JSON.parse(fs.readFileSync(path.join(docs, "versions.json"), "utf8"));
+  for (const g of live.guides) for (const v of g.versions) v.url = `https://docs.example.org/site/${v.url}`;
+  fs.writeFileSync(path.join(docs, "versions.json"), JSON.stringify(live));
+  await page.goto(`${url}docs/rig/next/stations/wiring.html`);
+  await doc.getByRole("heading", { name: "Wiring a station", level: 1 }).waitFor({ timeout: 15_000 });
+  await version.click();
+  assert.deepEqual(await page.locator(".pick-menu .menu-item").allTextContents(), ["nextunreleased", "0.4.0newest"]);
+  assert.match(await page.locator(".pick-menu").innerText(), /^Rig guide docs\n/i, "the guide's name once");
+  await page.keyboard.press("Escape");
+
   // the element and ?embed take the same keys: a release shown as unreleased; the bare page shows the line too
   fs.writeFileSync(
     path.join(dir, "docs-host.html"),

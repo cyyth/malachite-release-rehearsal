@@ -230,6 +230,43 @@ test("the site's guides and versions: this export found by its folder, each guid
   assert.equal(n.guides[1].version, "next");
 });
 
+test("a list written for another host still names this export, by its folder's last names; its places are on this host", () => {
+  const local = "http://localhost:8000/preview/simplicial/next/";
+  const d = siteDocs({ version: "next", unreleased: true }, LIST, SITE, local)!;
+  assert.equal(d.guide, "simplicial", "the guide's own name, once");
+  assert.equal(d.version, "next");
+  assert.deepEqual(
+    d.versions.map((v) => v.id),
+    ["next", "0.4.0", "0.3.1"],
+    "every version of the list, not next alone",
+  );
+  assert.equal(d.versionUrl["0.4.0"], "http://localhost:8000/preview/simplicial/guide/");
+  assert.equal(d.versionUrl["0.3.1"], "http://localhost:8000/preview/simplicial/0.3.1/");
+  assert.equal(d.guideUrl.julix, "http://localhost:8000/preview/julix/next/");
+  // the same under a prefix on the live host
+  const live = "https://docs.example.org/docs/simplicial/next/";
+  const abs: SiteVersions = {
+    schema: VERSIONS_SCHEMA,
+    guides: [
+      {
+        id: "simplicial",
+        name: "Simplicial",
+        versions: [
+          { id: "next", unreleased: true, url: "https://paperboatlab.org/docs/simplicial/next/" },
+          { id: "0.4.0", url: "https://paperboatlab.org/docs/simplicial/0.4.0/" },
+        ],
+      },
+    ],
+  };
+  const a = siteDocs({ version: "next", unreleased: true }, abs, "https://paperboatlab.org/docs/versions.json", live)!;
+  assert.equal(a.guide, "simplicial");
+  assert.deepEqual(
+    a.versions.map((v) => v.id),
+    ["next", "0.4.0"],
+  );
+  assert.equal(a.versionUrl["0.4.0"], "https://docs.example.org/docs/simplicial/0.4.0/");
+});
+
 test("without the site's list, or not in it: the build's version alone, a next build's released docs above it", () => {
   assert.equal(siteDocs({}, null, undefined, ROOT), null, "nothing to show");
   assert.deepEqual(siteDocs({ version: "0.4.0" }, null, undefined, ROOT), {

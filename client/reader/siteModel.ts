@@ -164,6 +164,18 @@ export type SiteDocs = {
   guideUrl: Record<string, string>;
 };
 
+/** A folder URL's path split into its last two names (`articula/next/`) and what comes before them (`/docs/`). */
+function tail(url: string): { head: string; tail: string } | null {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    if (parts.length < 2) return null;
+    const t = `${parts.slice(-2).join("/")}/`;
+    return { head: `/${parts.slice(0, -2).join("/")}${parts.length > 2 ? "/" : ""}`, tail: t };
+  } catch {
+    return null;
+  }
+}
+
 /** The guides and versions from the site's list (`list`, read from `listUrl`): this export is the guide and version
  *  whose folder is `root`. Each guide links to its newest release (its next from a next build, when it has one).
  *  Without the list, or when it doesn't name this export, the build's version alone, and on a next build the released
@@ -177,8 +189,35 @@ export function siteDocs(build: BookBuild, list: SiteVersions | null, listUrl: s
     }
   };
   const guides = list && listUrl && Array.isArray(list.guides) ? list.guides : [];
-  const own = guides.find((g) => g.versions?.some((v) => whole(v.url) === root));
-  const at = own?.versions.find((v) => whole(v.url) === root);
+  let own = guides.find((g) => g.versions?.some((v) => whole(v.url) === root));
+  let at = own?.versions.find((v) => whole(v.url) === root);
+  // a list whose addresses are another host's (a local build of the site, its list written for the live one) names this
+  // export by its folder's last two names (`articula/next/`): the guide and version, and the site's own places moved to
+  // the host this export is on
+  let elsewhere: [string, string] | undefined;
+  if (!at)
+    for (const g of guides)
+      for (const v of g.versions ?? []) {
+        const a = tail(whole(v.url)),
+          r = tail(root);
+        if (!at && a && a.tail === r?.tail && r) {
+          own = g;
+          at = v;
+          elsewhere = [a.head, r.head];
+        }
+      }
+  const here = (u: string) => {
+    const w = whole(u);
+    if (!elsewhere) return w;
+    try {
+      const x = new URL(w);
+      return x.pathname.startsWith(elsewhere[0])
+        ? new URL(elsewhere[1] + x.pathname.slice(elsewhere[0].length), root).href
+        : w;
+    } catch {
+      return w;
+    }
+  };
   const unreleased = !!(build.unreleased || at?.unreleased);
   const out: SiteDocs = { guides: [], versions: [], versionUrl: {}, guideUrl: {} };
   for (const g of guides) {
@@ -191,7 +230,7 @@ export function siteDocs(build: BookBuild, list: SiteVersions | null, listUrl: s
       ...(g.icon ? { icon: whole(g.icon) } : {}),
       ...(to ? { version: to.label ?? to.id } : {}),
     });
-    if (to) out.guideUrl[g.id] = whole(to.url);
+    if (to) out.guideUrl[g.id] = here(to.url);
   }
   if (own && at) {
     out.guide = own.id;
@@ -203,7 +242,7 @@ export function siteDocs(build: BookBuild, list: SiteVersions | null, listUrl: s
         ...(v.note ? { note: v.note } : {}),
         ...(v.unreleased || (v === at && unreleased) ? { unreleased: true } : {}),
       });
-      out.versionUrl[v.id] = whole(v.url);
+      out.versionUrl[v.id] = here(v.url);
     }
   } else if (build.version) {
     out.version = build.version;
