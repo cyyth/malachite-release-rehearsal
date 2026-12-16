@@ -300,7 +300,12 @@ test("every embed's static form: the fixture hub's pages are their kept copies",
       /stale · file changed[\s\S]*old\.jl changed[\s\S]*&lt;y&gt; not defined/,
     );
     assert.match(card("Run card never.py"), /not run[\s\S]*Not run yet/);
-    assert.doesNotMatch(html, /\bRun\b(?! card)|Rerun|<button/, "no Run key, no button");
+    // the one button is a video's expand key (the kit's, malachite#442): it opens the lightbox, nothing runs
+    assert.doesNotMatch(
+      html,
+      /\bRun\b(?! card)|Rerun|<button(?! type="button" class="pb-expand")/,
+      "no Run key, no button",
+    );
     // a note's section, the whole note, a heading it hasn't; its own embeds are links, a picture still shows
     assert.match(
       card("Embed e1.md#Result"),
@@ -324,7 +329,10 @@ test("every embed's static form: the fixture hub's pages are their kept copies",
     assert.match(card("Embed bar.pst"), /station[\s\S]*aria-label="pour-1: dispense"/);
     // pictures, video, sound, a quick diagram: the files themselves
     assert.match(html, /<img class="rd-media" src="\/api\/raw\?path=pictures%2Fdot\.png" alt="A dot">/);
-    assert.match(html, /<video class="rd-media" controls preload="metadata" src="\/api\/raw\?path=media%2Fclip\.mp4">/);
+    assert.match(
+      html,
+      /<span class="rd-video" data-pb-media><video class="rd-media" controls preload="metadata" src="\/api\/raw\?path=media%2Fclip\.mp4"><\/video><button type="button" class="pb-expand"/,
+    );
     assert.match(html, /<audio class="rd-media" controls preload="metadata" src="\/api\/raw\?path=media%2Ftone\.ogg">/);
     assert.match(html, /<img class="rd-media" src="\/api\/raw\?path=diagrams%2Floop\.diagram\.svg" alt="a diagram">/);
     // another app's file named; one not written yet said so (no Create in a page)
@@ -353,7 +361,7 @@ test("the HTML rules: raw HTML is text, links only to http(s), mailto or the hub
     const all = (await Promise.all(PAGES.map((p) => readerPage(o, p)))).map((x) => x.html).join("\n");
     assert.doesNotMatch(
       all,
-      /<(script|iframe|object|embed|style|form|input|button)\b/i,
+      /<(script|iframe|object|embed|style|form|input)\b|<button(?! type="button" class="pb-expand")/i,
       "no element that runs or acts",
     );
     assert.doesNotMatch(all, /<[^>]+\son\w+\s*=/i, "no event handler attribute");

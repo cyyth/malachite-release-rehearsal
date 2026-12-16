@@ -3,7 +3,13 @@
 // /api/settings and /api/raw, also GETs), and follows the hub live through the server's events. Search (Ctrl K) goes
 // over the pages' titles, headings and words; a link to a page moves within the reader, one to another file opens it.
 import { commandKey, HelpScope, Search, useScale, useTheme, type Scale, type Theme } from "@paperboatlab/ui";
-import { normalizeReaderMargin, Reader, type ReaderHeading, type ReaderMargin } from "@paperboatlab/ui/reader";
+import {
+  normalizeReaderMargin,
+  Reader,
+  useLightbox,
+  type ReaderHeading,
+  type ReaderMargin,
+} from "@paperboatlab/ui/reader";
 import { eventStream, ServerGone } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { bookContents, type BookContents, type SearchPage } from "../../shared/reader/book.ts";
@@ -51,6 +57,9 @@ function ReaderPage({ first }: { first: Look }) {
   const [page, setPage] = useState<Page | null>(null);
   const docBox = useRef<HTMLDivElement>(null);
   useLocalTimes(docBox, page?.html ?? ""); // a cell's ran time in the reader's zone
+  // a picture, or a video's expand key, fills the window (malachite#442); the doc comes after the first render, and the
+  // kit's hook follows it
+  const lightbox = useLightbox(docBox);
   const [failed, setFailed] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState<SearchPage[] | null>(null);
@@ -205,6 +214,7 @@ function ReaderPage({ first }: { first: Look }) {
             dangerouslySetInnerHTML={{ __html: page.html }}
           />
         ) : null}
+        {lightbox}
       </Reader>
       {searching && (
         <Search

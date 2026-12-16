@@ -6,6 +6,7 @@
 // rule 10). The page's own cards (EmbedCards.tsx, FlowCard.tsx, Note.tsx) draw the same with their keys.
 import { ICONS, type IconName } from "@paperboatlab/ui";
 import { fileIconFor, mediaOf } from "@paperboatlab/ui/files";
+import { expandKey } from "@paperboatlab/ui/reader";
 import { flowPreviewSvg } from "@paperboatlab/ui/flowpreview";
 import { graphProblem, parseFlow, parsePss, type FlowFile, type FlowFileGraph } from "@paperboatlab/ui/flowfile";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -193,7 +194,8 @@ export function mediaHtml(hub: ReaderHub, p: string, alt: string): string {
   const kind = mediaOf(p);
   const src = kind === "video" || kind === "audio" ? esc((hub.src ?? rawSrc)(p)) : "";
   if (kind === "video")
-    return `<video class="rd-media" controls preload="metadata" src="${src}"${alt ? ` title="${esc(alt)}"` : ""}></video>`;
+    // a click plays a video, so its corner has the kit's expand key: the lightbox, still playing (malachite#442)
+    return `<span class="rd-video" data-pb-media><video class="rd-media" controls preload="metadata" src="${src}"${alt ? ` title="${esc(alt)}"` : ""}></video>${expandKey()}</span>`;
   if (kind === "audio")
     return `<audio class="rd-media" controls preload="metadata" src="${src}"${alt ? ` title="${esc(alt)}"` : ""}></audio>`;
   return pictureHtml(hub, p, alt, "rd-media");

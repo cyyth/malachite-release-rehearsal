@@ -16,6 +16,7 @@ import {
   type ReaderHeading,
   ReaderSearch,
   UnreleasedBanner,
+  useLightbox,
 } from "@paperboatlab/ui/reader";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { BookContents, SearchPage, SiteVersions } from "../../shared/reader/book.ts";
@@ -141,6 +142,9 @@ export function SiteReader({
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState<SearchPage[] | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // a picture, or a video's expand key, fills the window (malachite#442); the kit hears a root that is there at the
+  // first render, so the whole reader is it, not the page that comes later
+  const lightbox = useLightbox(box);
 
   // a docs build: its version, the site's guides and versions (read once), the site's merged search (read on search)
   const build = useMemo(() => buildOf(file, opts, root), [file, opts, root]);
@@ -299,6 +303,7 @@ export function SiteReader({
   const place = placeOf(contents, shown);
   return (
     <div className="mr-root" ref={box}>
+      {lightbox}
       {opts.bare ? (
         // F1's docs panel: the page alone, its crumbs and previous and next; the panel's own head and foot say the rest
         <div
