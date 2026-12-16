@@ -25,7 +25,7 @@ import {
   TextSelection,
   type Transaction,
 } from "prosemirror-state";
-import { keymap } from "prosemirror-keymap";
+import { keydownHandler, keymap } from "prosemirror-keymap";
 import { Decoration, DecorationSet, EditorView, type NodeView } from "prosemirror-view";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -674,14 +674,15 @@ export function BlockEditor({
   };
   useEffect(() => {
     const kept = path && states ? states.take<KeptBlocks>(`${path}#blocks`, text) : undefined;
+    const runAllKeys = {
+      "Mod-Shift-Enter": () => {
+        runAllRef.current?.();
+        return !!runAllRef.current;
+      },
+    };
     const mounted = [
       overlayEscape,
-      keymap({
-        "Mod-Shift-Enter": () => {
-          runAllRef.current?.();
-          return !!runAllRef.current;
-        },
-      }),
+      keymap(runAllKeys),
       findMarks,
       codeHighlight(() => paletteRef.current),
       callouts,
@@ -759,6 +760,9 @@ export function BlockEditor({
         "aria-label": ariaLabel,
         role: "textbox",
         "aria-multiline": "true",
+        // a note that can't be edited (an example, a sealed note) still takes the focus on a click, so its keys (Run all
+        // cells) are heard; a note that can be edited is focusable already
+        ...(readOnly ? { tabindex: "-1", "aria-readonly": "true" } : {}),
       }),
       // a key that isn't a character ends a run of backticks (a fence is typed one after another)
       handleKeyDown(_v, e) {
@@ -849,6 +853,9 @@ export function BlockEditor({
       // files pasted or dropped anywhere in the note: copied in beside it, each a block under the line where they fell
       // a click on a Markdown link follows it, as on a [[link]] (its text is edited by the keys)
       handleDOMEvents: {
+        // ProseMirror hands no key to a note that can't be edited (an example, a sealed note), but Run all cells isn't
+        // an edit: that key is heard there too
+        ...(readOnly ? { keydown: keydownHandler(runAllKeys) } : {}),
         mousedown: (v, e) => {
           const a = (e.target as Element).closest?.("a[href]");
           if (!a || e.button !== 0 || !v.dom.contains(a) || a.closest('[contenteditable="false"]')) return false;
