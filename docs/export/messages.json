@@ -1301,7 +1301,7 @@
         "error": "why, as paperboatd said it"
       },
       "meaning": "The hub's session couldn't start, so the cell didn't run.",
-      "fix": "Read the reason; the Runtimes key in the bar shows the runtimes. Install or fix the runtime, then run the cell again."
+      "fix": "Read the reason; the Runtimes key in the bar shows the runtimes. On a Mac it can be Podman's virtual machine (not started, or not made yet: choose Make the machine on its toast), or a runtime that didn't download (check the network). Install or fix the runtime, then run the cell again."
     },
     {
       "id": "malachite.msg.no-session",

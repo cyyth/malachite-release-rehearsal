@@ -577,3 +577,34 @@ test("a Python package installed while the Python session runs: its import cache
     r.close();
   }
 });
+
+test("Podman's machine starting shows under the starting session; making the machine is paperboatd's machine.init", async () => {
+  const r = rig([["julia", "1 + 1"]]);
+  try {
+    const control = (r.s as unknown as { control: Control }).control;
+    // the engine's events come while the session is starting: right after its first "starting"
+    const push = r.events.push.bind(r.events);
+    let fired = false;
+    r.events.push = (...e) => {
+      if (!fired && e[0].type === "session" && e[0].state === "starting") {
+        fired = true;
+        queueMicrotask(() => {
+          control.onEvent({ event: "engine.starting", engine: "podman", machine: "podman-machine-default" });
+          control.onEvent({ event: "engine.started", engine: "podman", machine: "podman-machine-default" });
+        });
+      }
+      return push(...e);
+    };
+    r.s.run(r.p, r.hashes[0]);
+    await until(() => r.events.some((e) => e.type === "session" && e.state === "running"));
+    const starting = r.events.filter((e) => e.type === "session" && e.state === "starting").map((e) => e.detail);
+    assert.ok(starting.includes("Starting Podman's virtual machine"), JSON.stringify(starting));
+    assert.equal(starting.at(-1), "Starting Julia");
+    // paperboatd's events reach the page as they are: the kit's toasts are made from them
+    assert.ok(r.events.some((e) => e.type === "runtime" && e.event?.event === "engine.starting"));
+    await r.s.makeMachine();
+    assert.ok(r.calls.some((c) => c.op === "machine.init"));
+  } finally {
+    r.close();
+  }
+});

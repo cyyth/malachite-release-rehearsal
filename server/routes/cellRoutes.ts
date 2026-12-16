@@ -24,6 +24,7 @@ export const cellRoutes: Routes<HubCtx> = {
   "POST /api/run-all": async ({ body, sessions }) => sessions.runAll(String(body.path)),
   "POST /api/interrupt": async ({ body, sessions }) => await sessions.interrupt(lang(body.lang)),
   "POST /api/restart": async ({ body, sessions }) => sessions.restart(lang(body.lang)),
+  "POST /api/machine": async ({ sessions }) => await sessions.makeMachine(),
   "GET /api/runtimes": async ({ sessions }) => await sessions.peek(),
   "POST /api/ask": async ({ body, sessions }) => await sessions.ask(lang(body.lang), String(body.op), body.args ?? {}),
 };

@@ -305,6 +305,8 @@ export const api = {
   clear: (p: string, file: string) => call("POST", "/api/clear", { path: p, file }),
   interrupt: (lang: Lang) => call("POST", "/api/interrupt", { lang }),
   restart: (lang: Lang) => call("POST", "/api/restart", { lang }),
+  /** Makes the container engine's virtual machine (a Mac's Podman), on the key of the engine's toast. */
+  makeMachine: () => call("POST", "/api/machine"),
   /** Manage runtimes…: the Paperboat Launcher on its Runtimes page. */
   manageRuntimes: () => call("POST", "/api/launcher", {}),
   /** The examples Paperboat has for Malachite (paperboat example list); [] without the CLI. */

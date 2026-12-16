@@ -22,6 +22,9 @@ import type { Output, Run } from "../shared/types.ts";
 
 export type { Output, Run };
 
+/** An engine as the words call it: "podman" is "Podman". */
+const engineName = (e: unknown) => String(e ?? "podman").replace(/^./, (c) => c.toUpperCase());
+
 const KINDS = usedKinds();
 
 /** `ended`: why it was stopped (a restart, an interrupt that didn't stop the cell, the hub closing), which the
@@ -131,6 +134,22 @@ export class Sessions {
               ? `Downloading the ${NAME[lang]} runtime: the first start takes a few minutes`
               : `Starting ${NAME[lang]}`,
         });
+      }
+      // a Mac's engine machine starting is the start's step too: the toast says so under the session's title (the kit's
+      // "Starting Podman" toast says it for itself, and the key to make a missing machine)
+      const engine = e.event === "engine.starting" || e.event === "engine.started";
+      if (engine) {
+        for (const [l, x] of this.sessions)
+          if (!x.session)
+            this.emit({
+              type: "session",
+              lang: l,
+              state: "starting",
+              detail:
+                e.event === "engine.starting"
+                  ? `Starting ${engineName(e.engine)}'s virtual machine`
+                  : `Starting ${NAME[l]}`,
+            });
       }
       if (e.event === "runtime.exited" || e.event === "runtime.failed") {
         for (const [lang, x] of this.sessions)
@@ -541,6 +560,12 @@ export class Sessions {
         })
         .catch(() => {}),
     );
+  }
+
+  /** Makes the container engine's virtual machine (a Mac's Podman): paperboatd's machine.init, on the user's key; its
+   *  progress comes back as events on the page's stream (`control.onEvent`). */
+  makeMachine() {
+    return this.control.call("machine.init");
   }
 
   /** A fresh session: the namespace is lost; the next cell starts a new one. */

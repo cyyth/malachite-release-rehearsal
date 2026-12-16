@@ -19,6 +19,7 @@ import {
   usePanelWidth,
   useScale,
   useTheme,
+  useEngineNotices,
   useToasts,
   writeStored,
 } from "@paperboatlab/ui";
@@ -39,6 +40,7 @@ import { split } from "../shared/frontmatter.ts";
 import { LANGS } from "../shared/langs.ts";
 import {
   api,
+  listen,
   type Entry,
   type HubConf,
   type Item,
@@ -77,6 +79,7 @@ import { useNoteEditing } from "./noteEditing.tsx";
 import { noteSizeKeys } from "./noteSize.ts";
 import { OpenDialogs } from "./OpenDialogs.tsx";
 import { OtherPages } from "./OtherPages.tsx";
+import { pickEngine } from "./engineNotices.ts";
 import { useServerEvents } from "./serverEvents.ts";
 import { StartPage } from "./StartPage.tsx";
 import { PageProvider, useDialogs, useLayout, useTabs } from "./state/context.tsx";
@@ -225,6 +228,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const notes = useToasts();
   const opener = useOpening(); // a hub on its way: Start, the well and Open a hub say so
   const { toasts, show, dismiss, fail, copy } = notes;
+  useEngineNotices(listen, { show, dismiss, app: "malachite", makeMachine: api.makeMachine }, pickEngine);
   // A version now, whatever the idle time left pending (the server says whether anything had): when a note that was
   // typed in is left for another, and on an explicit save. Never in the way: a hub that keeps no versions says nothing.
   const checkpoint = useCallback(() => void api.checkpointHistory().catch(() => {}), []);
