@@ -12,10 +12,13 @@ export const kept = (keep: HubConf["keep"]) => keptWords(keep === "90d" ? 90 * D
 
 export function HubTrash({
   version,
+  onBack,
   onRestored,
   fail,
 }: {
   version: number;
+  /** The way back to the files (the kit's Files key, Esc). */
+  onBack: () => void;
   onRestored: (path: string, was: string) => void;
   fail: (e: unknown) => void;
 }) {
@@ -28,6 +31,7 @@ export function HubTrash({
   return (
     <Trash
       list={list}
+      onBack={onBack}
       onRestore={(t) =>
         api.restore(t.id).then((r) => {
           load();

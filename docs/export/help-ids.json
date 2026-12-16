@@ -1221,6 +1221,66 @@
       "id": "kit.msg.capture-not-this-tab",
       "kind": "message",
       "title": "The browser shared {surface}, not this tab"
+    },
+    {
+      "id": "kit.msg.engine-starting",
+      "kind": "message",
+      "title": "Starting {engine}"
+    },
+    {
+      "id": "kit.msg.engine-started",
+      "kind": "message",
+      "title": "{engine} started"
+    },
+    {
+      "id": "kit.msg.engine-start-failed",
+      "kind": "message",
+      "title": "{engine} didn't start"
+    },
+    {
+      "id": "kit.msg.machine-missing",
+      "kind": "message",
+      "title": "{engine} needs its virtual machine (a {download} download)"
+    },
+    {
+      "id": "kit.msg.machine-missing-terminal",
+      "kind": "message",
+      "title": "{engine} needs its virtual machine (a {download} download)"
+    },
+    {
+      "id": "kit.msg.machine-making",
+      "kind": "message",
+      "title": "Making {engine}'s virtual machine"
+    },
+    {
+      "id": "kit.msg.machine-made",
+      "kind": "message",
+      "title": "{engine}'s virtual machine is made"
+    },
+    {
+      "id": "kit.msg.machine-not-made",
+      "kind": "message",
+      "title": "Couldn't make {engine}'s virtual machine"
+    },
+    {
+      "id": "kit.msg.pull-failed",
+      "kind": "message",
+      "title": "Couldn't download the {runtime} runtime"
+    },
+    {
+      "id": "kit.msg.runs-natively",
+      "kind": "message",
+      "title": "{runtime} runs on this computer, not in a container"
+    },
+    {
+      "id": "kit.msg.runs-emulated",
+      "kind": "message",
+      "title": "{runtime} runs emulated"
+    },
+    {
+      "id": "kit.msg.packages-native-only",
+      "kind": "message",
+      "title": "Some packages aren't in the container"
     }
   ]
 }

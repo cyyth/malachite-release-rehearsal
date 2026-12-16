@@ -106,7 +106,9 @@ test("undo in Files: rename and move, Move to trash with no question, Ctrl Z and
     // the trash is the kit's list: b.md is in it, with where it was
     await filesMore(page, "Trash");
     await page.locator(".trash-row", { hasText: "b.md" }).waitFor({ timeout: 4000 });
-    await page.locator(":text('kept until emptied'):visible").waitFor({ timeout: 4000 }); // the hub's keep, beside the panel's name
+    // a trash that keeps everything has no words on how long (the owner: "kept until emptied" went), and a key back to the files
+    await page.locator(".trash-head").getByRole("button", { name: /Files/ }).waitFor({ timeout: 4000 });
+    assert.equal(await page.getByText("until emptied").count(), 0, "no words about files kept until emptied");
     if (shots) await page.screenshot({ path: path.join(shots, "file-undo.png") });
     assert.deepEqual(errors, [], "no error in the page");
   } catch (e) {

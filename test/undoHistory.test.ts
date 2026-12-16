@@ -120,7 +120,7 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     await trashed.hover(); // its keys show on hover
     await trashed.getByRole("button", { name: "Restore" }).click();
     await waitFor(() => fs.existsSync(path.join(hub, "c.md")));
-    await filesMore(page, "Back to the hub");
+    await page.locator(".trash-head").getByRole("button", { name: /Files/ }).click(); // the way back
     await show("c.md", ".pm-doc h1:text('Beta')");
     await doc.getByText("other again").click();
     await page.keyboard.press("ControlOrMeta+z");

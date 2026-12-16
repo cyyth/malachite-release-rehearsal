@@ -25,6 +25,9 @@ export type LinksPanelProps = {
   setNote: Dispatch<SetStateAction<NoteData | null>>;
   setRestored: Dispatch<SetStateAction<number>>;
   t: string;
+  /** Its width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
+  width: number;
+  onWidth: (width: number) => void;
 };
 
 export function LinksPanel(o: LinksPanelProps) {
@@ -44,6 +47,8 @@ export function LinksPanel(o: LinksPanelProps) {
     setNote,
     setRestored,
     t,
+    width,
+    onWidth,
   } = o;
   // the version Restore was asked for, and what it would bring back (the note, or "" for the whole hub)
   const [restore, setRestore] = useState<{ v: Version; path: string } | null>(null);
@@ -61,7 +66,16 @@ export function LinksPanel(o: LinksPanelProps) {
     }, fail);
   };
   return (
-    <Panel help={HELP.links} name="Links" side="right" {...fit.panel("r")} icon="references" width={LINKS_W}>
+    <Panel
+      help={HELP.links}
+      name="Links"
+      side="right"
+      {...fit.panel("r")}
+      icon="references"
+      width={width}
+      onWidth={onWidth}
+      defaultWidth={LINKS_W}
+    >
       <LinksCard
         links={links}
         self={current ?? ""}

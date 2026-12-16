@@ -16,6 +16,7 @@ import {
   useBarFit,
   useFocusMode,
   usePanelFit,
+  usePanelWidth,
   useScale,
   useTheme,
   useToasts,
@@ -171,10 +172,14 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // Files and Links as laid out: those the window has no room for folded, one opened again lying over the note. Every
   // show or hide of either goes through it (Ctrl B, Ctrl Alt B, View, the Panels key, their hide keys and slim bars);
   // the fold is never stored, so a wider window gives back what the user had
+  // their widths, dragged on the inner edge (the kit's Panel `onWidth`): kept in the browser, held to the window, and
+  // what the fit counts
+  const [filesW, setFilesW] = usePanelWidth("malachite.files", FILES_W, { mainMin: NOTE_MIN });
+  const [linksW, setLinksW] = usePanelWidth("malachite.links", LINKS_W, { mainMin: NOTE_MIN });
   const fit = usePanelFit({
     hidden: panelsHidden,
     onHidden: setPanelsHidden,
-    panels: { r: LINKS_W, l: FILES_W },
+    panels: { r: linksW, l: filesW },
     main: NOTE_MIN,
     fixed: ROW_FIXED,
     rail: wide ? 208 : 52,
@@ -848,6 +853,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     show,
                     shownItems,
                     trashVersion,
+                    width: filesW,
+                    onWidth: setFilesW,
                   }}
                 />
 
@@ -935,6 +942,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     setNote,
                     setRestored,
                     t,
+                    width: linksW,
+                    onWidth: setLinksW,
                   }}
                 />
               </div>

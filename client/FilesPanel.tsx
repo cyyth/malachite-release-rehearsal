@@ -33,6 +33,9 @@ export type FilesPanelProps = {
   show: ReturnType<typeof useToasts>["show"];
   shownItems: Item[];
   trashVersion: number;
+  /** Its width, and the drag of its inner edge that changes it (the kit's Panel `onWidth`). */
+  width: number;
+  onWidth: (width: number) => void;
 };
 
 export function FilesPanel(o: FilesPanelProps) {
@@ -54,6 +57,8 @@ export function FilesPanel(o: FilesPanelProps) {
     show,
     shownItems,
     trashVersion,
+    width,
+    onWidth,
   } = o;
   const { trashOpen, setTrashOpen } = useDialogs();
   const contents = filesOrder === "contents" && !!contentsStart;
@@ -61,18 +66,18 @@ export function FilesPanel(o: FilesPanelProps) {
     <Files
       help={trashOpen ? HELP.trash : HELP.files}
       name={trashOpen ? "Trash" : "Files"}
-      count={trashOpen ? (hub ? kept(hub.keep) : undefined) : `${shownItems.length}`}
+      count={trashOpen ? (hub ? kept(hub.keep) || undefined : undefined) : `${shownItems.length}`}
       side="left"
       {...fit.panel("l")}
       icon="a-notes"
       className="mfiles"
       fill
-      width={FILES_W}
+      width={width}
+      onWidth={onWidth}
+      defaultWidth={FILES_W}
       actions={
         trashOpen
-          ? ro
-            ? []
-            : [{ id: "trash", label: "Back to the hub", icon: "trash", run: () => setTrashOpen(false) }]
+          ? []
           : [
               ...(ro
                 ? []
@@ -116,6 +121,7 @@ export function FilesPanel(o: FilesPanelProps) {
       {trashOpen && !ro ? (
         <HubTrash
           version={trashVersion}
+          onBack={() => setTrashOpen(false)}
           fail={fail}
           onRestored={(p, was) => {
             reload();
