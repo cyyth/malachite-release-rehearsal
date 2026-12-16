@@ -17,6 +17,7 @@ import { findPart, trail, type SubsystemFile } from "./flow.ts";
 import { pairOf } from "./pairs.ts";
 import type { Guides } from "./guides.ts";
 import { csvPlotSvg, plotOf } from "./plotSvg.ts";
+import { ranTime } from "./ranTime.ts";
 
 /** `[[x]]` to a hub path, from the note `from`; null when there is none. */
 export type Resolve = (link: string, from?: string) => string | null;
@@ -128,7 +129,7 @@ const outputs = (r: Run | undefined, cls = "out") =>
   r?.outputs.length ? `<div class="${cls}">${r.outputs.map(outputHtml).join("")}</div>` : "";
 const foot = (r: Run | undefined) =>
   r?.runtime
-    ? `<div class="ofoot">${esc(`${r.runtime.name} ${r.runtime.version} · ${r.runtime.backend}`)}${r.ran ? ` · ran ${esc(r.ran.slice(0, 16).replace("T", " "))}` : ""}${r.state === "failed" ? " · failed" : ""}</div>`
+    ? `<div class="ofoot">${esc(`${r.runtime.name} ${r.runtime.version} · ${r.runtime.backend}`)}${r.ran ? ` · ran ${ranTime(r.ran, false, esc(r.ran.slice(0, 16).replace("T", " ")))}` : ""}${r.state === "failed" ? " · failed" : ""}</div>`
     : "";
 const code = (lang: string, text: string) =>
   `<pre class="code static"><code class="language-${esc(lang)}">${esc(text)}</code></pre>`;
@@ -158,7 +159,7 @@ function runCardHtml(hub: ReaderHub, p: string): string {
     return `<div class="cell runcard static big" role="group" aria-label="Run card ${esc(p)}">${head('<span class="rstate big">too big</span>')}<div class="rnever"><b>Too big to show in a note</b><span>${esc(baseName(p))} is ${sizeOf(cell.big)}; a run card reads files up to 1 MB.</span></div></div>`;
   const { run, good, state } = cardState(cell, {}, (hub.outputs ?? {}) as Record<string, Run>);
   const pill = {
-    fresh: `<span class="rstate fresh">cached · ${esc(run?.ran?.slice(11, 16) ?? "")}</span>`,
+    fresh: `<span class="rstate fresh"><span>cached · ${ranTime(run?.ran, true, esc(run?.ran?.slice(11, 16) ?? ""))}</span></span>`,
     stale: `<span class="rstate stale">${icon("warning")}stale · file changed</span>`,
     never: `<span class="rstate never">not run</span>`,
     error: `<span class="rstate error">${icon("error")}failed</span>`,
@@ -171,7 +172,7 @@ function runCardHtml(hub: ReaderHub, p: string): string {
     `<details class="rsrc"><summary><b>Source</b> ${lines} ${lines === 1 ? "line" : "lines"}</summary>${code(lang, cell.code)}</details>` +
     (state === "stale" && run
       ? nudge(
-          `<b>${esc(baseName(p))} changed</b> after this ran. The output below is from ${esc(run.ran?.slice(0, 16).replace("T", " ") ?? "an older text")}.`,
+          `<b>${esc(baseName(p))} changed</b> after this ran. The output below is from ${ranTime(run.ran, false, esc(run.ran?.slice(0, 16).replace("T", " ") ?? "an older text"))}.`,
         )
       : "") +
     (state === "never" || (state === "busy" && !good) ? `<div class="rnever"><b>Not run yet</b></div>` : "") +

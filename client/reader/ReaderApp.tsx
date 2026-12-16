@@ -4,11 +4,12 @@
 // over the pages' titles, headings and words; a link to a page moves within the reader, one to another file opens it.
 import { commandKey, Search, useScale, useTheme, type Scale, type Theme } from "@paperboatlab/ui";
 import { normalizeReaderMargin, Reader, type ReaderHeading, type ReaderMargin } from "@paperboatlab/ui/reader";
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { bookContents, type BookContents, type SearchPage } from "../../shared/reader/book.ts";
 import type { Contents } from "../../shared/reader/contents.ts";
 import type { ReaderConf } from "../../shared/types.ts";
 import { HELP } from "../help.ts";
+import { useLocalTimes } from "./localTime.ts";
 import { inTextItems, searchItems } from "./search.ts";
 
 type Book = BookContents & { hub: string; margin: ReaderMargin };
@@ -44,6 +45,8 @@ function ReaderPage({ first }: { first: Look }) {
   const [book, setBook] = useState<Book | null>(null);
   const [current, setCurrent] = useState<string | null>(pageOfUrl());
   const [page, setPage] = useState<Page | null>(null);
+  const docBox = useRef<HTMLDivElement>(null);
+  useLocalTimes(docBox, page?.html ?? ""); // a cell's ran time in the reader's zone
   const [failed, setFailed] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState<SearchPage[] | null>(null);
@@ -183,7 +186,12 @@ function ReaderPage({ first }: { first: Look }) {
           </p>
         ) : page ? (
           // the server's HTML (shared/reader/render.ts): raw HTML of the note's shown as text, links checked
-          <div className="doc reader-doc" onClick={click} dangerouslySetInnerHTML={{ __html: page.html }} />
+          <div
+            className="doc reader-doc"
+            ref={docBox}
+            onClick={click}
+            dangerouslySetInnerHTML={{ __html: page.html }}
+          />
         ) : null}
       </Reader>
       {searching && (

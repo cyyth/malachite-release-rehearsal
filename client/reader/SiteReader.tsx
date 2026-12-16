@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { BookContents, SearchPage, SiteVersions } from "../../shared/reader/book.ts";
 import { HELP } from "../help.ts";
+import { useLocalTimes } from "./localTime.ts";
 import { inTextItems, searchItems } from "./search.ts";
 import {
   buildOf,
@@ -134,6 +135,8 @@ export function SiteReader({
   const shown = at.page && (pages.has(at.page) || mode === "page") ? at.page : contents.root.id;
   const cache = useRef(new Map<string, SitePage>(initial ? [[initial.id, initial]] : []));
   const [page, setPage] = useState<SitePage | null>(initial && initial.id === shown ? initial : null);
+  const docBox = useRef<HTMLDivElement>(null);
+  useLocalTimes(docBox, page?.html ?? ""); // a cell's ran time in the reader's zone
   const [failed, setFailed] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState<SearchPage[] | null>(null);
@@ -291,7 +294,7 @@ export function SiteReader({
     </p>
   ) : page ? (
     // the export's HTML, made by Malachite's renderer (shared/reader/render.ts): raw HTML of the note's shown as text
-    <div className="doc reader-doc" onClick={click} dangerouslySetInnerHTML={{ __html: page.html }} />
+    <div className="doc reader-doc" ref={docBox} onClick={click} dangerouslySetInnerHTML={{ __html: page.html }} />
   ) : null;
   const place = placeOf(contents, shown);
   return (

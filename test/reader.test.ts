@@ -288,7 +288,10 @@ test("every embed's static form: the fixture hub's pages are their kept copies",
     assert.match(card("Cell 1, julia"), /data:image\/png;base64,iVBOR/);
     assert.match(card("Cell 1, julia"), /julia 1\.12\.1 · podman/);
     // run cards: fresh, stale (the file changed), never run
-    assert.match(card("Run card fit.py"), /cached · 10:21[\s\S]*fit: k = 0\.42/);
+    assert.match(
+      card("Run card fit.py"),
+      /cached · <time class="ran" datetime="2026-12-09T10:21:00.000Z" data-clock="">10:21 UTC<\/time>[\s\S]*fit: k = 0\.42[\s\S]*ran <time class="ran" datetime="2026-12-09T10:21:00.000Z">2026-12-09 10:21 UTC<\/time>/,
+    );
     assert.match(
       card("Run card models/old.jl"),
       /stale · file changed[\s\S]*old\.jl changed[\s\S]*&lt;y&gt; not defined/,

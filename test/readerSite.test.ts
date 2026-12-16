@@ -31,7 +31,8 @@ const PAGES: Record<string, string> = {
   "getting-started":
     '<h1>Getting started</h1><h2>Install</h2><p>Install it.</p><h2>First run</h2><p>See <a href="stations/wiring.html#ports">the ports</a> and <a href="https://example.org/">the vendor</a>.</p>',
   "stations/index": '<h1>Stations</h1><p>A station is one rig.</p><p><img src="images/rig.png" alt="rig"></p>',
-  "stations/placing": "<h1>Placing blocks</h1><p>Drag a block in.</p>",
+  "stations/placing":
+    '<h1>Placing blocks</h1><p>Drag a block in.</p><p>Ran <time class="ran" datetime="2026-12-09T21:32:00.000Z">2026-12-09 21:32 UTC</time></p>',
   "stations/wiring": `<h1>Wiring a station</h1><h2>Ports</h2><p>A port takes one flange coupling.</p>${"<p>A long section, for a heading to scroll to.</p>".repeat(40)}<h2>Wires</h2><p>Back to <a href="placing.html">placing</a>.</p>${"<p>More.</p>".repeat(40)}`,
   glossary: "<h1>Glossary</h1><p>Port: where a wire goes.</p>",
 };
@@ -328,6 +329,25 @@ test("the iframe fallback: ?embed with its keys, the message out, and ?embed&bar
   });
   assert.ok(top < 60, `#wires at the top (${top})`);
   assert.deepEqual(failures(page), []);
+});
+
+test("an exported page's cell ran time: UTC, labelled, until the reader writes it in the reader's zone", {
+  skip: skipped,
+  timeout: 90_000,
+}, async () => {
+  const bare = await (await browser.newContext()).newPage();
+  await bare.route("**/*.js", (r) => r.abort()); // without script: what the page says
+  await bare.goto(`${url}guide/stations/placing.html`);
+  assert.equal(await bare.locator("time.ran").innerText(), "2026-12-09 21:32 UTC");
+  for (const [timezoneId, shown] of [
+    ["Europe/Berlin", "2026-12-09 22:32 GMT+1"],
+    ["America/Los_Angeles", "2026-12-09 13:32 PST"],
+  ]) {
+    const page = await (await browser.newContext({ timezoneId })).newPage();
+    await page.goto(`${url}guide/stations/placing.html`);
+    await page.getByRole("navigation", { name: "Contents" }).waitFor({ timeout: 15_000 });
+    await page.waitForFunction((t) => document.querySelector("time.ran")?.textContent === t, shown);
+  }
 });
 
 test("an exported page: the reader over it, moving between pages without a reload, Back", {
