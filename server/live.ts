@@ -90,6 +90,8 @@ export type LiveOf = {
   now?: () => number;
   /** How long after the last change the file is written. */
   writeMs?: number;
+  /** How long the file is left when it can't be written now, or the file's change can't be taken yet. */
+  retryMs?: number;
   /** The tests' own times and limits, shorter than the ones above. */
   sweepMs?: number;
   lostMs?: number;
@@ -123,6 +125,7 @@ export class Live {
   private o: LiveOf;
   private now: () => number;
   private writeMs: number;
+  private retryMs: number;
   private lostMs: number;
   private goneMs: number;
   private logMax: number;
@@ -133,6 +136,7 @@ export class Live {
     this.o = o;
     this.now = o.now ?? Date.now;
     this.writeMs = o.writeMs ?? WRITE_MS;
+    this.retryMs = o.retryMs ?? RETRY_MS;
     this.lostMs = o.lostMs ?? LOST_MS;
     this.goneMs = o.goneMs ?? GONE_MS;
     this.logMax = o.logMax ?? LOG_MAX;
@@ -538,14 +542,7 @@ export class Live {
         (text) => (hub.write(rel, text), (s.written = Buffer.from(text, "utf8"))),
       );
     } catch (e) {
-      // nothing is lost: what was typed waits here, and the windows say it isn't saved
-      s.held = words(e);
-      for (const id of s.windows) {
-        const w = this.windows.get(id);
-        if (w?.res)
-          this.send(w, { type: "live-held", path: rel, why: w.who ? withoutPlaces(hub.root, s.held) : s.held });
-      }
-      s.timer = setTimeout(() => this.write(rel), RETRY_MS).unref();
+      this.waiting(s, words(e));
       return;
     }
     s.pending = [];
@@ -556,17 +553,31 @@ export class Live {
     }
   }
 
+  /** Nothing is lost when the file can't be written, or when the file's change can't be taken yet because no
+   *  version can be made of what was typed: it waits here, and the windows are told once for each reason. */
+  private waiting(s: Session, why: string) {
+    const hub = this.o.hub();
+    if (s.held !== why) {
+      s.held = why;
+      for (const id of s.windows) {
+        const w = this.windows.get(id);
+        if (w?.res)
+          this.send(w, { type: "live-held", path: s.rel, why: hub && w.who ? withoutPlaces(hub.root, why) : why });
+      }
+    }
+    s.timer = setTimeout(() => this.write(s.rel), this.retryMs).unref();
+  }
+
   /** The file changed under the note (another program, a route): what was typed and not written is a version of its
-   *  own first, then the note is what the file says. `lost`: no version could be made of what was typed. */
+   *  own first, then the note is what the file says. When no version can be made, the file's change waits too. */
   private outside(s: Session, now: Buffer | null) {
-    const edits = this.o.edits(),
-      hub = this.o.hub();
-    let lost: string | undefined;
+    const edits = this.o.edits();
     if (s.pending.length && edits) {
       try {
         edits.asVersions(s.rel, s.pending, this.o.commit, s.written);
       } catch (e) {
-        lost = words(e);
+        this.waiting(s, words(e));
+        return;
       }
     }
     clearTimeout(s.timer);
@@ -589,7 +600,6 @@ export class Live {
           epoch: s.epoch,
           version: 0,
           text,
-          ...(lost ? { lost: w.who ? withoutPlaces(hub!.root, lost) : lost } : {}),
         });
     }
   }

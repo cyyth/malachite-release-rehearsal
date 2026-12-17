@@ -22,7 +22,7 @@ import { newCode, readCode } from "../server/shareCode.ts";
 import type { Who } from "../server/who.ts";
 import { parse, schema, serialize } from "../shared/noteDocument.ts";
 import { makeHub, tempDir } from "./browser.ts";
-import { standInCli } from "./standIn.ts";
+import { fullGit, standInCli } from "./standIn.ts";
 
 const THERE = "127.0.0.2";
 const skip = process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it";
@@ -565,6 +565,53 @@ test("a file that changes on disk: what was typed and not written is a version o
     const kept = (await t.versions()).find((v) => v.author === "Bo");
     assert.equal(t.at(kept!), withSteps(outside, [s2]), "what Bo typed is a version, though the file is gone");
   } finally {
+    await t.close();
+  }
+});
+
+test("a file that changes on disk while no version can be made: nothing is lost, and the note is read again once one can", {
+  skip,
+}, async () => {
+  const disk = fullGit(tmp),
+    t = await shared({ writeMs: 60_000, retryMs: 50 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada"),
+      outside = "# Pump\n\none from outside\n\ntwo\n\nthree\n";
+    assert.deepEqual(await ada.steps("a.md", 1, 0, [s1]), { status: 200, json: { version: 1 } });
+    // no room for a version, and the file changes: what was typed waits, and the file's change with it
+    disk.fill();
+    fs.writeFileSync(path.join(t.root, "a.md"), outside);
+    await until(() => ada.of("live-held").length === 1 && bo.of("live-held").length === 1);
+    assert.match(ada.of("live-held")[0].why, /is full/);
+    assert.deepEqual([ada.of("live-resync").length, bo.of("live-resync").length], [0, 0]);
+    assert.equal(t.text(), outside, "the file's own change is left as it is");
+    // they go on typing
+    const s2 = type(withSteps(NOTE, [s1]), "two", " by Bo");
+    assert.deepEqual(await bo.steps("a.md", 1, 1, [s2]), { status: 200, json: { version: 2 } });
+    // room again: what they typed is a version of its own, and the note is what the file says
+    disk.room();
+    assert.equal((await t.own("PUT", "/api/note?path=b.md", { text: "# B\n\nsecond, by the owner\n" })).status, 200);
+    await until(() => ada.of("live-resync").length === 1 && bo.of("live-resync").length === 1);
+    const resync = { type: "live-resync", path: "a.md", epoch: 2, version: 0, text: outside };
+    assert.deepEqual([ada.of("live-resync")[0], bo.of("live-resync")[0]], [resync, resync]);
+    assert.deepEqual([ada.of("live-held").length, bo.of("live-held").length], [1, 1], "told once, not at every try");
+    assert.equal(t.text(), outside);
+    const [first, ...rest] = await t.versions();
+    assert.equal(t.at(first), NOTE);
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [
+        ["Ada", withSteps(NOTE, [s1])],
+        ["Bo", withSteps(NOTE, [s1, s2])],
+        ["Owner", outside],
+      ],
+    );
+  } finally {
+    disk.close();
     await t.close();
   }
 });
