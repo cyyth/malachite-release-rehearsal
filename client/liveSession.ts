@@ -1,0 +1,564 @@
+// A window's part of live editing (server/live.ts): the session of one note. It owns the note's state
+// (editor/livePlugin.ts) and the talk with the server: it joins the note, sends what was typed here step by step, takes
+// in what the others typed, and follows the server on what was saved, what is held and when the note is gone. Without a
+// connection nothing is thrown away: the steps wait, blocks are closed, and they go when the connection is back.
+import { EditorState, type Plugin, type Transaction } from "prosemirror-state";
+import { Step } from "prosemirror-transform";
+import type { EditorView } from "prosemirror-view";
+import { parse, schema, serialize } from "../shared/noteDocument.ts";
+import {
+  type LiveMeta,
+  type LiveState,
+  type Theirs,
+  liveKey,
+  livePlugin,
+  receive,
+  resync,
+  whole,
+} from "./editor/livePlugin.ts";
+import { mergeStep } from "./editor/mergeDoc.ts";
+import { ownHistory } from "./editor/ownUndo.ts";
+
+/** The routes of server/routes/liveRoutes.ts. */
+export type LiveRoute = "join" | "steps" | "here" | "leave" | "keep" | "save";
+export type Answer = { status: number; body: any };
+/** A request to the server; it throws when nothing answers (connection.ts NoAnswer). `keepalive`: the page is going
+ *  away, and the request has to outlive it. */
+export type Ask = (route: LiveRoute, body: Record<string, unknown>, keepalive?: boolean) => Promise<Answer>;
+
+/** What the note's crumb says. */
+export type Head = "saved" | "saving" | "not sent" | "not saved";
+export type LiveStatus = {
+  joined: boolean;
+  /** A sealed note is only looked at: the session says who is here and sends nothing. */
+  sealed: boolean;
+  head: Head;
+  /** Why the file isn't written, when the server said. */
+  why?: string;
+  /** Nothing answers: blocks are closed, what was typed waits. */
+  away: boolean;
+  /** The note is gone, or was sealed: the app reads it again. */
+  gone: boolean;
+  /** The hub isn't shared (any more): the note is saved the way it always was. */
+  off: boolean;
+};
+
+export type LiveOptions = {
+  /** The page's name for this window (connection.ts); the server answers only the window that opened its stream. */
+  window: string;
+  path: string;
+  /** The note's text as the page read it. */
+  text: string;
+  ask: Ask;
+  /** Whether the server answers now. */
+  connected: () => boolean;
+  /** Later; the tests run it themselves. */
+  later?: (fn: () => void, ms: number) => void;
+  /** How long typing is gathered before it is sent. */
+  debounceMs?: number;
+  /** How long to wait when the server is busy writing the hub's files. */
+  busyMs?: number;
+  /** How long to wait before the server is asked again after it refused, or sent too much. */
+  slowMs?: number;
+  /** How long to wait before words that couldn't be kept are offered again. */
+  keepMs?: number;
+};
+
+/** Typing is gathered this long before it is sent: a burst of letters is one request, and what one person types shows
+ *  in the other windows letter by letter all the same. */
+const DEBOUNCE_MS = 100;
+/** The server takes 5000 steps in one request at most (live.ts STEPS_MAX); fewer at a time keeps an answer small. */
+const STEPS = 1000;
+/** How often the server may refuse this window (it has no stream of it) before the note is saved the way it always was. */
+const REFUSALS = 8;
+
+export class LiveSession {
+  readonly path: string;
+  /** The history and the live plugin: a view of the note mounts its own plugins on a state that has these. */
+  readonly plugins: Plugin[];
+  /** The note's state: the view's while one shows the note, so that its plugins take part in every change. */
+  state: EditorState;
+  private readonly window: string;
+  private readonly ask: Ask;
+  private readonly connected: () => boolean;
+  private readonly later: (fn: () => void, ms: number) => void;
+  private readonly debounceMs: number;
+  private readonly busyMs: number;
+  private readonly slowMs: number;
+  private readonly keepMs: number;
+  private view: EditorView | undefined;
+  private joined = false;
+  private sealed = false;
+  private ended = false;
+  private gone = false;
+  private off = false;
+  /** Why the server can't write the file, while it can't. */
+  private held: string | undefined;
+  /** Words that have no place in the note any more and couldn't be kept as a version yet: nothing is sent until they are. */
+  private keeping: { version: number; text: string }[] = [];
+  private keepingNow = false;
+  private queued = false;
+  private running: Promise<void> | undefined;
+  private settling: Promise<void> | undefined;
+  private restarting: Promise<boolean> | undefined;
+  private refusals = 0;
+  private closing: Promise<void> | undefined;
+  private readonly heard = new Set<(status: LiveStatus) => void>();
+  private readonly watched = new Set<(text: string) => void>();
+  private last: LiveStatus | undefined;
+
+  constructor(o: LiveOptions) {
+    this.path = o.path;
+    this.window = o.window;
+    this.ask = o.ask;
+    this.connected = o.connected;
+    this.later = o.later ?? ((fn, ms) => void setTimeout(fn, ms));
+    this.debounceMs = o.debounceMs ?? DEBOUNCE_MS;
+    this.busyMs = o.busyMs ?? 250;
+    this.slowMs = o.slowMs ?? 1000;
+    this.keepMs = o.keepMs ?? 5000;
+    this.plugins = [...ownHistory(200), livePlugin()];
+    this.state = EditorState.create({ doc: parse(o.text), plugins: this.plugins });
+  }
+
+  /** The note's text as it is here. */
+  get text(): string {
+    return serialize(this.state.doc);
+  }
+  private get live(): LiveState {
+    return liveKey.getState(this.state)!;
+  }
+
+  /** Joins the note. */
+  start() {
+    void this.settle();
+  }
+
+  /** The state a view of the note starts from: the session's, with the view's own plugins on it. */
+  mounted(plugins: Plugin[]): EditorState {
+    this.state = this.state.reconfigure({ plugins: [...plugins, ...this.plugins] });
+    return this.state;
+  }
+  /** The view that shows the note; its changes come through `apply`. */
+  attach(view: EditorView) {
+    this.view = view;
+  }
+  detach() {
+    this.view = undefined;
+  }
+
+  /** A change of the note: from the view that shows it, or made here. `outside`: it is not this window's typing, and
+   *  whoever else shows the text hears of it. */
+  apply(tr: Transaction, outside = false) {
+    const was = this.state.doc;
+    this.state = this.state.apply(tr);
+    if (this.view && !this.view.isDestroyed) this.view.updateState(this.state);
+    if (outside && this.state.doc !== was) for (const f of [...this.watched]) f(serialize(this.state.doc));
+    this.after();
+  }
+  private put(tr: Transaction) {
+    this.apply(tr, true);
+  }
+  private set(meta: LiveMeta) {
+    this.apply(this.state.tr.setMeta(liveKey, meta));
+  }
+
+  /** The note's text was edited as source: the difference comes in as a change made here, one step of its own. */
+  source(text: string) {
+    const tr = mergeStep(this.state, serialize(this.state.doc), text, true);
+    // a live note is never reloaded from disk (livePlugin.ts): the change is this window's typing
+    if (tr) this.apply(tr.setMeta("reload", false));
+  }
+
+  subscribe(f: (status: LiveStatus) => void) {
+    this.heard.add(f);
+    return () => void this.heard.delete(f);
+  }
+  /** Called with the note's text when it changes by something other than this window's own editing. */
+  watch(f: (text: string) => void) {
+    this.watched.add(f);
+    return () => void this.watched.delete(f);
+  }
+
+  status(): LiveStatus {
+    const live = this.live;
+    const head: Head =
+      live.closed && live.unconfirmed.length
+        ? "not sent"
+        : this.held || this.keeping.length
+          ? "not saved"
+          : live.unconfirmed.length || live.written < live.version
+            ? "saving"
+            : "saved";
+    return {
+      joined: this.joined,
+      sealed: this.sealed,
+      head,
+      ...(this.held ? { why: this.held } : {}),
+      away: live.closed,
+      gone: this.gone,
+      off: this.off,
+    };
+  }
+
+  /** Nothing answers any more: blocks are closed, what was typed waits. */
+  away() {
+    if (!this.ended) this.set({ closed: true });
+  }
+  /** The server answers again, or the page's stream opened again: make sure the note is joined and nothing was missed. */
+  again() {
+    if (this.ended || this.closing) return;
+    if (!this.connected()) return this.away();
+    this.set({ closed: false });
+    void this.settle();
+    void this.keepAgain();
+  }
+
+  /** What the server says of this note (live-steps, live-resync, live-saved, live-held, live-gone). */
+  event(e: Record<string, any>) {
+    if (this.ended || e.path !== this.path) return;
+    if (e.type === "live-steps") this.came(e as { epoch: number; from: number; version: number; steps: unknown[] });
+    else if (e.type === "live-resync") {
+      void this.restart(e as Theirs).then(() => this.after());
+    } else if (e.type === "live-saved") {
+      if (e.epoch !== this.live.epoch) return;
+      this.held = undefined;
+      this.set({ written: e.version });
+    } else if (e.type === "live-held") {
+      this.held = typeof e.why === "string" ? e.why : "held";
+      this.after();
+    } else if (e.type === "live-gone") this.stop("gone");
+  }
+  /** The others' steps, made on the version this window has. */
+  private came(e: { epoch: number; from: number; version: number; steps: unknown[] }) {
+    const live = this.live;
+    if (e.epoch !== live.epoch || e.from !== live.version + 1) {
+      // a gap, or the note was read from the file again: what was missed comes with the next join
+      if (e.version > live.version) void this.settle();
+      return;
+    }
+    let theirs: Step[];
+    try {
+      theirs = e.steps.map((s) => Step.fromJSON(schema, s));
+    } catch {
+      return void this.settle();
+    }
+    const got = receive(this.state, theirs);
+    if (!got) return void this.settle();
+    this.put(got.tr);
+    if (got.lost) this.lost(live.version, got.lost);
+  }
+
+  /** Ctrl S: what was typed is written to the file now. */
+  async save(): Promise<{ saved: boolean; why?: string }> {
+    if (this.ended) return { saved: false };
+    if (!this.joined) await this.settle();
+    for (let i = 0; i < 5 && this.live.unconfirmed.length && !this.ended; i++) {
+      if (!this.wanted()) return { saved: false };
+      await this.pump();
+    }
+    if (this.ended || this.live.unconfirmed.length) return { saved: false };
+    try {
+      const r = await this.ask("save", { window: this.window, path: this.path });
+      const saved = r.status === 200 && r.body?.saved === true,
+        why = typeof r.body?.why === "string" ? r.body.why : undefined;
+      if (!saved && why) {
+        this.held = why;
+        this.after();
+      }
+      return { saved, ...(why ? { why } : {}) };
+    } catch {
+      this.away();
+      return { saved: false };
+    }
+  }
+
+  /** The window shows another note, or goes away (`closing`). What was typed goes to the server first. */
+  close(closing = false): Promise<void> {
+    if (!this.closing)
+      this.closing = (async () => {
+        if (!closing && !this.ended) {
+          if (!this.joined) await this.settle();
+          await Promise.race([this.pump(), this.wait(this.slowMs)]);
+        }
+        this.ended = true;
+        try {
+          await this.ask("leave", { window: this.window, path: this.path, closing }, closing);
+        } catch {
+          /* nothing answers: the server lets the window go when its stream closes */
+        }
+      })();
+    return this.closing;
+  }
+
+  // ── joining, and what was missed meanwhile ──
+
+  private settle(): Promise<void> {
+    if (this.ended) return Promise.resolve();
+    if (!this.settling) this.settling = this.join().finally(() => void ((this.settling = undefined), this.after()));
+    return this.settling;
+  }
+  private async join() {
+    if (!this.connected()) return this.away();
+    let j: Answer;
+    try {
+      j = await this.ask("join", { window: this.window, path: this.path });
+    } catch {
+      return this.away();
+    }
+    if (j.status !== 200) return this.refused(j);
+    this.refusals = 0;
+    const b = j.body ?? {},
+      first = !this.joined;
+    this.joined = true;
+    if (b.sealed) {
+      this.sealed = true;
+      return;
+    }
+    const live = this.live;
+    if (first) {
+      // the note as the server has it; what was typed here while it was being joined goes on top, where it still fits
+      const got = resync(this.state, b);
+      this.put(got.tr);
+      if (got.lost) this.lost(0, got.lost);
+    } else if (b.epoch !== live.epoch || b.version < live.version) {
+      if (!(await this.restart(b))) return;
+    } else if (b.version > live.version) {
+      // what was missed, if anything: asked for as steps, so that the history and the words typed here stay
+      let r: Answer;
+      try {
+        r = await this.ask("steps", {
+          window: this.window,
+          path: this.path,
+          epoch: live.epoch,
+          version: live.version,
+          steps: [],
+        });
+      } catch {
+        return this.away();
+      }
+      const s = r.body ?? {};
+      if (r.status === 409 && Array.isArray(s.steps)) {
+        if (!(await this.missed(s))) return;
+      } else if (r.status === 409 && s.resync) {
+        if (!(await this.given(s))) return;
+      } else if (r.status === 409 && s.busy) this.later(() => void this.settle(), this.busyMs);
+      else if (r.status !== 200) this.refused(r);
+    }
+  }
+
+  /** The server wouldn't take the join: it has no stream of this window (yet), the hub isn't shared, the note is gone. */
+  private refused(r: Answer) {
+    const id = r.body?.id;
+    if (id === "malachite.msg.live-off" || r.status === 413) return this.stop("off");
+    if (id === "malachite.msg.file-not-found") return this.stop("gone");
+    if (this.ended) return;
+    if (++this.refusals > REFUSALS) return this.stop("off");
+    this.later(() => void this.settle(), r.status >= 500 || r.status === 429 ? this.keepMs : this.slowMs);
+  }
+  private stop(how: "gone" | "off") {
+    if (this.ended) return;
+    this.ended = true;
+    this.gone = how === "gone";
+    this.off = how === "off";
+    this.after();
+  }
+
+  /** The steps this window missed, each with the window that made it: its own among them are what the server took
+   *  without saying so. Whether the pump goes on. */
+  private async missed(b: {
+    version: number;
+    steps: { version: number; step: unknown; by: string }[];
+  }): Promise<boolean> {
+    const all = b.steps.filter((s) => s.version > this.live.version);
+    if (!all.length) return true; // nothing new: the answer to an older ask
+    // the server's list was cut short, or something else is wrong: the note is read from it again
+    if (all[0].version !== this.live.version + 1) return (void this.settle(), false);
+    for (let at = 0; at < all.length; ) {
+      const own = at;
+      while (at < all.length && all[at].by === this.window) at++;
+      if (at > own) this.set({ ack: at - own, version: all[at - 1].version });
+      const from = at;
+      while (at < all.length && all[at].by !== this.window) at++;
+      if (at === from) continue;
+      let theirs: Step[];
+      try {
+        theirs = all.slice(from, at).map((s) => Step.fromJSON(schema, s.step));
+      } catch {
+        return (void this.settle(), false);
+      }
+      const before = this.live.version,
+        got = receive(this.state, theirs);
+      if (!got) return (void this.settle(), false);
+      this.put(got.tr);
+      if (got.lost && !(await this.keep(before, got.lost))) {
+        this.hold(before, got.lost);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The server gives the note as it has it: its steps didn't fit, or it was read from the file again. */
+  private async given(b: Theirs): Promise<boolean> {
+    const live = this.live;
+    if (b.epoch !== live.epoch || b.version < live.version) return this.restart(b);
+    const got = resync(this.state, b);
+    this.put(got.tr);
+    if (got.lost && !(await this.keep(live.version, got.lost))) {
+      this.hold(live.version, got.lost);
+      return false;
+    }
+    return true;
+  }
+
+  /** The server's note is another one than this window's (the file changed on disk, the server started again): what
+   *  was typed here is a version of its own first, as what the server had is when the file changes under it. */
+  private restart(theirs: Theirs): Promise<boolean> {
+    // one at a time: the pump may meet the same change while the note is being begun again
+    if (!this.restarting) this.restarting = this.rebegin(theirs).finally(() => void (this.restarting = undefined));
+    return this.restarting;
+  }
+  private async rebegin(theirs: Theirs): Promise<boolean> {
+    const live = this.live;
+    this.held = undefined;
+    if (!live.unconfirmed.length) {
+      this.put(resync(this.state, theirs).tr);
+      return true;
+    }
+    const text = serialize(this.state.doc);
+    if (await this.keep(0, text)) {
+      this.put(whole(this.state, theirs));
+      return true;
+    }
+    // no version can be made of them now: they go on top of the server's note where they still fit, and wait for
+    // another try when some have no place there
+    const got = resync(this.state, theirs);
+    if (got.lost) {
+      this.hold(0, text);
+      return false;
+    }
+    this.put(got.tr);
+    return true;
+  }
+
+  // ── words that have no place in the note any more ──
+
+  /** Kept as a version of their own, before the change that took their place. */
+  private async keep(version: number, text: string): Promise<boolean> {
+    try {
+      const r = await this.ask("keep", { window: this.window, path: this.path, version, text });
+      return r.status === 200 && r.body?.kept === true;
+    } catch {
+      return false;
+    }
+  }
+  private lost(version: number, text: string) {
+    void this.keep(version, text).then((kept) => (kept ? this.after() : this.hold(version, text)));
+  }
+  private hold(version: number, text: string) {
+    this.keeping.push({ version, text });
+    this.after();
+    this.later(() => void this.keepAgain(), this.keepMs);
+  }
+  private async keepAgain() {
+    if (this.keepingNow || this.ended) return;
+    this.keepingNow = true;
+    try {
+      while (this.keeping.length) {
+        const k = this.keeping[0];
+        if (!(await this.keep(k.version, k.text))) break;
+        this.keeping.shift();
+      }
+      if (this.keeping.length) this.later(() => void this.keepAgain(), this.keepMs);
+    } finally {
+      this.keepingNow = false;
+      this.after();
+    }
+  }
+
+  // ── sending what was typed here ──
+
+  private wanted(): boolean {
+    return (
+      this.joined &&
+      !this.sealed &&
+      !this.ended &&
+      !this.settling &&
+      !this.restarting &&
+      !this.keeping.length &&
+      this.connected() &&
+      this.live.unconfirmed.length > 0
+    );
+  }
+  private after() {
+    this.kick();
+    const s = this.status(),
+      l = this.last;
+    if (
+      l &&
+      l.joined === s.joined &&
+      l.sealed === s.sealed &&
+      l.head === s.head &&
+      l.why === s.why &&
+      l.away === s.away &&
+      l.gone === s.gone &&
+      l.off === s.off
+    )
+      return;
+    this.last = s;
+    for (const f of [...this.heard]) f(s);
+  }
+  /** Typing is gathered for a moment, then sent: one request at a time, each on the version the server has. */
+  private kick() {
+    if (this.queued || this.running || !this.wanted()) return;
+    this.queued = true;
+    this.later(() => void ((this.queued = false), this.pump()), this.debounceMs);
+  }
+  private pump(): Promise<void> {
+    if (!this.running) this.running = this.run().finally(() => void ((this.running = undefined), this.after()));
+    return this.running;
+  }
+  private async run() {
+    while (this.wanted() && (await this.once())) {
+      /* what was typed meanwhile goes too */
+    }
+  }
+  /** One request with what waits here. Whether to go on. */
+  private async once(): Promise<boolean> {
+    const live = this.live,
+      mine = live.unconfirmed.slice(0, STEPS).map((u) => u.step.toJSON());
+    let r: Answer;
+    try {
+      r = await this.ask("steps", {
+        window: this.window,
+        path: this.path,
+        epoch: live.epoch,
+        version: live.version,
+        steps: mine,
+      });
+    } catch {
+      this.away();
+      return false;
+    }
+    const b = r.body ?? {};
+    if (r.status === 200) {
+      this.set({ ack: mine.length, version: typeof b.version === "number" ? b.version : live.version + mine.length });
+      return true;
+    }
+    // a route is writing the hub's files, or this window has sent more than a person could type: wait, then go on
+    if ((r.status === 409 && b.busy) || r.status === 429) {
+      await this.wait(r.status === 429 ? this.slowMs : this.busyMs);
+      return true;
+    }
+    if (r.status === 409 && Array.isArray(b.steps)) return this.missed(b);
+    if (r.status === 409 && b.resync) return this.given(b);
+    // the window's stream is closed on the server, or it isn't in the note any more: it joins again
+    if (r.status === 409) return (void this.settle(), false);
+    this.refused(r);
+    return false;
+  }
+  private wait(ms: number): Promise<void> {
+    return new Promise((done) => this.later(done, ms));
+  }
+}

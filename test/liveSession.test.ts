@@ -1,0 +1,640 @@
+// A window's part of live editing (client/liveSession.ts) against the server's (server/live.ts), in one process: what
+// one window types shows in the other, the server puts both in order and writes the file; what was missed, lost or
+// typed without a connection comes in and goes out when the connection is back, and nothing is lost on the way.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import type http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import type { Node } from "prosemirror-model";
+import { TextSelection } from "prosemirror-state";
+import { liveKey, type LiveState } from "../client/editor/livePlugin.ts";
+import { undo } from "../client/editor/ownUndo.ts";
+import { type Answer, type Head, LiveSession, type LiveStatus } from "../client/liveSession.ts";
+import type { Edits, Part } from "../server/edits.ts";
+import { type Hub, HubError } from "../server/hub.ts";
+import { Live, type LiveTimes } from "../server/live.ts";
+import { Reply } from "../server/routes/context.ts";
+import type { Who } from "../server/who.ts";
+import { schema } from "../shared/noteDocument.ts";
+
+const NOTE = "alpha\n\nbeta\n\ngamma\n";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mlc-live-session-"));
+after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
+let worlds = 0;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const turn = () => new Promise((r) => setImmediate(r));
+
+/** Where `word` stands in `doc`, `at` characters into it. */
+function place(doc: Node, word: string, at = word.length): number {
+  let pos = -1;
+  doc.descendants((n, p) => {
+    if (pos < 0 && n.isText && n.text!.includes(word)) pos = p + n.text!.indexOf(word) + at;
+  });
+  assert.ok(pos >= 0, word + " is in the note");
+  return pos;
+}
+
+/** A window's event stream, as the server writes to it. */
+class Stream {
+  events: Record<string, any>[] = [];
+  writableEnded = false;
+  destroyed = false;
+  write(chunk: string) {
+    for (const part of chunk.split("\n\n")) if (part.startsWith("data: ")) this.events.push(JSON.parse(part.slice(6)));
+    return true;
+  }
+  end() {
+    this.writableEnded = true;
+  }
+}
+
+/** A hub with one note, its live server, and the windows on it. */
+class World {
+  root: string;
+  live: Live;
+  /** What the sessions wait for; the tests run it. */
+  timers: (() => void)[] = [];
+  wins: Win[] = [];
+  /** Each time the file was written, with the parts it was made of, in order. */
+  written: { parts: (Part & { from: number })[]; text: string }[] = [];
+  /** Words kept as a version of their own. */
+  rescued: { text: string; by: Who | null }[] = [];
+  failWrite = false;
+  failKeep = false;
+  liveOff = false;
+  /** Events reach a window before the answer to its own request (else after it). */
+  eventsFirst = false;
+  /** The server's time, when the test sets it. */
+  clock: number | null = null;
+
+  constructor(times: LiveTimes = {}) {
+    this.root = path.join(tmp, "hub" + ++worlds);
+    fs.mkdirSync(path.join(this.root, ".malachite"), { recursive: true });
+    fs.writeFileSync(path.join(this.root, "a.md"), NOTE);
+    this.live = this.make(times);
+  }
+  /** A server for this hub: the same one, or one that started again. */
+  make(times: LiveTimes = {}): Live {
+    const root = this.root,
+      world = this,
+      hub = {
+        root,
+        author: "Owner",
+        resolve: (rel: string) => path.join(root, rel),
+        rel: (abs: string) => path.relative(root, abs),
+        writable: () => {},
+        write: (rel: string, text: string) => fs.writeFileSync(path.join(root, rel), text),
+      } as unknown as Hub,
+      edits = {
+        saves: (_rel: string, parts: (Part & { from: number })[], _commit: unknown, write: (text: string) => void) => {
+          if (world.failWrite) throw new Error("the disk is full");
+          world.written.push({ parts: parts.map((p) => ({ ...p })), text: parts.at(-1)!.text });
+          write(parts.at(-1)!.text);
+        },
+        asVersions: () => {},
+        rescue: (_rel: string, text: string, by: Who | null) => {
+          if (world.failKeep) throw new Error("no version can be made");
+          world.rescued.push({ text, by });
+        },
+      } as unknown as Edits;
+    return new Live({
+      hub: () => hub,
+      edits: () => edits,
+      commit: () => ({}),
+      now: () => world.clock ?? Date.now(),
+      writeMs: 10,
+      retryMs: 10,
+      sweepMs: 60_000,
+      ...times,
+    });
+  }
+  get file() {
+    return fs.readFileSync(path.join(this.root, "a.md"), "utf8");
+  }
+  /** Another program writes the file. */
+  outside(text: string) {
+    fs.writeFileSync(path.join(this.root, "a.md"), text);
+    this.live.settle();
+  }
+  open(name: string, id: string, withStream = true): Win {
+    const w = new Win(this, name, id);
+    if (withStream) this.live.open(w.stream as unknown as http.ServerResponse, id, w.who);
+    this.wins.push(w);
+    w.session.start();
+    return w;
+  }
+  /** What the windows wait for runs, and what the server said reaches them, until nothing is left to do. */
+  async tick(times = 12) {
+    for (let i = 0; i < times; i++) {
+      for (const w of this.wins) w.deliver();
+      while (this.timers.length) this.timers.shift()!();
+      await turn();
+    }
+    for (const w of this.wins) w.deliver();
+  }
+  stop() {
+    this.live.stop();
+  }
+}
+
+/** A window: its stream, and its session on a.md. */
+class Win {
+  session: LiveSession;
+  stream = new Stream();
+  /** The server doesn't answer. */
+  online = true;
+  /** Routes whose answer is lost after the server has taken the request. */
+  drop = new Set<string>();
+  asks: string[] = [];
+  who: Who;
+  world: World;
+  id: string;
+
+  constructor(world: World, name: string, id: string) {
+    this.world = world;
+    this.id = id;
+    const who: Who = (this.who = { name, guest: "guest-" + name });
+    this.session = new LiveSession({
+      window: id,
+      path: "a.md",
+      text: world.file,
+      ask: async (route, body) => {
+        this.asks.push(route);
+        if (!this.online) throw new Error("nothing answers");
+        if (world.liveOff) return { status: 404, body: { id: "malachite.msg.live-off" } };
+        let out: unknown;
+        try {
+          out = (world.live[route] as (b: unknown, w: Who) => unknown)(body, who);
+        } catch (e) {
+          if (e instanceof HubError) return { status: e.status, body: { error: e.message, id: e.id } };
+          throw e;
+        }
+        if (world.eventsFirst) for (const w of world.wins) w.deliver();
+        if (this.drop.delete(route)) {
+          this.online = false; // the connection went with the answer
+          throw new Error("the answer never came");
+        }
+        // as it goes over the wire: steps as JSON
+        const json = JSON.parse(JSON.stringify(out instanceof Reply ? out.body : out));
+        return out instanceof Reply
+          ? { status: out.status, body: json }
+          : { status: 200, body: json as Answer["body"] };
+      },
+      connected: () => this.online,
+      later: (fn) => void world.timers.push(fn),
+    });
+  }
+  get text() {
+    return this.session.text;
+  }
+  get live(): LiveState {
+    return liveKey.getState(this.session.state)!;
+  }
+  get status(): LiveStatus {
+    return this.session.status();
+  }
+  get head(): Head {
+    return this.status.head;
+  }
+  deliver() {
+    // nothing reaches a window without a connection; what it missed comes with its next join
+    if (!this.online) return void (this.stream.events.length = 0);
+    for (const e of this.stream.events.splice(0)) this.session.event(e);
+  }
+  /** The caret after `word` (or `into` it), and `words` typed there. */
+  type(words: string, word: string, into = word.length): this {
+    const doc = this.session.state.doc,
+      pos = place(doc, word, into);
+    this.session.apply(this.session.state.tr.setSelection(TextSelection.create(doc, pos)).insertText(words));
+    return this;
+  }
+  /** The paragraph whose text is `word`, deleted. */
+  dropParagraph(word: string): this {
+    const doc = this.session.state.doc;
+    let from = -1,
+      size = 0;
+    doc.forEach((node, offset) => {
+      if (node.textContent === word) [from, size] = [offset, node.nodeSize];
+    });
+    assert.ok(from >= 0, word + " is a paragraph of the note");
+    this.session.apply(this.session.state.tr.delete(from, from + size));
+    return this;
+  }
+  undo(): this {
+    undo(this.session.state, (tr) => this.session.apply(tr));
+    return this;
+  }
+  offline() {
+    this.online = false;
+    this.session.away();
+  }
+  back() {
+    this.online = true;
+    this.session.again();
+  }
+}
+
+/** For what waits on the server's own timers (the file being written). */
+async function eventually(world: World, ok: () => boolean, what: string) {
+  for (let i = 0; i < 300 && !ok(); i++) {
+    await world.tick(2);
+    await sleep(10);
+  }
+  assert.ok(ok(), "waited for " + what);
+}
+
+test("what one window types shows in the other letter by letter, and the server writes the file", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  assert.deepEqual([a.status.joined, b.status.joined], [true, true]);
+  assert.equal(a.text, NOTE);
+  assert.equal(a.head, "saved");
+  const heads: Head[] = [],
+    seen: string[] = [];
+  a.session.subscribe((s) => heads.push(s.head));
+  b.session.watch((text) => seen.push(text));
+  a.type("h", "alpha");
+  assert.equal(a.head, "saving");
+  await world.tick();
+  assert.equal(b.text, "alphah\n\nbeta\n\ngamma\n");
+  assert.deepEqual(seen, ["alphah\n\nbeta\n\ngamma\n"]);
+  a.type("i", "alphah");
+  await world.tick();
+  const text = "alphahi\n\nbeta\n\ngamma\n";
+  assert.equal(b.text, text);
+  await eventually(
+    world,
+    () => world.file === text && a.head === "saved" && b.head === "saved",
+    "the file to be written",
+  );
+  assert.deepEqual(heads, ["saving", "saved"]);
+  world.stop();
+});
+
+test("the server puts two windows' changes in order, and both end with the same note", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.type(" one", "alpha");
+  b.type(" two", "gamma"); // made on what each window had: neither has heard the other yet
+  await world.tick();
+  const text = "alpha one\n\nbeta\n\ngamma two\n";
+  assert.equal(a.text, text);
+  assert.equal(b.text, text);
+  assert.equal(a.live.unconfirmed.length + b.live.unconfirmed.length, 0);
+  assert.equal(a.live.version, b.live.version);
+  await eventually(world, () => world.file === text, "the file to have both");
+  world.stop();
+});
+
+test("steps that come in before the answer to a window's own steps are not taken twice", async () => {
+  const world = new World();
+  world.eventsFirst = true;
+  const a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.type(" x", "alpha");
+  b.type(" y", "gamma");
+  await world.tick();
+  const text = "alpha x\n\nbeta\n\ngamma y\n";
+  assert.equal(a.text, text);
+  assert.equal(b.text, text);
+  assert.equal(a.live.version, b.live.version);
+  world.stop();
+});
+
+test("Ctrl Z takes back what was typed here, and nothing else", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.type(" x", "alpha");
+  b.type(" y", "gamma");
+  await world.tick();
+  a.undo();
+  assert.equal(a.text, "alpha\n\nbeta\n\ngamma y\n");
+  await world.tick();
+  assert.equal(b.text, "alpha\n\nbeta\n\ngamma y\n");
+  await eventually(world, () => world.file === b.text, "the file to lose only x");
+  world.stop();
+});
+
+test("without a connection the window goes on writing, blocks stay closed, and it is sent when the connection is back", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.offline();
+  assert.equal(b.status.away, true);
+  b.type(" and more", "beta");
+  assert.equal(b.head, "not sent");
+  // a block can't be changed meanwhile: a snippet after the first paragraph
+  const end = b.session.state.doc.child(0).nodeSize;
+  b.session.apply(b.session.state.tr.insert(end, schema.nodes.code_block.createAndFill()!));
+  assert.equal(b.text, "alpha\n\nbeta and more\n\ngamma\n");
+  assert.equal(b.live.unconfirmed.length, 1);
+  await world.tick();
+  assert.equal(a.text, NOTE); // nothing reached the other window
+  b.back();
+  await world.tick();
+  const text = "alpha\n\nbeta and more\n\ngamma\n";
+  assert.equal(a.text, text);
+  assert.equal(b.text, text);
+  assert.equal(b.status.away, false);
+  await eventually(world, () => world.file === text && b.head === "saved", "the file to be written");
+  world.stop();
+});
+
+test("what was missed while the connection was gone comes in, and what was typed here goes out", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.offline();
+  a.type(" A1", "alpha");
+  await world.tick();
+  a.type(" A2", "alpha A1");
+  await world.tick();
+  b.type(" B1", "gamma");
+  b.back();
+  await world.tick();
+  const text = "alpha A1 A2\n\nbeta\n\ngamma B1\n";
+  assert.equal(a.text, text);
+  assert.equal(b.text, text);
+  assert.equal(b.live.unconfirmed.length, 0);
+  assert.equal(b.live.version, a.live.version);
+  world.stop();
+});
+
+test("steps the server took without saying so are not sent twice", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.drop.add("steps");
+  b.type(" q", "beta");
+  await world.tick();
+  const text = "alpha\n\nbeta q\n\ngamma\n";
+  assert.equal(a.text, text); // the server took them
+  assert.equal(b.live.unconfirmed.length, 1); // but the answer never came
+  assert.equal(b.live.version, 0);
+  assert.equal(b.status.away, true);
+  b.back();
+  await world.tick();
+  assert.deepEqual(b.asks.slice(-2), ["join", "steps"]);
+  assert.equal(b.live.unconfirmed.length, 0);
+  assert.equal(b.live.version, 1);
+  assert.equal(b.text, text);
+  world.stop();
+});
+
+test("steps too far behind are given as the note's text, with what was typed here on top", async () => {
+  const world = new World({ logMax: 2 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.offline();
+  for (const add of [" A1", " A2", " A3", " A4"]) {
+    a.type(add, a.session.state.doc.child(0).textContent);
+    await world.tick();
+  }
+  assert.equal(a.text, "alpha A1 A2 A3 A4\n\nbeta\n\ngamma\n");
+  b.type(" B1", "gamma");
+  b.back();
+  await world.tick();
+  const text = "alpha A1 A2 A3 A4\n\nbeta\n\ngamma B1\n";
+  assert.equal(b.text, text);
+  assert.equal(a.text, text);
+  assert.equal(b.live.unconfirmed.length, 0);
+  assert.equal(b.live.version, a.live.version);
+  world.stop();
+});
+
+test("words typed where somebody else deleted the paragraph are kept as a version before the deletion", async () => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.offline();
+  b.type(" lost words", "beta");
+  a.dropParagraph("beta");
+  await world.tick();
+  assert.equal(a.text, "alpha\n\ngamma\n");
+  b.back();
+  await world.tick();
+  const text = "alpha\n\ngamma\n";
+  assert.equal(b.text, text); // the deletion won
+  assert.equal(a.text, text);
+  world.live.close(); // nobody has it open: what was typed is written
+  assert.equal(world.file, text);
+  const parts = world.written.at(-1)!.parts;
+  assert.deepEqual(
+    parts.map((p) => p.by?.name),
+    ["Bo", "Ada"],
+  );
+  assert.equal(parts[0].text, "alpha\n\nbeta lost words\n\ngamma\n");
+  assert.equal(parts[1].text, text);
+  world.stop();
+});
+
+test("words that can't be kept as a version wait, and nothing is sent until they are", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  world.failKeep = true;
+  b.offline();
+  b.type(" lost words", "beta");
+  a.dropParagraph("beta");
+  await world.tick();
+  await eventually(world, () => world.file === "alpha\n\ngamma\n", "the deletion to be written");
+  b.back();
+  await world.tick();
+  assert.equal(b.head, "not saved");
+  assert.equal(b.text, "alpha\n\ngamma\n");
+  b.type(" more", "alpha");
+  await world.tick();
+  assert.equal(a.text, "alpha\n\ngamma\n"); // nothing else is sent meanwhile
+  world.failKeep = false;
+  await world.tick();
+  assert.equal(world.rescued.length, 1);
+  assert.equal(world.rescued[0].text, "alpha\n\nbeta lost words\n\ngamma\n");
+  assert.equal(a.text, "alpha more\n\ngamma\n");
+  assert.equal(b.head !== "not saved", true);
+  world.stop();
+});
+
+test("the file changes on disk: what was typed is a version of its own, and the note is what the file says", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.type(" mine", "alpha"); // not sent yet
+  b.offline();
+  b.type(" yours", "gamma");
+  const other = "# Other\n\nfrom another program\n";
+  world.outside(other);
+  await world.tick();
+  assert.equal(a.text, other);
+  assert.deepEqual(
+    world.rescued.map((r) => r.by?.name),
+    ["Ada"],
+  );
+  assert.equal(world.rescued[0].text, "alpha mine\n\nbeta\n\ngamma\n");
+  b.back();
+  await world.tick();
+  assert.equal(b.text, other);
+  assert.equal(world.rescued.length, 2);
+  assert.equal(world.rescued[1].text, "alpha\n\nbeta\n\ngamma yours\n");
+  await eventually(world, () => world.file === other, "the file to stay as the other program wrote it");
+  world.stop();
+});
+
+test("the server started again: the note is what the file says, and what was typed here is a version of its own", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  a.type(" saved", "alpha");
+  await world.tick();
+  await eventually(world, () => world.file === "alpha saved\n\nbeta\n\ngamma\n", "the file to be written");
+  a.type(" unsent", "beta"); // typed while the server was down
+  world.live.stop();
+  world.live = world.make();
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.back();
+  await world.tick();
+  assert.equal(a.text, "alpha saved\n\nbeta\n\ngamma\n");
+  assert.equal(world.rescued.length, 1);
+  assert.equal(world.rescued[0].text, "alpha saved\n\nbeta unsent\n\ngamma\n");
+  world.stop();
+});
+
+test("the server can't write the file: nothing is lost, the status says so, and it is saved when it can", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  world.failWrite = true;
+  a.type(" held", "alpha");
+  await world.tick();
+  await eventually(world, () => a.head === "not saved", "the status to say the file isn't written");
+  assert.equal(a.text, "alpha held\n\nbeta\n\ngamma\n");
+  assert.equal(world.written.length, 0);
+  world.failWrite = false;
+  await eventually(world, () => a.head === "saved" && world.file === a.text, "the file to be written when it can");
+  world.stop();
+});
+
+test("the server has heard too much from a window: it waits, then goes on", async () => {
+  const world = new World({ perWindow: 3 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick(); // the join is one of the three
+  a.type("1", "alpha");
+  await world.tick();
+  a.type("2", "alpha1");
+  await world.tick();
+  a.type("3", "alpha12");
+  await world.tick();
+  assert.equal(a.text, "alpha123\n\nbeta\n\ngamma\n");
+  assert.equal(b.text, "alpha12\n\nbeta\n\ngamma\n");
+  assert.equal(a.head, "saving");
+  world.clock = Date.now() + 11_000;
+  await world.tick();
+  assert.equal(b.text, "alpha123\n\nbeta\n\ngamma\n");
+  world.stop();
+});
+
+test("Ctrl S writes what was typed now", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  a.type(" now", "alpha");
+  assert.deepEqual(await a.session.save(), { saved: true });
+  assert.equal(world.file, "alpha now\n\nbeta\n\ngamma\n");
+  assert.equal(a.live.unconfirmed.length, 0);
+  world.stop();
+});
+
+test("the note's source edited in a window goes through the live path", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.session.source("alpha\n\nbeta changed\n\ngamma\n");
+  await world.tick();
+  assert.equal(b.text, "alpha\n\nbeta changed\n\ngamma\n");
+  assert.equal(a.live.unconfirmed.length, 0);
+  world.stop();
+});
+
+test("closing the note sends what was typed and leaves", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.type(" bye", "alpha");
+  await a.session.close();
+  assert.equal(a.live.unconfirmed.length, 0);
+  await world.tick();
+  assert.equal(b.text, "alpha bye\n\nbeta\n\ngamma\n");
+  await eventually(world, () => world.file === b.text, "the file to be written");
+  assert.throws(
+    () => world.live.steps({ window: a.id, path: "a.md", epoch: 1, version: 1, steps: [] }, a.who),
+    (e: unknown) => e instanceof HubError && e.status === 409,
+  );
+  world.stop();
+});
+
+test("a window the server has no stream of yet joins when it has one; without one it gives up", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001", false);
+  await world.tick(3);
+  assert.deepEqual([a.status.joined, a.status.off], [false, false]);
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  await world.tick();
+  assert.equal(a.status.joined, true);
+  const c = world.open("Cy", "win-cy-0003", false);
+  await world.tick(40);
+  assert.equal(c.status.off, true);
+  world.stop();
+});
+
+test("a hub that isn't shared: the session says so and does nothing", async () => {
+  const world = new World();
+  world.liveOff = true;
+  const a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  assert.deepEqual([a.status.off, a.status.joined], [true, false]);
+  assert.deepEqual(a.asks, ["join"]);
+  world.stop();
+});
+
+test("a sealed note is only looked at", async () => {
+  const world = new World(),
+    sealed = "---\nsealed: 2026-01-01T00:00:00Z\n---\n\nalpha\n";
+  fs.writeFileSync(path.join(world.root, "a.md"), sealed);
+  const a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  assert.deepEqual([a.status.joined, a.status.sealed], [true, true]);
+  a.type(" no", "alpha");
+  await world.tick();
+  assert.deepEqual(a.asks, ["join"]);
+  assert.equal(world.file, sealed);
+  world.stop();
+});
+
+test("a note that is sealed while it is open lets its windows go", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  world.outside("---\nsealed: 2026-01-01T00:00:00Z\n---\n\nalpha\n");
+  await world.tick();
+  assert.equal(a.status.gone, true);
+  world.stop();
+});
