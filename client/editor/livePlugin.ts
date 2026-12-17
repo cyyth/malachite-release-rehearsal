@@ -3,6 +3,7 @@
 // fits, so that Ctrl Z takes back only what was typed here (ownUndo.ts). While the window has no connection, blocks
 // (tables, equations, cells, diagrams, pictures) can't be changed: text goes on, and is sent when the server is back.
 import type { Node, NodeType, Slice } from "prosemirror-model";
+import { isHistoryTransaction } from "prosemirror-history";
 import { EditorState, Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import {
   AddMarkStep,
@@ -12,14 +13,15 @@ import {
   ReplaceAroundStep,
   ReplaceStep,
   type Step,
+  Transform,
 } from "prosemirror-transform";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { parse, schema, serialize } from "../../shared/noteDocument.ts";
-import { mergeStep } from "./mergeDoc.ts";
-import { type Branch, historyOf, over } from "./ownUndo.ts";
+import { mergeStep, towards } from "./mergeDoc.ts";
+import { type Branch, type Item, historyOf, over, undoRanges } from "./ownUndo.ts";
 
 /** A step made here that the server hasn't taken yet, and the step that takes it back. */
-export type Unconfirmed = { step: Step; inverted: Step };
+export type Unconfirmed = { step: Step; inverted: Step; undoText?: boolean };
 
 /** What the session keeps of the note (client/liveSession.ts). */
 export type LiveState = {
@@ -44,7 +46,39 @@ export type LiveMeta =
   | { closed: boolean };
 
 /** What the server tells of a note: its reading of it, and how many steps it has. */
-export type Theirs = { epoch: number; version: number; text: string };
+export type Theirs = { epoch: number; version: number; text: string; doc?: unknown };
+
+// The file supplies the original Markdown for untouched blocks. A live tree, when present, supplies
+// the exact positions, including nodes with no Markdown representation. The orig Map isn't JSON.
+function snapshot(theirs: Theirs) {
+  const file = parse(theirs.text);
+  if (!theirs.doc) return file;
+  const doc = schema.nodeFromJSON(theirs.doc);
+  return doc.type.create({ ...doc.attrs, orig: file.attrs.orig }, doc.content);
+}
+
+function snapshotChange(state: EditorState, theirs: Theirs) {
+  const tr = mergeStep(state, serialize(state.doc), theirs.text, false) ?? state.tr,
+    doc = snapshot(theirs);
+  if (!tr.doc.eq(doc)) {
+    // A paragraph created by Enter acquires a gap and line ending when read back. Changing those
+    // attributes must not replace the paragraph and invalidate the positions in its undo history.
+    if (tr.doc.content.size === doc.content.size)
+      doc.descendants((node, pos) => {
+        if (node.isText) return;
+        const old = tr.doc.nodeAt(pos);
+        if (old?.type !== node.type || old.nodeSize !== node.nodeSize) return false;
+        if (!old.sameMarkup(node))
+          for (const key of Object.keys(node.attrs))
+            if (JSON.stringify(old.attrs[key]) !== JSON.stringify(node.attrs[key]))
+              tr.setNodeAttribute(pos, key, node.attrs[key]);
+      });
+    towards(tr, tr.doc, doc, 0);
+    for (const key of Object.keys(doc.attrs))
+      if (key !== "orig" && tr.doc.attrs[key] !== doc.attrs[key]) tr.setDocAttribute(key, doc.attrs[key]);
+  }
+  return tr.docChanged ? tr : null;
+}
 
 export const liveKey = new PluginKey<LiveState>("live");
 
@@ -126,25 +160,33 @@ function back(tr: Transaction, mine: Unconfirmed[]): boolean {
  * here have no place any more (somebody else deleted the paragraph they stood in: liveSession.ts keeps them as a
  * version).
  */
-function again(state: EditorState, tr: Transaction, mine: Unconfirmed[]) {
+function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], reset = false) {
   const n = mine.length,
+    server = tr.doc,
     maps = tr.mapping.maps,
     // each step that went on again, with the one that took it back
     pairs: number[] = [],
+    starts: number[] = [],
     rebased: Unconfirmed[] = [];
   let lost = false;
   for (let k = 0; k < n; k++) {
     // step k was made on the note as it was after the first k steps: from there, all that came after them in this
     // transaction takes it to where it goes on again; what one of them took back, its pair puts back
-    const step = mine[k].step.map(new Mapping(maps, pairs, n - k, maps.length));
-    if (!step || !put(tr, step)) {
-      lost = lost || puts(mine[k].step);
-      continue;
+    const { step: original, undoText } = mine[k],
+      mapping = new Mapping(maps, pairs, n - k, maps.length),
+      steps = undoText && original instanceof ReplaceStep ? undoRanges(original, mapping) : [original.map(mapping)];
+    starts.push(tr.steps.length);
+    for (const step of steps) {
+      if (!step || !put(tr, step)) {
+        lost = lost || puts(original);
+        continue;
+      }
+      if (steps.length === 1) pairs.push(n - 1 - k, tr.steps.length - 1);
+      rebased.push({ step, inverted: step.invert(tr.docs[tr.steps.length - 1]), undoText });
     }
-    pairs.push(n - 1 - k, tr.steps.length - 1);
-    rebased.push({ step, inverted: step.invert(tr.docs[tr.steps.length - 1]) });
   }
-  settle(state, tr, mine, pairs);
+  if (reset) resetHistory(state, tr, server, rebased);
+  else settle(state, tr, mine, pairs, starts);
   return { rebased, lost: lost ? serialize(state.doc) : null };
 }
 
@@ -155,7 +197,7 @@ function again(state: EditorState, tr: Transaction, mine: Unconfirmed[]) {
  * lists while steps were unsent) both lists are moved on over the whole transaction, each step knowing the one it
  * took back.
  */
-function settle(state: EditorState, tr: Transaction, mine: Unconfirmed[], pairs: number[]) {
+function settle(state: EditorState, tr: Transaction, mine: Unconfirmed[], pairs: number[], starts: number[]) {
   const h = historyOf(state);
   if (!h) return;
   const { done, undone, prevRanges, prevTime, prevComposition } = h.hist;
@@ -166,12 +208,40 @@ function settle(state: EditorState, tr: Transaction, mine: Unconfirmed[], pairs:
   tr.setMeta(h.key, {
     historyState: new h.hist.constructor(
       next,
-      over(undone, tr, pairs),
+      mine.some((u) => u.undoText) && fits(undone, mine)
+        ? redoAfterUndo(undone, tr, starts, pairs)
+        : over(undone, tr, pairs),
       prevRanges && moved(prevRanges, tr.mapping),
       prevTime,
       prevComposition,
     ),
   });
+}
+
+// A pending undo can become several deletions around a peer's text. Redo has to put the pieces
+// back on either side of that text. Branch.rebased only handles one replacement per old step.
+function redoAfterUndo(branch: Branch, tr: Transaction, starts: number[], pairs: number[]) {
+  const n = starts.length,
+    offset = branch.items.length - n,
+    Bare = branch.items.get(offset).constructor,
+    mapping = new Mapping(tr.mapping.maps, pairs),
+    items: Item[] = mapping.maps.slice(n, starts[0]).map((map) => new Bare(map));
+  let count = branch.eventCount,
+    selection: Item["selection"];
+  for (let k = 0; k < n; k++) {
+    const item = branch.items.get(offset + k),
+      end = starts[k + 1] ?? tr.steps.length;
+    if (item.selection) {
+      selection = item.selection.map(mapping.slice(n - k, starts[k]));
+      count--;
+    }
+    for (let i = starts[k]; i < end; i++) {
+      items.push(new Bare(mapping.maps[i], tr.steps[i].invert(tr.docs[i]), selection));
+      if (selection) count++;
+      selection = undefined;
+    }
+  }
+  return new branch.constructor(branch.items.slice(0, offset).append(items), count);
 }
 
 const alike = (a: Step, b: Step) => JSON.stringify(a.toJSON()) === JSON.stringify(b.toJSON());
@@ -223,12 +293,12 @@ export function receive(state: EditorState, steps: Step[]): { tr: Transaction; l
  * The transaction that makes the note what the server says it is (`theirs`). With nothing typed here the difference
  * comes in as one change that is none of this window's. With words typed here, they go out, the server's text comes
  * in, and they go on top again where they still fit; `lost` is the note's text before this when some of them have no
- * place any more.
+ * place any more. After a successful keep, only the typing after that prefix belongs to the new note.
  */
-export function resync(state: EditorState, theirs: Theirs): { tr: Transaction; lost: string | null } {
+export function resync(state: EditorState, theirs: Theirs, kept?: number): { tr: Transaction; lost: string | null } {
   const live = liveKey.getState(state);
   if (!live) throw new Error("live editing: the note has no live state");
-  const mine = live.unconfirmed,
+  const mine = live.unconfirmed.slice(kept),
     joined = (unconfirmed: Unconfirmed[]): LiveMeta => ({
       joined: {
         epoch: theirs.epoch,
@@ -239,18 +309,19 @@ export function resync(state: EditorState, theirs: Theirs): { tr: Transaction; l
       },
     });
   if (!mine.length) {
-    const tr = mergeStep(state, serialize(state.doc), theirs.text, false) ?? state.tr;
+    const tr = snapshotChange(state, theirs) ?? state.tr;
     return { tr: tr.setMeta("addToHistory", false).setMeta(liveKey, joined([])), lost: null };
   }
   const out = state.tr;
   if (!back(out, mine)) return { tr: whole(state, theirs), lost: serialize(state.doc) };
   // what the server has that this window's base hasn't: its changes, as steps on the note without what was typed here
   const base = EditorState.create({ doc: out.doc }),
-    came = mergeStep(base, serialize(base.doc), theirs.text, false);
+    came = snapshotChange(base, theirs);
   // the server has what this window had before it typed: the words typed here are still to be sent
-  if (!came) return { tr: state.tr.setMeta("addToHistory", false).setMeta(liveKey, joined(mine)), lost: null };
-  for (const s of came.steps) out.step(s);
-  const { rebased, lost } = again(state, out, mine);
+  if (!came && kept === undefined)
+    return { tr: state.tr.setMeta("addToHistory", false).setMeta(liveKey, joined(mine)), lost: null };
+  for (const s of came?.steps ?? []) out.step(s);
+  const { rebased, lost } = again(state, out, mine, kept !== undefined);
   out.setMeta("addToHistory", false).setMeta(liveKey, joined(rebased));
   return { tr: out, lost };
 }
@@ -263,7 +334,7 @@ export function resync(state: EditorState, theirs: Theirs): { tr: Transaction; l
 export function whole(state: EditorState, theirs: Theirs): Transaction {
   const live = liveKey.getState(state);
   if (!live) throw new Error("live editing: the note has no live state");
-  return become(state, parse(theirs.text), {
+  return become(state, snapshot(theirs), {
     joined: { epoch: theirs.epoch, version: theirs.version, unconfirmed: [], written: theirs.version },
   });
 }
@@ -290,13 +361,23 @@ function become(state: EditorState, doc: Node, joined: LiveMeta): Transaction {
     if (JSON.stringify(state.doc.attrs[name]) !== JSON.stringify(doc.attrs[name]))
       tr.setDocAttribute(name, doc.attrs[name]);
   tr.setMeta("addToHistory", false).setMeta(liveKey, joined);
-  // the note is another one now: what was typed before has no place in it that it could be taken back from
-  const h = historyOf(state);
-  if (h) {
-    const bare = (branch: Branch) => new branch.constructor(branch.items.slice(0, 0), 0);
-    tr.setMeta(h.key, { historyState: new h.hist.constructor(bare(h.hist.done), bare(h.hist.undone), null, 0, -1) });
-  }
+  resetHistory(state, tr, doc, []);
   return tr;
+}
+
+// An outside replacement starts a fresh history. Only typing that followed the kept version can be undone.
+function resetHistory(state: EditorState, tr: Transaction, doc: Node, pending: Unconfirmed[]) {
+  const h = historyOf(state);
+  if (!h) return;
+  const bare = (branch: Branch) => new branch.constructor(branch.items.slice(0, 0), 0);
+  let done = bare(h.hist.done);
+  if (pending.length) {
+    const typed = new Transform(doc);
+    for (const u of pending) typed.step(u.step);
+    const before = tr.selection.getBookmark().map(typed.mapping.invert());
+    done = done.addTransform(typed, before, h.plugin.spec.config, true);
+  }
+  tr.setMeta(h.key, { historyState: new h.hist.constructor(done, bare(h.hist.undone), null, 0, -1) });
 }
 
 /** While blocks are closed each one is marked, and its view is told (`isClosed`). */
@@ -336,7 +417,16 @@ export function livePlugin(): Plugin<LiveState> {
         return {
           ...live,
           unconfirmed: live.unconfirmed.concat(
-            tr.steps.map((step, i) => ({ step, inverted: step.invert(tr.docs[i]) })),
+            tr.steps.map((step, i) => {
+              const inverted = step.invert(tr.docs[i]);
+              const undoText =
+                isHistoryTransaction(tr) &&
+                step instanceof ReplaceStep &&
+                !step.slice.size &&
+                inverted instanceof ReplaceStep &&
+                inverted.slice.content.firstChild?.isText;
+              return { step, inverted, undoText };
+            }),
           ),
         };
       },

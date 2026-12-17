@@ -124,6 +124,8 @@ const same = (a: Who | null, b: Who | null) => a?.guest === b?.guest;
 export class Live {
   private windows = new Map<string, Window>();
   private sessions = new Map<string, Session>();
+  // The last accepted batch for each window and note can outlive both the stream and the note's step log.
+  private receipts = new Map<string, { session: string; epoch: number; version: number }>();
   private hits = new Map<string, { since: number; n: number }>();
   private busy = 0;
   private sweep: NodeJS.Timeout;
@@ -339,8 +341,17 @@ export class Live {
       throw new HubError(say("malachite.msg.bad-request", { why: "the note is not open in this window" }), 409);
     return s;
   }
+  private receiptKey(w: Window, rel: string) {
+    return JSON.stringify([w.who?.guest, w.id, rel]);
+  }
+  private snapshot(s: Session) {
+    const text = serialize(s.doc);
+    // Markdown omits empty paragraphs and draft embeds. Steps count them even after a save.
+    const doc = s.version && !s.doc.eq(parse(text)) ? s.doc.toJSON() : undefined;
+    return { epoch: s.epoch, version: s.version, text, ...(doc && { doc }) };
+  }
   private resync(s: Session) {
-    return new Reply(409, { resync: true, epoch: s.epoch, version: s.version, text: serialize(s.doc) });
+    return new Reply(409, { resync: true, ...this.snapshot(s) });
   }
   /** A retry with the same failure sends no new event. A join needs the same answer as Save. */
   private saveStatus(s: Session, w: Window) {
@@ -352,7 +363,7 @@ export class Live {
 
   /** The note a window shows (`shown: false`: one it only has words to send in): its document as the server has it,
    *  and the version steps are made on. A sealed note is only looked at: who is here. */
-  join(body: { window?: unknown; path?: unknown; shown?: unknown }, who: Who | null) {
+  join(body: { window?: unknown; path?: unknown; shown?: unknown; receipt?: unknown }, who: Who | null) {
     const w = this.window(body.window, who);
     this.limit(w);
     const hub = this.need(),
@@ -390,9 +401,8 @@ export class Live {
     return {
       session: s.id,
       ...this.saveStatus(s, w),
-      epoch: s.epoch,
-      version: s.version,
-      text: serialize(s.doc),
+      ...this.snapshot(s),
+      ...(body.receipt === true && { receipt: this.receipts.get(this.receiptKey(w, rel)) }),
       sealed: false,
     };
   }
@@ -446,6 +456,10 @@ export class Live {
     if (Buffer.byteLength(text) > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
     if (split(text).props.sealed) return this.resync(s); // a seal is made by Seal, never by typing it in
     s.doc = doc;
+    const key = this.receiptKey(w, s.rel);
+    this.receipts.delete(key);
+    this.receipts.set(key, { session: s.id, epoch: s.epoch, version: from });
+    if (this.receipts.size > LOG_MAX) this.receipts.delete(this.receipts.keys().next().value!);
     for (const step of body.steps) s.log.push({ version: ++s.version, step, by: w.id });
     if (s.log.length > this.logMax) s.log.splice(0, s.log.length - this.logMax);
     const last = s.pending.at(-1);
@@ -556,6 +570,7 @@ export class Live {
   }
   /** The hub is closed: what was typed is written, and the notes are let go. */
   close() {
+    this.receipts.clear();
     for (const s of [...this.sessions.values()]) {
       this.write(s.rel);
       this.end(s);

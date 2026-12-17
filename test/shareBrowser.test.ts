@@ -208,6 +208,154 @@ test("two people on one line see both insertions, then undo their own", { skip: 
   }
 });
 
+test("a late join gets empty lines and overtaking edits, and a pending undo goes around a peer's letter", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada");
+    await at(a, "alpha line");
+    const split = a.waitForResponse("**/api/live/steps");
+    await a.keyboard.press("Enter");
+    await split;
+    await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    const b = await t.person("Grace");
+    // Let the server answer the join, but hold the response while the stream runs ahead.
+    await b.addInitScript(() => {
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        const reply = await request(...args);
+        if (String(args[0]) === "/api/live/join" && reply.ok) {
+          document.documentElement.dataset.joining = "yes";
+          await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+        }
+        return reply;
+      };
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          this.addEventListener("message", (e) => {
+            if (JSON.parse(e.data).type === "live-saved") document.documentElement.dataset.saved = "yes";
+          });
+        }
+      };
+    });
+    await b.reload();
+    await b.locator("html[data-joining]").waitFor();
+    await at(a, "middle line");
+    await a.keyboard.insertText(" peer");
+    await b.locator("html[data-saved]").waitFor();
+    await b.evaluate(() => window.dispatchEvent(new Event("release")));
+    await shows(b, "middle line peer");
+    await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    await at(b, "beta line");
+    await b.keyboard.insertText("!");
+    await shows(a, "beta line!");
+    await at(a, "beta line!");
+    await a.keyboard.insertText("abc");
+    await shows(b, "beta line!abc");
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await a.route("**/api/live/steps", async (r) => {
+      await held;
+      await r.continue();
+    });
+    await a.keyboard.press(MOD + "+z");
+    await at(b, "beta line!abc");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.insertText("X");
+    await shows(a, "beta line!X");
+    release();
+    await shows(b, "beta line!X");
+    await waitForFile(t.file, (s) => s.includes("beta line!X\n") && s.includes("middle line peer\n"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("typing while an older version is being kept reaches the peer and disk", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await a.route("**/api/live/{steps,keep}", async (r) => {
+      await held;
+      await r.continue();
+    });
+    const sending = a.waitForRequest("**/api/live/steps"),
+      keeping = a.waitForRequest("**/api/live/keep");
+    await at(a, "alpha line");
+    await a.keyboard.insertText(" old");
+    await sending;
+    fs.writeFileSync(t.file, NOTE.replace("alpha line", "other line"));
+    await keeping;
+    await at(a, "beta line");
+    await a.keyboard.insertText(" new");
+    release();
+    for (const p of [a, b]) {
+      await shows(p, "beta line new");
+      await shows(p, "other line");
+    }
+    await waitForFile(t.file, (s) => s.includes("beta line new\n") && s.includes("other line\n"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("an accepted request with a lost reply stays on disk once after the last window leaves and a peer edits", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada");
+    await a.evaluate(() => {
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        const reply = await request(...args);
+        if (String(args[0]) === "/api/live/steps" && reply.ok) {
+          window.fetch = request;
+          const { window: id, path } = JSON.parse(String(args[1]?.body));
+          await request("/api/live/leave", { ...args[1], body: JSON.stringify({ window: id, path }) });
+          await new Promise<void>((done) => window.addEventListener("lose", () => done(), { once: true }));
+          throw new TypeError("lost reply");
+        }
+        return reply;
+      };
+    });
+    await at(a, "alpha line");
+    const left = a.waitForResponse("**/api/live/leave");
+    await a.keyboard.insertText(" arrived");
+    await left;
+    await a.context().setOffline(true);
+    await a.evaluate(() => window.dispatchEvent(new Event("lose")));
+    await a.locator(".crumb").getByText("not sent").waitFor();
+    const b = await t.person("Grace");
+    await at(b, "beta line");
+    await b.keyboard.insertText(" peer");
+    await waitForFile(t.file, (s) => s.includes("beta line peer\n"));
+    await a.context().setOffline(false);
+    await shows(a, "beta line peer");
+    await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(
+      fs.readFileSync(t.file, "utf8"),
+      NOTE.replace("alpha line", "alpha line arrived").replace("beta line", "beta line peer"),
+    );
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("people in the bar and Files, Edit source alone and together, follow to another note", {
   skip: here,
   timeout: 75000,

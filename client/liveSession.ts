@@ -91,7 +91,9 @@ export class LiveSession {
   private joined = false;
   private session?: string;
   // Only the last request in flight could have reached disk without an answer.
-  private sending?: { first: Step; count: number };
+  private sending?: { first: Step; count: number; epoch: number; version: number };
+  /** Events can arrive on the stream before the HTTP reply that gives us their starting document. */
+  private early: Record<string, any>[] = [];
   private sealed = false;
   private ended = false;
   private gone = false;
@@ -271,7 +273,10 @@ export class LiveSession {
   /** What the server says of this note (live-steps, live-resync, live-saved, live-held, live-gone). */
   event(e: Record<string, any>) {
     if (this.ended || e.path !== this.path) return;
-    if (!this.here && !(this.settling && (e.type === "live-held" || e.type === "live-saved"))) return;
+    if (!this.here || this.restarting) {
+      if (this.settling || this.restarting) this.early.push(e);
+      return;
+    }
     if (e.type === "live-steps") this.came(e as { epoch: number; from: number; version: number; steps: unknown[] });
     else if (e.type === "live-resync") {
       void this.restart(e as Theirs).then(() => this.after());
@@ -285,6 +290,9 @@ export class LiveSession {
       this.held = typeof e.why === "string" ? e.why : "held";
       this.after();
     } else if (e.type === "live-gone") this.stop("gone");
+  }
+  private replay() {
+    while (this.here && !this.restarting && this.early.length) this.event(this.early.shift()!);
   }
   /** The others' steps, made on the version this window has. */
   private came(e: { epoch: number; from: number; version: number; steps: unknown[] }) {
@@ -375,7 +383,13 @@ export class LiveSession {
 
   private settle(): Promise<void> {
     if (this.ended) return Promise.resolve();
-    if (!this.settling) this.settling = this.join().finally(() => void ((this.settling = undefined), this.after()));
+    if (!this.settling)
+      this.settling = this.join().finally(() => {
+        this.settling = undefined;
+        if (!this.here) this.early = [];
+        this.replay();
+        this.after();
+      });
     return this.settling;
   }
   private async join() {
@@ -387,7 +401,12 @@ export class LiveSession {
     const before = this.writeEvent;
     try {
       // a note that no longer shows is joined only to send what waits in it: the window still shows its own note
-      j = await this.ask("join", { window: this.window, path: this.path, shown: !this.parked });
+      j = await this.ask("join", {
+        window: this.window,
+        path: this.path,
+        shown: !this.parked,
+        receipt: !!this.sending,
+      });
     } catch {
       return this.away();
     }
@@ -402,7 +421,8 @@ export class LiveSession {
     }
     const live = this.live;
     if (before === this.writeEvent) this.held = !b.saved && typeof b.why === "string" ? b.why : undefined;
-    const reopened = !first && b.session !== this.session;
+    const previous = this.session,
+      reopened = !first && b.session !== previous;
     this.session = b.session;
     if (first || reopened) {
       // After the last stream closed the server may have written a request whose answer never arrived.
@@ -412,7 +432,12 @@ export class LiveSession {
         let doc = this.state.doc;
         for (let i = live.unconfirmed.length - 1; i >= sent.count; i--)
           doc = live.unconfirmed[i].inverted.apply(doc).doc!;
-        if (serialize(doc) === b.text) this.set({ ack: sent.count, version: live.version });
+        const accepted =
+          b.receipt &&
+          b.receipt.session === previous &&
+          b.receipt.epoch === sent.epoch &&
+          b.receipt.version === sent.version;
+        if (accepted || serialize(doc) === b.text) this.set({ ack: sent.count, version: live.version });
       }
       this.sending = undefined;
       // the note as the server has it; what was typed here while it was being joined goes on top, where it still fits
@@ -518,7 +543,11 @@ export class LiveSession {
    *  was typed here is a version of its own first, as what the server had is when the file changes under it. */
   private restart(theirs: Theirs): Promise<boolean> {
     // one at a time: the pump may meet the same change while the note is being begun again
-    if (!this.restarting) this.restarting = this.rebegin(theirs).finally(() => void (this.restarting = undefined));
+    if (!this.restarting)
+      this.restarting = this.rebegin(theirs).finally(() => {
+        this.restarting = undefined;
+        this.replay();
+      });
     return this.restarting;
   }
   private async rebegin(theirs: Theirs): Promise<boolean> {
@@ -530,14 +559,23 @@ export class LiveSession {
     }
     const text = serialize(this.state.doc);
     if (await this.keep(0, text)) {
-      this.put(whole(this.state, theirs));
+      // Only the prefix existed in the version just kept. Later typing is based on that version.
+      // A steps reply may also have acknowledged part of that prefix during the wait.
+      const last = live.unconfirmed.at(-1)!,
+        kept = this.live.unconfirmed.indexOf(last) + 1;
+      if (this.live.unconfirmed.length === kept) this.put(whole(this.state, theirs));
+      else {
+        const got = resync(this.state, theirs, kept);
+        this.put(got.tr);
+        if (got.lost) this.lost(0, got.lost);
+      }
       return true;
     }
     // no version can be made of them now: they go on top of the server's note where they still fit, and wait for
     // another try when some have no place there
     const got = resync(this.state, theirs);
     if (got.lost) {
-      this.hold(0, text);
+      this.hold(0, got.lost);
       return false;
     }
     this.put(got.tr);
@@ -595,6 +633,7 @@ export class LiveSession {
     );
   }
   private after() {
+    if (this.early.length) return;
     this.kick();
     // a note that no longer shows, with nothing left to send: the window leaves it
     if (
@@ -645,7 +684,7 @@ export class LiveSession {
       mine = live.unconfirmed.slice(0, STEPS).map((u) => u.step.toJSON());
     let r: Answer;
     const session = this.session;
-    this.sending = { first: live.unconfirmed[0].step, count: mine.length };
+    this.sending = { first: live.unconfirmed[0].step, count: mine.length, epoch: live.epoch, version: live.version };
     try {
       r = await this.ask("steps", {
         session,

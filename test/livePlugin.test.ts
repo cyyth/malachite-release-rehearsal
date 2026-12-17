@@ -290,6 +290,24 @@ test("the note is read from the file again: the note is the server's, and nothin
   assert.equal(w.text, o.text);
 });
 
+test("a letter inside confirmed text survives undo on either side of its arrival", () => {
+  for (const before of [true, false]) {
+    const w = new Win(),
+      o = new Others();
+    w.at("alpha").type("abc");
+    o.took(w.ack());
+    const peer = o.type("X", "abc", 1);
+    if (before) w.comes(peer);
+    w.undo();
+    if (!before) w.comes(peer);
+    assert.equal(w.text, NOTE.replace("alpha", "alphaX"));
+    o.took(w.ack());
+    assert.equal(w.text, o.text);
+    w.redo();
+    assert.equal(w.text, NOTE.replace("alpha", "alphaaXbc"));
+  }
+});
+
 test("an undo while steps are unsent, and then the others' steps: nothing is doubled, redo brings back the words", () => {
   const w = new Win(),
     o = new Others();

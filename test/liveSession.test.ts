@@ -27,6 +27,11 @@ let worlds = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const turn = () => new Promise((r) => setImmediate(r));
+function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
 
 /** Where `word` stands in `doc`, `at` characters into it. */
 function place(doc: Node, word: string, at = word.length): number {
@@ -155,6 +160,8 @@ class Win {
   online = true;
   /** Routes whose answer is lost after the server has taken the request. */
   drop = new Set<string>();
+  /** Let the stream and typing overtake one HTTP reply. */
+  delay?: { route: string; until: Promise<void> };
   asks: string[] = [];
   /** Everything the server wrote to its stream. */
   heard: Record<string, any>[] = [];
@@ -193,6 +200,7 @@ class Win {
         }
         // as it goes over the wire: steps as JSON
         const json = JSON.parse(JSON.stringify(out instanceof Reply ? out.body : out));
+        if (this.delay?.route === route) await this.delay.until;
         return out instanceof Reply
           ? { status: out.status, body: json }
           : { status: 200, body: json as Answer["body"] };
@@ -867,6 +875,165 @@ test("the last window loses an answer and the stream, then types more before rej
   assert.equal(a.text, "alpha arrived\n\nbeta offline\n\ngamma\n");
   await eventually(world, () => world.file === a.text && a.head === "saved", "a single copy on disk");
   world.stop();
+});
+
+test("a late join after Enter counts the empty paragraph when typing after beta", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  a.session.apply(a.session.state.tr.split(place(a.session.state.doc, "alpha")));
+  await world.tick();
+  const b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.type("!", "beta");
+  await world.tick();
+  await b.session.save();
+  assert.equal(world.file, NOTE.replace("beta", "beta!"));
+  assert.ok(a.session.state.doc.eq(b.session.state.doc));
+});
+
+test("a snapshot beyond the step log counts a peer's empty paragraph before offline typing", async (t) => {
+  const world = new World({ writeMs: 60_000, logMax: 1 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  b.offline();
+  b.type("!", "beta");
+  a.session.apply(a.session.state.tr.split(place(a.session.state.doc, "alpha")));
+  a.type(" peer", "gamma");
+  await world.tick();
+  b.back();
+  await world.tick();
+  await b.session.save();
+  assert.equal(world.file, "alpha\n\nbeta!\n\ngamma peer\n");
+  assert.ok(a.session.state.doc.eq(b.session.state.doc));
+});
+
+test("reopening a written paragraph preserves undo across changes to its Markdown spacing attributes", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  const end = place(a.session.state.doc, "alpha");
+  a.session.apply(a.session.state.tr.split(end, 1, [{ type: schema.nodes.paragraph }]));
+  await world.tick();
+  a.session.apply(a.session.state.tr.insertText("mine", end + 2));
+  await world.tick();
+  await a.session.part();
+  assert.match(world.file, /mine/);
+  a.session.show();
+  await world.tick();
+  a.undo();
+  assert.doesNotMatch(a.text, /mine/);
+});
+
+test("an undo waiting to be sent leaves a peer's insertion inside the confirmed words", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type("abc", "alpha");
+  await world.tick();
+  assert.equal(a.session.pending, false);
+  b.type("X", "abc", 1);
+  a.undo();
+  await world.tick();
+  await a.session.save();
+  assert.equal(world.file, NOTE.replace("alpha", "alphaX"));
+  assert.equal(a.text, b.text);
+});
+
+test("typing during keep survives the replacement of the note", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    delay = gate();
+  t.after(() => world.stop());
+  await world.tick();
+  a.delay = { route: "keep", until: delay.promise };
+  a.type(" old", "alpha");
+  const replacement = NOTE.replace("alpha", "other");
+  world.outside(replacement);
+  await world.tick();
+  assert.equal(world.rescued[0].text, NOTE.replace("alpha", "alpha old"));
+  a.type(" new", "beta");
+  delay.resolve();
+  await world.tick();
+  await a.session.save();
+  assert.equal(world.file, replacement.replace("beta", "beta new"));
+  assert.equal(a.text, world.file);
+  assert.equal(a.session.pending, false);
+  a.undo();
+  assert.equal(a.text, replacement);
+  assert.equal(undo(a.session.state), false);
+  await world.tick();
+  await a.session.save();
+});
+
+test("typing during keep in a paragraph the replacement removes gets a version of its own", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    delay = gate();
+  t.after(() => world.stop());
+  await world.tick();
+  a.delay = { route: "keep", until: delay.promise };
+  a.type(" old", "alpha");
+  world.outside("# Elsewhere\n");
+  await world.tick();
+  a.type(" new", "beta");
+  delay.resolve();
+  await world.tick();
+  assert.equal(world.rescued.length, 2);
+  assert.equal(world.rescued[1].text, "alpha old\n\nbeta new\n\ngamma\n");
+  assert.equal(a.text, world.file);
+});
+
+test("a lost answer followed by a new session and a peer edit does not duplicate typing", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  a.drop.add("steps");
+  a.type(" arrived", "alpha");
+  await world.tick();
+  world.live.closed(a.stream as unknown as http.ServerResponse);
+  const b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.type(" peer", "gamma");
+  await world.tick();
+  a.type(" offline", "beta");
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.back();
+  await world.tick();
+  await a.session.save();
+  assert.equal(world.file, "alpha arrived\n\nbeta offline\n\ngamma peer\n");
+  assert.equal(a.text, b.text);
+});
+
+test("peer steps and a save overtake the first join reply", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  const delay = gate(),
+    b = world.open("Bo", "win-bo-0002");
+  b.delay = { route: "join", until: delay.promise };
+  const saved: string[] = [];
+  b.session.subscribe((s) => {
+    if (s.joined && s.head === "saved") saved.push(b.text);
+  });
+  await world.tick();
+  a.type(" peer", "gamma");
+  await world.tick();
+  await a.session.save();
+  await world.tick();
+  assert.equal(b.status.joined, false);
+  delay.resolve();
+  await world.tick();
+  assert.deepEqual([b.text, b.live.version, b.live.written, b.head], [world.file, 1, 1, "saved"]);
+  assert.deepEqual(saved, [world.file]);
 });
 
 test("a write refused when the last window leaves is retried", async () => {
