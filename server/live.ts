@@ -76,9 +76,9 @@ type Session = {
   /** Why the file isn't written, while it can't be. */
   held: string | undefined;
 };
-/** Someone in the hub, as a window is told: filled for the note it shows (`here`), outlined for another (`away`),
- *  dashed without a connection (`lost`; `open`: that was this note). */
-export type Presence = { name: string; color: number; state: "here" | "away" | "lost"; open?: boolean };
+/** Someone in the hub, as a window is told: one for each person in each note. Filled for the note the window shows
+ *  (`here`), outlined for another (`away`), dashed without a connection (`lost`); `note`: the one they have open. */
+export type Presence = { name: string; color: number; state: "here" | "away" | "lost"; note?: string };
 
 export type LiveOf = {
   /** The shared hub, while it is the one open. */
@@ -218,25 +218,23 @@ export class Live {
     this.told = told;
     for (const w of this.windows.values()) if (w.res) this.send(w, { type: "who", people: this.people(w) });
   }
+  /** Who else is in the hub, one for each person in each note: two windows of one person in one note are one, in two
+   *  notes two. A window without a connection keeps the note it had. */
   private people(w: Window): Presence[] {
     const hub = this.o.hub();
-    const all = new Map<string, { name: string; here: boolean; on: boolean; open: boolean }>();
+    const all = new Map<string, { name: string; note: string | null; on: boolean }>();
     for (const x of this.windows.values()) {
       if (same(x.who, w.who)) continue;
-      const k = x.who?.guest ?? "",
-        p = all.get(k) ?? { name: x.who?.name ?? hub?.author ?? "", here: false, on: false, open: false };
-      const mine = !!w.note && x.note === w.note;
-      if (x.res) {
-        p.on = true;
-        if (mine) p.here = true;
-      } else if (mine) p.open = true;
+      const k = JSON.stringify([x.who?.guest ?? "", x.note]),
+        p = all.get(k) ?? { name: x.who?.name ?? hub?.author ?? "", note: x.note, on: false };
+      p.on = p.on || !!x.res;
       all.set(k, p);
     }
     return [...all.values()].map((p) => ({
       name: p.name,
       color: this.color(p.name),
-      state: p.here ? "here" : p.on ? "away" : "lost",
-      ...(p.open ? { open: true } : {}),
+      state: !p.on ? "lost" : !!w.note && p.note === w.note ? "here" : "away",
+      ...(p.note ? { note: p.note } : {}),
     }));
   }
   /** A name's colour, kept in the hub so that it is the same in every window and in the history to come: the order

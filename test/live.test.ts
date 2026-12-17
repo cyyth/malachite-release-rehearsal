@@ -751,26 +751,27 @@ test("who is here: this note, another note, and never one's own; a colour to eac
         cy.who().length === 3 &&
         own.who().length === 3,
     );
-    // the order the names first came in: Bo (seen from Ada's window), Ada (from Bo's), Cy, Owner
+    // each with the note they have open; the order the names first came in: Bo (seen from Ada's window), Ada (from
+    // Bo's), Cy, Owner
     assert.deepEqual(ada.who(), [
-      { name: "Bo", color: 1, state: "here" },
-      { name: "Cy", color: 3, state: "away" },
-      { name: "Owner", color: 4, state: "here" },
+      { name: "Bo", color: 1, state: "here", note: "a.md" },
+      { name: "Cy", color: 3, state: "away", note: "b.md" },
+      { name: "Owner", color: 4, state: "here", note: "a.md" },
     ]);
     assert.deepEqual(bo.who(), [
-      { name: "Ada", color: 2, state: "here" },
-      { name: "Cy", color: 3, state: "away" },
-      { name: "Owner", color: 4, state: "here" },
+      { name: "Ada", color: 2, state: "here", note: "a.md" },
+      { name: "Cy", color: 3, state: "away", note: "b.md" },
+      { name: "Owner", color: 4, state: "here", note: "a.md" },
     ]);
     assert.deepEqual(cy.who(), [
-      { name: "Ada", color: 2, state: "away" },
-      { name: "Bo", color: 1, state: "away" },
-      { name: "Owner", color: 4, state: "away" },
+      { name: "Ada", color: 2, state: "away", note: "a.md" },
+      { name: "Bo", color: 1, state: "away", note: "a.md" },
+      { name: "Owner", color: 4, state: "away", note: "a.md" },
     ]);
     assert.deepEqual(own.who(), [
-      { name: "Ada", color: 2, state: "here" },
-      { name: "Bo", color: 1, state: "here" },
-      { name: "Cy", color: 3, state: "away" },
+      { name: "Ada", color: 2, state: "here", note: "a.md" },
+      { name: "Bo", color: 1, state: "here", note: "a.md" },
+      { name: "Cy", color: 3, state: "away", note: "b.md" },
     ]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".malachite", "people.json"), "utf8")), [
       "Bo",
@@ -781,14 +782,26 @@ test("who is here: this note, another note, and never one's own; a colour to eac
     // Bo leaves the note: he is in no note now
     await bo.post("leave", { path: "a.md" });
     await until(() => ada.who().find((p) => p.name === "Bo")?.state === "away");
-    // two windows of one person are one person
+    assert.deepEqual(
+      ada.who().find((p) => p.name === "Bo"),
+      { name: "Bo", color: 1, state: "away" },
+    );
+    // two windows of one person in one note are one person; in two notes, one in each
     const cookie = await t.signIn("Di"),
       di1 = await t.window("Di", "di-window-1", { cookie }),
       di2 = await t.window("Di", "di-window-2", { cookie });
+    const di = () => ada.who().filter((p) => p.name === "Di");
     await di1.join("a.md");
+    await di2.join("a.md");
+    // the window that is still in no note is told of, too: wait for the one where both are in a.md
+    await until(() => di().length === 1 && di()[0].note === "a.md");
+    assert.deepEqual(di(), [{ name: "Di", color: 5, state: "here", note: "a.md" }]);
     await di2.join("b.md");
-    await until(() => ada.who().some((p) => p.name === "Di"));
-    assert.equal(ada.who().filter((p) => p.name === "Di").length, 1);
+    await until(() => di().length === 2 && di()[1].note === "b.md");
+    assert.deepEqual(di(), [
+      { name: "Di", color: 5, state: "here", note: "a.md" },
+      { name: "Di", color: 5, state: "away", note: "b.md" },
+    ]);
     assert.equal(
       di1.who().some((p) => p.name === "Di"),
       false,
@@ -802,13 +815,14 @@ test("who is here: this note, another note, and never one's own; a colour to eac
     const more: Awaited<ReturnType<typeof t.window>>[] = [];
     for (const name of ["Ed", "Fi", "Gu", "Ho", "Iz"])
       more.push(await t.window(name, `${name.toLowerCase()}-window-1`));
-    await until(() => own.who().length === 9);
+    await until(() => own.who().length === 10);
     assert.deepEqual(
       own.who().map((p) => [p.name, p.color]),
       [
         ["Ada", 2],
         ["Bo", 1],
         ["Cy", 3],
+        ["Di", 5],
         ["Di", 5],
         ["Ed", 1],
         ["Fi", 2],
@@ -858,16 +872,16 @@ test("a person who loses the connection is shown dashed for two minutes; one who
     await ada.join("a.md");
     await bo.join("a.md");
     await cy.join("b.md");
-    // Bo's connection goes without a word: still shown, without a connection, as one who had this note open
+    // Bo's connection goes without a word: still shown, without a connection, in the note he had open
     bo.close();
     await until(() => ada.who().find((p) => p.name === "Bo")?.state === "lost");
     assert.deepEqual(
       ada.who().find((p) => p.name === "Bo"),
-      { name: "Bo", color: 1, state: "lost", open: true },
+      { name: "Bo", color: 1, state: "lost", note: "a.md" },
     );
     assert.deepEqual(
       cy.who().find((p) => p.name === "Bo"),
-      { name: "Bo", color: 1, state: "lost" },
+      { name: "Bo", color: 1, state: "lost", note: "a.md" },
     );
     // for two minutes (here: goneMs), then not at all
     await sleep(400);
