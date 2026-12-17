@@ -66,7 +66,7 @@ type Session = {
   doc: Node;
   /** How many steps the document has had since `epoch`. */
   version: number;
-  log: { version: number; step: unknown }[];
+  log: { version: number; step: unknown; by: string }[];
   windows: Set<string>;
   /** The file as it was last read or written. */
   written: Buffer;
@@ -356,7 +356,8 @@ export class Live {
   }
 
   /** The steps a window made on `version` of `epoch`: taken in order when they are made on what the server has;
-   *  else the window is told what it missed, or given the text. */
+   *  else the window is told what it missed, each step with the window that made it (its own among them, when the
+   *  answer to its last steps never came), or given the text. */
   steps(
     body: { window?: unknown; path?: unknown; epoch?: unknown; version?: unknown; steps?: unknown },
     who: Who | null,
@@ -374,7 +375,7 @@ export class Live {
       if (version < s.version - s.log.length) return this.resync(s);
       return new Reply(409, {
         version: s.version,
-        steps: s.log.filter((l) => l.version > version).map((l) => ({ version: l.version, step: l.step })),
+        steps: s.log.filter((l) => l.version > version).map((l) => ({ version: l.version, step: l.step, by: l.by })),
       });
     }
     const from = s.version;
@@ -401,7 +402,7 @@ export class Live {
     const text = serialize(doc);
     if (split(text).props.sealed) return this.resync(s); // a seal is made by Seal, never by typing it in
     s.doc = doc;
-    for (const step of body.steps) s.log.push({ version: ++s.version, step });
+    for (const step of body.steps) s.log.push({ version: ++s.version, step, by: w.id });
     if (s.log.length > this.logMax) s.log.splice(0, s.log.length - this.logMax);
     const last = s.pending.at(-1);
     if (last && same(last.by, who)) last.text = text;

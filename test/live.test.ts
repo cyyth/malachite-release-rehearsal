@@ -249,7 +249,7 @@ test("two windows in one note: each change is taken once, in the order the serve
     });
     // Bo's change, made before Ada's came: it isn't taken. He is told what he missed, the same each time.
     const s2 = type(NOTE, "two", " by Bo"),
-      behind = { status: 409, json: { version: 1, steps: [{ version: 1, step: s1 }] } };
+      behind = { status: 409, json: { version: 1, steps: [{ version: 1, step: s1, by: ada.id }] } };
     assert.deepEqual(await bo.steps("a.md", 1, 0, [s2]), behind);
     assert.deepEqual(await bo.steps("a.md", 1, 0, [s2]), behind);
     // made on what the server has: taken, after Ada's
@@ -301,7 +301,7 @@ test("two changes made on the same version at once: the one the server took firs
     const first = x.status === 200 ? x : y,
       second = x.status === 200 ? y : x;
     assert.equal(first.status, 200);
-    assert.deepEqual(second, { status: 409, json: { version: 1, steps: [{ version: 1, step: s1 }] } });
+    assert.deepEqual(second, { status: 409, json: { version: 1, steps: [{ version: 1, step: s1, by: ada.id }] } });
     // no step with nothing in it: nothing is taken, and the version stays
     assert.deepEqual(await bo.steps("a.md", 1, 1, []), { status: 200, json: { version: 1 } });
     assert.deepEqual(await bo.steps("a.md", 1, 2, []), {
@@ -353,7 +353,7 @@ test("a paragraph one person deletes while another types in it goes, with their 
       mine = withSteps(NOTE, [typed]),
       gone = drop(NOTE, "two");
     assert.deepEqual((await ada.steps("a.md", 1, 0, [gone])).json, { version: 1 });
-    assert.deepEqual((await bo.steps("a.md", 1, 0, [typed])).json.steps, [{ version: 1, step: gone }]);
+    assert.deepEqual((await bo.steps("a.md", 1, 0, [typed])).json.steps, [{ version: 1, step: gone, by: ada.id }]);
     // Bo's words can't be put on the note any more: he keeps them, and they wait before Ada's part
     assert.deepEqual((await bo.post("keep", { path: "a.md", version: 0, text: mine })).json, { kept: true });
     // nobody may keep words for a note they haven't open
