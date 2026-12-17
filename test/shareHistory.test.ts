@@ -530,13 +530,20 @@ test("a view someone else changed is not written over while no version can be ma
 });
 
 test("every open route that isn't a read says how its change is kept, or that it changes no file", () => {
-  // what is in the trash isn't in a version; a checkpoint is one; a note's page goes to the browser that asked
+  // what is in the trash isn't in a version; a checkpoint is one; a note's page goes to the browser that asked; a live
+  // request changes no file: the note is written by live.ts, each person's part under their own name
   const NONE = new Set([
     "POST /api/trash/delete",
     "POST /api/trash/empty",
     "POST /api/versions/checkpoint",
     "POST /api/versions/keep",
     "POST /api/reader/note-html",
+    "POST /api/live/join",
+    "POST /api/live/steps",
+    "POST /api/live/keep",
+    "POST /api/live/here",
+    "POST /api/live/leave",
+    "POST /api/live/save",
   ]);
   const rest = Object.keys(OPEN).filter((r) => !r.startsWith("GET ") && !LINES.has(r) && !FILES.has(r) && !NONE.has(r));
   assert.deepEqual(rest, []);

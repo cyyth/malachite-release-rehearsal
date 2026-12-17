@@ -53,6 +53,13 @@ export const OPEN: Record<string, Fields> = {
   "GET /api/station": { read: ["path"] },
   "POST /api/upload": { write: ["path"] },
   "GET /api/log": {},
+  // live editing (live.ts): the note a window has open, the steps it made, the words it keeps; its being there
+  "POST /api/live/join": { write: ["path"] },
+  "POST /api/live/steps": { write: ["path"] },
+  "POST /api/live/keep": { write: ["path"] },
+  "POST /api/live/here": {},
+  "POST /api/live/leave": {},
+  "POST /api/live/save": { write: ["path"] },
   // the views: their routes take a view file's path and no other
   "GET /api/views": {},
   "PUT /api/view": { view: ["path"] },

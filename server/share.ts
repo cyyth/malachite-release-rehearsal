@@ -20,6 +20,7 @@ import { Doors } from "./shareDoors.ts";
 import { People, type Person, personName, SESSION_MS } from "./sharePeople.ts";
 import { closedPage, SIGN_IN, signInPage } from "./shareSignIn.ts";
 import { ANSWERS, checkFields, checkPath, openRoute, plainMessage } from "./shareRoutes.ts";
+import type { Live } from "./live.ts";
 import { actAs, type Check } from "./who.ts";
 
 // ── the address ──
@@ -96,6 +97,8 @@ export type ShareOf = {
   /** Whether a path is a file of the app's page (dist/). */
   isPage: (pathname: string) => boolean;
   answer: (req: http.IncomingMessage, res: http.ServerResponse, guest: Guest) => Promise<unknown>;
+  /** The live notes of the hub (live.ts): each window's stream is its own. */
+  live?: Live;
 };
 
 const answers = new Map(Object.entries(ANSWERS));
@@ -168,7 +171,10 @@ export class Share {
    *  typed there couldn't be saved any more. */
   private leave(who: Person[], e: Record<string, unknown>) {
     this.people.tell(who, e);
-    for (const p of who) p.streams.clear();
+    for (const p of who) {
+      p.streams.clear();
+      this.o.live?.drop({ name: p.name, guest: p.id });
+    }
   }
   /** Sign-ins that are over go: their time, or a new code. */
   private tidy() {
@@ -244,7 +250,14 @@ export class Share {
           });
           res.write(`: malachite\n\n${this.o.hello}`);
           person.streams.add(res);
-          req.on("close", () => person.streams.delete(res));
+          this.o.live?.open(res, new URL(req.url ?? "/", "http://x").searchParams.get("window"), {
+            name: person.name,
+            guest: person.id,
+          });
+          req.on("close", () => {
+            person.streams.delete(res);
+            this.o.live?.closed(res);
+          });
         },
       };
       // what the hub keeps of it is under their name
@@ -254,6 +267,7 @@ export class Share {
       };
       await actAs({ name: person.name, guest: person.id }, check, () => this.o.answer(req, res, guest));
     } catch (e) {
+      if (res.destroyed || res.socket?.destroyed) return; // they went away before the answer: nothing to say, and no error
       if (e instanceof HubError) return send(res, e.status, { error: this.withoutPlaces(e.message), id: e.id });
       console.error(`malachite: share: ${(e as Error).message}`);
       if (res.headersSent) res.destroy();
@@ -263,11 +277,7 @@ export class Share {
 
   /** The hub's folder, the user's home and Paperboat's in a message: by what they are, never where. */
   private withoutPlaces(s: string): string {
-    return s
-      .replaceAll(this.root + path.sep, "")
-      .replaceAll(this.root, "the hub")
-      .replaceAll(paperboatHome(), "Paperboat's folder")
-      .replaceAll(os.homedir(), "~");
+    return withoutPlaces(this.root, s);
   }
 
   private away(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -325,6 +335,15 @@ export class Share {
     });
     res.end();
   }
+}
+
+/** The hub's folder, the user's home and Paperboat's in a message: by what they are, never where. */
+export function withoutPlaces(root: string, s: string): string {
+  return s
+    .replaceAll(root + path.sep, "")
+    .replaceAll(root, "the hub")
+    .replaceAll(paperboatHome(), "Paperboat's folder")
+    .replaceAll(os.homedir(), "~");
 }
 
 const portOf = (s: http.Server) => (s.address() as net.AddressInfo | null)?.port ?? 0;

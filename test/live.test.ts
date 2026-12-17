@@ -1,0 +1,1054 @@
+// Live editing of a note in a hub shared with others (server/live.ts, server/routes/liveRoutes.ts, server/edits.ts):
+// what one window types shows in the others as it is typed, the server puts the changes in order and is the only one
+// that writes the file, each person's words are a version of their own, and who is here. The other computers are
+// 127.0.0.2, another address of this one; 127.0.0.1 is the computer that shares the hub.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { Fragment, type Node, Slice } from "prosemirror-model";
+import { ReplaceStep, Step } from "prosemirror-transform";
+import { Control } from "../server/control.ts";
+import { Edits } from "../server/edits.ts";
+import type { Version } from "../server/history.ts";
+import { History } from "../server/history.ts";
+import { Hub } from "../server/hub.ts";
+import { Live, type LiveTimes, type Presence } from "../server/live.ts";
+import { serve } from "../server/main.ts";
+import { cliIdle } from "../server/paperboatCli.ts";
+import { newCode, readCode } from "../server/shareCode.ts";
+import type { Who } from "../server/who.ts";
+import { parse, schema, serialize } from "../shared/noteDocument.ts";
+import { makeHub, tempDir } from "./browser.ts";
+import { standInCli } from "./standIn.ts";
+
+const THERE = "127.0.0.2";
+const skip = process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it";
+const tmp = tempDir("mlc-live-"),
+  home = path.join(tmp, "home");
+const was = { ...process.env };
+before(() => {
+  Object.assign(process.env, {
+    PAPERBOAT_HOME: home,
+    XDG_CONFIG_HOME: path.join(tmp, "config"),
+    PAPERBOAT_BIN: standInCli(tmp, [], home),
+  });
+});
+after(async () => {
+  await cliIdle();
+  process.env = was;
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const NOTE = "# Pump\n\none\n\ntwo\n\nthree\n";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (ok: () => boolean, ms = 6000) => {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await sleep(25);
+  assert.ok(ok(), "waited for something that didn't come");
+};
+
+// ── the changes a window makes, as the page sends them ──
+
+const place = (doc: Node, word: string, after: boolean) => {
+  let at = -1;
+  doc.descendants((node, pos) => {
+    if (at >= 0 || !node.isText || !node.text!.includes(word)) return;
+    at = pos + node.text!.indexOf(word) + (after ? word.length : 0);
+  });
+  assert.ok(at >= 0, `"${word}" is in the note`);
+  return at;
+};
+/** The step that types `add` right after `word` (`after` false: right before it), in the note `text`. */
+const type = (text: string, word: string, add: string, after = true) => {
+  const at = place(parse(text), word, after);
+  return new ReplaceStep(at, at, new Slice(Fragment.from(schema.text(add)), 0, 0)).toJSON();
+};
+/** The step that deletes the whole block whose text is `word`. */
+const drop = (text: string, word: string) => {
+  const doc = parse(text);
+  let from = -1,
+    to = -1;
+  doc.forEach((node, offset) => {
+    if (node.textContent === word) [from, to] = [offset, offset + node.nodeSize];
+  });
+  assert.ok(from >= 0, `the block "${word}" is in the note`);
+  return new ReplaceStep(from, to, Slice.empty).toJSON();
+};
+/** The note as it is once `steps` are made on `text`. */
+const withSteps = (text: string, steps: unknown[]) => {
+  let doc = parse(text);
+  for (const s of steps) doc = Step.fromJSON(schema, s).apply(doc).doc!;
+  return serialize(doc);
+};
+
+// ── a shared hub, and windows of it ──
+
+type Heard = Record<string, any>;
+let n = 0;
+async function shared(live: LiveTimes = {}, people?: string[]) {
+  const id = `h_live${++n}`,
+    root = makeHub(path.join(tmp, `hub${n}`), { id, name: `lab ${n}` });
+  fs.appendFileSync(path.join(root, ".malachite/hub.toml"), 'author = "Owner"\n');
+  if (people) fs.writeFileSync(path.join(root, ".malachite", "people.json"), JSON.stringify(people));
+  for (const [f, text] of [
+    ["a.md", NOTE],
+    ["b.md", "# B\n\nsecond\n"],
+    ["s.jl", "x = 1\n"],
+  ] as const)
+    fs.writeFileSync(path.join(root, f), text);
+  const times = { writeMs: 30, ...live },
+    timers: (NodeJS.Timeout | undefined)[] = [];
+  const app = serve(root, 0, new Control(path.join(tmp, "none.sock"), false), undefined, {
+    historyIdleMs: 3600_000,
+    share: { at: [{ ip: THERE, name: THERE }], cells: false },
+    live: times,
+  });
+  await new Promise((r) => app.server.once("listening", r));
+  const port = (app.server.address() as { port: number }).port;
+  await app.share!.listen(port);
+  const raw = (origin: string, cookie: string | undefined, method: string, url: string, body?: unknown) =>
+    fetch(origin + url, {
+      method,
+      headers: { origin, ...(cookie ? { cookie } : {}) },
+      ...(method === "GET" ? {} : { body: body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body ?? {}) }),
+    });
+  const signIn = async (name: string) => {
+    const origin = `http://${THERE}:${port}`,
+      r = await fetch(`${origin}/share/sign-in`, {
+        method: "POST",
+        headers: { origin },
+        body: new URLSearchParams({ name, code: readCode(root)! }),
+        redirect: "manual",
+      });
+    assert.equal(r.status, 303);
+    return r.headers.get("set-cookie")!.split(";")[0];
+  };
+  /** A window: its own event stream (`/events?window=`), and the live requests it makes. `own`: the hub's author's. */
+  const window = async (name: string, id: string, o: { own?: boolean; cookie?: string; beat?: boolean } = {}) => {
+    const host = o.own ? "127.0.0.1" : THERE,
+      origin = `http://${host}:${port}`,
+      cookie = o.own ? undefined : (o.cookie ?? (await signIn(name)));
+    const heard: Heard[] = [];
+    let ended = false,
+      rest = "",
+      req: http.ClientRequest | undefined;
+    await new Promise<void>((ok, no) => {
+      req = http.get(
+        {
+          host,
+          port,
+          path: `/events?window=${id}`,
+          headers: { host: `${host}:${port}`, ...(cookie ? { cookie } : {}) },
+          agent: false,
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          res.setEncoding("utf8").on("data", (d: string) => {
+            rest += d;
+            for (let cut = rest.indexOf("\n\n"); cut >= 0; cut = rest.indexOf("\n\n")) {
+              for (const line of rest.slice(0, cut).split("\n"))
+                if (line.startsWith("data: ")) heard.push(JSON.parse(line.slice(6)));
+              rest = rest.slice(cut + 2);
+            }
+            ok();
+          });
+          res.on("close", () => (ended = true));
+          res.on("error", () => {});
+        },
+      );
+      req.on("error", no);
+    });
+    const post = async (route: string, body: Record<string, unknown> = {}) => {
+      const r = await raw(origin, cookie, "POST", `/api/live/${route}`, { window: id, ...body });
+      return { status: r.status, json: (await r.json().catch(() => null)) as any };
+    };
+    // it answers the server's alive for as long as the test wants it there
+    const timer =
+      o.beat === false
+        ? undefined
+        : setInterval(() => void post("here").catch(() => {}), Math.max(50, (times.lostMs ?? 30_000) / 4)).unref();
+    timers.push(timer);
+    return {
+      id,
+      cookie,
+      post,
+      ended: () => ended,
+      of: (type: string) => heard.filter((e) => e.type === type),
+      who: () => (heard.filter((e) => e.type === "who").at(-1)?.people ?? []) as Presence[],
+      join: (p: string) => post("join", { path: p }),
+      steps: (p: string, epoch: number, version: number, steps: unknown[]) =>
+        post("steps", { path: p, epoch, version, steps }),
+      close: () => {
+        clearInterval(timer);
+        req?.destroy();
+      },
+    };
+  };
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, GIT_DIR: path.join(home, "hubs", id, "git"), GIT_WORK_TREE: root },
+    });
+  return {
+    root,
+    port,
+    app,
+    raw,
+    signIn,
+    window,
+    there: `http://${THERE}:${port}`,
+    /** A request from the computer that shares the hub. */
+    own: (method: string, url: string, body?: unknown) => raw(`http://127.0.0.1:${port}`, undefined, method, url, body),
+    text: (p = "a.md") => fs.readFileSync(path.join(root, p), "utf8"),
+    /** The note's versions, oldest first. */
+    versions: async () =>
+      (
+        (await (await raw(`http://127.0.0.1:${port}`, undefined, "GET", "/api/versions?path=a.md")).json())
+          .versions as Version[]
+      ).reverse(),
+    at: (v: Version) => git("show", `${v.id}:a.md`),
+    /** Each line of the note with its author, as Git says. */
+    blame: () =>
+      [...git("blame", "--line-porcelain", "HEAD", "--", "a.md").matchAll(/^author (.*)\n(?:[^\t].*\n)*\t(.*)$/gm)]
+        .filter((m) => m[2])
+        .map((m) => `${m[1]}: ${m[2]}`),
+    close: async () => {
+      for (const t of timers) clearInterval(t);
+      app.server.closeAllConnections();
+      await new Promise((r) => app.server.close(r));
+    },
+  };
+}
+
+test("two windows in one note: each change is taken once, in the order the server took it; the others hear it; the server writes the file", {
+  skip,
+}, async () => {
+  const t = await shared();
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1"),
+      cy = await t.window("Cy", "cy-window-1");
+    const a = await ada.join("a.md"),
+      b = await bo.join("a.md");
+    assert.deepEqual(a, { status: 200, json: { epoch: 1, version: 0, text: NOTE, sealed: false } });
+    assert.deepEqual(b, a);
+    const s1 = type(NOTE, "one", " by Ada");
+    assert.deepEqual(await ada.steps("a.md", 1, 0, [s1]), { status: 200, json: { version: 1 } });
+    await until(() => bo.of("live-steps").length === 1);
+    assert.deepEqual(bo.of("live-steps")[0], {
+      type: "live-steps",
+      path: "a.md",
+      epoch: 1,
+      from: 1,
+      version: 1,
+      steps: [s1],
+      by: ada.id,
+    });
+    // Bo's change, made before Ada's came: it isn't taken. He is told what he missed, the same each time.
+    const s2 = type(NOTE, "two", " by Bo"),
+      behind = { status: 409, json: { version: 1, steps: [{ version: 1, step: s1 }] } };
+    assert.deepEqual(await bo.steps("a.md", 1, 0, [s2]), behind);
+    assert.deepEqual(await bo.steps("a.md", 1, 0, [s2]), behind);
+    // made on what the server has: taken, after Ada's
+    assert.deepEqual(await bo.steps("a.md", 1, 1, [type(withSteps(NOTE, [s1]), "two", " by Bo")]), {
+      status: 200,
+      json: { version: 2 },
+    });
+    await until(
+      () =>
+        ada.of("live-steps").length === 1 &&
+        ada.of("live-saved").at(-1)?.version === 2 &&
+        bo.of("live-saved").at(-1)?.version === 2,
+    );
+    assert.equal(ada.of("live-steps")[0].by, bo.id);
+    const saved = { type: "live-saved", path: "a.md", epoch: 1, version: 2 };
+    assert.deepEqual([ada.of("live-saved").at(-1), bo.of("live-saved").at(-1)], [saved, saved]);
+    assert.equal(t.text(), "# Pump\n\none by Ada\n\ntwo by Bo\n\nthree\n");
+    // a window that hasn't the note open hears nothing of it
+    await sleep(100);
+    assert.deepEqual([cy.of("live-steps"), cy.of("live-saved")], [[], []]);
+    // a version each, with only their lines
+    const [first, ...rest] = await t.versions();
+    assert.equal(t.at(first), NOTE);
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [
+        ["Ada", "# Pump\n\none by Ada\n\ntwo\n\nthree\n"],
+        ["Bo", "# Pump\n\none by Ada\n\ntwo by Bo\n\nthree\n"],
+      ],
+    );
+    assert.deepEqual(t.blame(), ["Owner: # Pump", "Ada: one by Ada", "Bo: two by Bo", "Owner: three"]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("two changes made on the same version at once: the one the server took first comes first, the other is told what it missed", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada"),
+      s2 = type(NOTE, "one", " by Bo");
+    const [x, y] = await Promise.all([ada.steps("a.md", 1, 0, [s1]), bo.steps("a.md", 1, 0, [s2])]);
+    const first = x.status === 200 ? x : y,
+      second = x.status === 200 ? y : x;
+    assert.equal(first.status, 200);
+    assert.deepEqual(second, { status: 409, json: { version: 1, steps: [{ version: 1, step: s1 }] } });
+    // no step with nothing in it: nothing is taken, and the version stays
+    assert.deepEqual(await bo.steps("a.md", 1, 1, []), { status: 200, json: { version: 1 } });
+    assert.deepEqual(await bo.steps("a.md", 1, 2, []), {
+      status: 400,
+      json: { error: "the steps", id: "malachite.msg.bad-request" },
+    });
+  } finally {
+    await t.close();
+  }
+});
+
+test("two people in one line: the first one's words are a version before the second's", { skip }, async () => {
+  const t = await shared();
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " Ada");
+    await ada.steps("a.md", 1, 0, [s1]);
+    await bo.steps("a.md", 1, 1, [type(withSteps(NOTE, [s1]), "Ada", " Bo")]);
+    await until(() => ada.of("live-saved").length === 1);
+    assert.equal(t.text(), "# Pump\n\none Ada Bo\n\ntwo\n\nthree\n");
+    const [, ...rest] = await t.versions();
+    assert.deepEqual(
+      rest.map((v) => [v.author, /one.*/.exec(t.at(v))![0]]),
+      [
+        ["Ada", "one Ada"],
+        ["Bo", "one Ada Bo"],
+      ],
+    );
+    assert.deepEqual(t.blame().slice(0, 2), ["Owner: # Pump", "Bo: one Ada Bo"]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("a paragraph one person deletes while another types in it goes, with their words; the version before keeps them", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    // Bo types in "two", Ada deletes the paragraph: both changes are made on the same version
+    const typed = type(NOTE, "two", " hello"),
+      mine = withSteps(NOTE, [typed]),
+      gone = drop(NOTE, "two");
+    assert.deepEqual((await ada.steps("a.md", 1, 0, [gone])).json, { version: 1 });
+    assert.deepEqual((await bo.steps("a.md", 1, 0, [typed])).json.steps, [{ version: 1, step: gone }]);
+    // Bo's words can't be put on the note any more: he keeps them, and they wait before Ada's part
+    assert.deepEqual((await bo.post("keep", { path: "a.md", version: 0, text: mine })).json, { kept: true });
+    // nobody may keep words for a note they haven't open
+    const cy = await t.window("Cy", "cy-window-1");
+    assert.equal((await cy.post("keep", { path: "a.md", version: 0, text: mine })).status, 409);
+    await ada.post("leave", { path: "a.md" });
+    await bo.post("leave", { path: "a.md" });
+    assert.equal(t.text(), "# Pump\n\none\n\nthree\n");
+    const [first, ...rest] = await t.versions();
+    assert.equal(t.at(first), NOTE);
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [
+        ["Bo", mine],
+        ["Ada", "# Pump\n\none\n\nthree\n"],
+      ],
+    );
+  } finally {
+    await t.close();
+  }
+});
+
+test("words kept once the deletion is a version already: a version of their own after it, and nothing written", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 10 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const typed = type(NOTE, "two", " hello"),
+      mine = withSteps(NOTE, [typed]),
+      gone = "# Pump\n\none\n\nthree\n";
+    await ada.steps("a.md", 1, 0, [drop(NOTE, "two")]);
+    await until(() => ada.of("live-saved").length === 1);
+    // Bo was on a slow line: he hears of the deletion only now, and his words are kept all the same
+    assert.deepEqual((await bo.post("keep", { path: "a.md", version: 0, text: mine })).json, { kept: true });
+    assert.equal(t.text(), gone);
+    const [, ...rest] = await t.versions();
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [
+        ["Ada", gone],
+        ["Bo", mine],
+        ["Owner", gone], // the file as it is, under nobody's name, after the version that has the words
+      ],
+    );
+  } finally {
+    await t.close();
+  }
+});
+
+test("Edits: words typed where another deleted, kept before that person's version while it waits, after it once it is made", async () => {
+  const root = makeHub(path.join(tmp, "rescue"), { id: "h_rescue", name: "rescue" });
+  fs.appendFileSync(path.join(root, ".malachite/hub.toml"), 'author = "Owner"\n');
+  fs.writeFileSync(path.join(root, "a.md"), NOTE);
+  const hub = new Hub(root),
+    history = new History(hub),
+    edits = new Edits(hub, history),
+    ada: Who = { name: "Ada", guest: "g-ada" },
+    bo: Who = { name: "Bo", guest: "g-bo" },
+    write = (text: string) => hub.write("a.md", text),
+    commit = () => edits.version(),
+    gone = withSteps(NOTE, [drop(NOTE, "two")]),
+    mine = withSteps(NOTE, [type(NOTE, "two", " hello")]),
+    env = { ...process.env, GIT_DIR: path.join(home, "hubs", "h_rescue", "git"), GIT_WORK_TREE: root },
+    git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", env }),
+    story = () =>
+      git("log", "--reverse", "--format=%H%x09%an", "--", "a.md")
+        .trim()
+        .split("\n")
+        .map((l) => {
+          const [sha, who] = l.split("\t");
+          return [who, git("show", `${sha}:a.md`).replace(/\n$/, "")];
+        });
+  // Ada's deletion is written, and waits for its version; Bo's words go before it
+  edits.saves("a.md", [{ by: ada, text: gone }], () => {}, write);
+  edits.rescue("a.md", mine, bo, commit);
+  assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), gone);
+  assert.deepEqual(story(), [
+    ["Owner", NOTE.trimEnd()],
+    ["Bo", mine.trimEnd()],
+    ["Ada", gone.trimEnd()],
+  ]);
+  // the deletion is a version already (the last one): Bo's words are a version of their own after it, and the file
+  // as it is after that
+  edits.rescue("a.md", mine, bo, commit);
+  assert.deepEqual(story().slice(3), [
+    ["Bo", mine.trimEnd()],
+    ["Owner", gone.trimEnd()],
+  ]);
+  // words the file has already: nothing is kept
+  edits.rescue("a.md", gone, ada, commit);
+  assert.equal(story().length, 5);
+  assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), gone);
+});
+
+test("a window asks for the note to be saved now: what was typed is written at once, as a version of its own", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 }); // nothing is written by itself in this test
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada");
+    assert.deepEqual(await ada.steps("a.md", 1, 0, [s1]), { status: 200, json: { version: 1 } });
+    assert.equal(t.text(), NOTE, "not written by itself yet");
+    assert.deepEqual(await ada.post("save", { path: "a.md" }), { status: 200, json: { saved: true } });
+    assert.equal(t.text(), withSteps(NOTE, [s1]));
+    const saved = { type: "live-saved", path: "a.md", epoch: 1, version: 1 };
+    await until(() => ada.of("live-saved").length === 1 && bo.of("live-saved").length === 1);
+    assert.deepEqual([ada.of("live-saved")[0], bo.of("live-saved")[0]], [saved, saved]);
+    // nothing typed since: saved again is nothing to do, and no version comes of it
+    assert.deepEqual(await ada.post("save", { path: "a.md" }), { status: 200, json: { saved: true } });
+    await sleep(100);
+    assert.equal(ada.of("live-saved").length, 1);
+    const [first, ...rest] = await t.versions();
+    assert.equal(t.at(first), NOTE);
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [["Ada", "# Pump\n\none by Ada\n\ntwo\n\nthree\n"]],
+    );
+    // only the note the window has open
+    assert.equal((await ada.post("save", { path: "b.md" })).status, 409);
+  } finally {
+    await t.close();
+  }
+});
+
+test("the file is written once, after the last change; when the last window leaves; when the hub is closed", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 500 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " 1"),
+      once = withSteps(NOTE, [s1]),
+      s2 = type(once, "two", " 2"),
+      twice = withSteps(once, [s2]);
+    await ada.steps("a.md", 1, 0, [s1]);
+    await bo.steps("a.md", 1, 1, [s2]);
+    await until(() => ada.of("live-saved").length === 1);
+    await sleep(150);
+    assert.equal(ada.of("live-saved").length, 1, "one write for both changes");
+    assert.equal(t.text(), twice);
+    // a change, and Bo leaves: Ada still has the note open, so nothing is written yet
+    const s3 = type(twice, "three", " 3"),
+      thrice = withSteps(twice, [s3]);
+    await ada.steps("a.md", 1, 2, [s3]);
+    await bo.post("leave", { path: "a.md" });
+    await sleep(150);
+    assert.equal(t.text(), twice);
+    // Ada leaves too: written at once, and the note is let go
+    await ada.post("leave", { path: "a.md" });
+    assert.equal(t.text(), thrice);
+    assert.deepEqual((await ada.join("a.md")).json, { epoch: 1, version: 0, text: thrice, sealed: false });
+    // the hub is closed (another one opens): what was typed is written
+    const s4 = type(thrice, "one", " 4"),
+      four = withSteps(thrice, [s4]);
+    await ada.steps("a.md", 1, 0, [s4]);
+    const other = makeHub(path.join(tmp, "other"), { id: "h_other", name: "other" });
+    assert.equal((await t.own("POST", "/api/workspace", { path: other })).status, 200);
+    assert.equal(t.text(), four);
+  } finally {
+    await t.close();
+  }
+});
+
+test("a file that changes on disk: what was typed and not written is a version of its own first, then the note is read again", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada"),
+      outside = "# Pump\n\none from outside\n\ntwo\n\nthree\n";
+    await ada.steps("a.md", 1, 0, [s1]);
+    fs.writeFileSync(path.join(t.root, "a.md"), outside);
+    await until(() => ada.of("live-resync").length === 1 && bo.of("live-resync").length === 1);
+    const resync = { type: "live-resync", path: "a.md", epoch: 2, version: 0, text: outside };
+    assert.deepEqual([ada.of("live-resync")[0], bo.of("live-resync")[0]], [resync, resync]);
+    assert.equal(t.text(), outside);
+    const [first, ...rest] = await t.versions();
+    assert.equal(t.at(first), NOTE);
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [
+        ["Ada", withSteps(NOTE, [s1])],
+        ["Owner", outside],
+      ],
+    );
+    // the note goes on from what the file says; a step of the old document is not taken
+    const s2 = type(outside, "two", " by Bo");
+    assert.deepEqual((await bo.steps("a.md", 2, 0, [s2])).json, { version: 1 });
+    assert.equal((await ada.steps("a.md", 1, 1, [s1])).json.resync, true);
+    // the file is gone: the windows leave the note, and what Bo typed is a version
+    fs.rmSync(path.join(t.root, "a.md"));
+    await until(() => ada.of("live-gone").length === 1 && bo.of("live-gone").length === 1);
+    assert.deepEqual(ada.of("live-gone")[0], { type: "live-gone", path: "a.md" });
+    const kept = (await t.versions()).find((v) => v.author === "Bo");
+    assert.equal(t.at(kept!), withSteps(outside, [s2]), "what Bo typed is a version, though the file is gone");
+  } finally {
+    await t.close();
+  }
+});
+
+test("a route that writes a note others have open: what was typed is written first, then the route's change; the note is read again", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada"),
+      theirs = "# Pump\n\none by Ada and Bo\n\ntwo\n\nthree\n";
+    await ada.steps("a.md", 1, 0, [s1]);
+    const put = await t.raw(t.there, bo.cookie, "PUT", "/api/note?path=a.md", { text: theirs });
+    assert.equal(put.status, 200);
+    await until(() => ada.of("live-resync").length === 1 && bo.of("live-resync").length === 1);
+    assert.deepEqual(ada.of("live-resync")[0], {
+      type: "live-resync",
+      path: "a.md",
+      epoch: 2,
+      version: 0,
+      text: theirs,
+    });
+    assert.equal(t.text(), theirs);
+    await t.own("POST", "/api/versions/checkpoint", {});
+    const [, ...rest] = await t.versions();
+    assert.deepEqual(
+      rest.map((v) => [v.author, t.at(v)]),
+      [
+        ["Ada", withSteps(NOTE, [s1])],
+        ["Bo", theirs],
+      ],
+    );
+  } finally {
+    await t.close();
+  }
+});
+
+test("while a route writes the file, a change waits; once it has, the note is what the file says", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  const up = http.request({
+    host: THERE,
+    port: t.port,
+    path: "/api/upload?path=a.md&replace=1",
+    method: "POST",
+    agent: false,
+    headers: { host: `${THERE}:${t.port}`, origin: t.there, cookie: "" },
+  });
+  try {
+    const ada = await t.window("Ada", "ada-window-1");
+    up.setHeader("cookie", ada.cookie!);
+    await ada.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada");
+    await ada.steps("a.md", 1, 0, [s1]);
+    // a file is uploaded over the note, slowly: the request's body isn't whole yet
+    up.on("error", () => {}); // the test's own end
+    const answered = new Promise<number>((ok) =>
+      up.on("response", (r) => {
+        r.resume();
+        ok(r.statusCode!);
+      }),
+    );
+    up.write("half");
+    await sleep(200); // the server has the request by now, and holds the note while the file is written
+    const s2 = type(withSteps(NOTE, [s1]), "two", " by Ada");
+    assert.deepEqual(await ada.steps("a.md", 1, 1, [s2]), { status: 409, json: { busy: true, version: 1 } });
+    up.end("half");
+    assert.equal(await answered, 200);
+    await until(() => ada.of("live-resync").length === 1);
+    assert.deepEqual(ada.of("live-resync")[0], {
+      type: "live-resync",
+      path: "a.md",
+      epoch: 2,
+      version: 0,
+      text: "halfhalf",
+    });
+    assert.equal(t.text(), "halfhalf");
+  } finally {
+    up.destroy();
+    await t.close();
+  }
+});
+
+test("a sealed note is only looked at; one that is sealed or moved while open lets its windows go", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    fs.writeFileSync(path.join(t.root, "sealed.md"), "---\nsealed: 2026-01-01T00:00:00Z\n---\n\n# Sealed\n");
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    assert.deepEqual(await ada.join("sealed.md"), { status: 200, json: { sealed: true } });
+    assert.equal((await ada.steps("sealed.md", 1, 0, [])).status, 409);
+    // who is here is told all the same
+    await bo.join("b.md");
+    await until(() => bo.who().some((p) => p.name === "Ada" && p.state === "away"));
+    // a note that is open when it is sealed: what was typed is written first, then the windows leave it
+    await ada.join("a.md");
+    const s1 = type(NOTE, "one", " by Ada");
+    await ada.steps("a.md", 1, 0, [s1]);
+    await bo.join("a.md");
+    assert.equal((await t.own("POST", "/api/seal", { path: "a.md" })).status, 200);
+    await until(() => ada.of("live-gone").length === 1 && bo.of("live-gone").length === 1);
+    assert.match(t.text(), /^---\n[\s\S]*sealed:[\s\S]*one by Ada/);
+    // one that is moved
+    await bo.join("b.md");
+    assert.equal((await t.own("POST", "/api/move", { from: "b.md", to: "c.md" })).status, 200);
+    await until(() => bo.of("live-gone").length === 2);
+    assert.deepEqual(bo.of("live-gone")[1], { type: "live-gone", path: "b.md" });
+  } finally {
+    await t.close();
+  }
+});
+
+test("who is here: this note, another note, and never one's own; a colour to each name, kept in the hub; past five they go round", {
+  skip,
+}, async () => {
+  const t = await shared();
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1"),
+      cy = await t.window("Cy", "cy-window-1"),
+      own = await t.window("Owner", "own-window-1", { own: true });
+    await ada.join("a.md");
+    await bo.join("a.md");
+    await cy.join("b.md");
+    await own.join("a.md");
+    await until(
+      () =>
+        ada.who().some((p) => p.name === "Owner" && p.state === "here") &&
+        bo.who().some((p) => p.name === "Owner" && p.state === "here") &&
+        cy.who().length === 3 &&
+        own.who().length === 3,
+    );
+    // the order the names first came in: Bo (seen from Ada's window), Ada (from Bo's), Cy, Owner
+    assert.deepEqual(ada.who(), [
+      { name: "Bo", color: 1, state: "here" },
+      { name: "Cy", color: 3, state: "away" },
+      { name: "Owner", color: 4, state: "here" },
+    ]);
+    assert.deepEqual(bo.who(), [
+      { name: "Ada", color: 2, state: "here" },
+      { name: "Cy", color: 3, state: "away" },
+      { name: "Owner", color: 4, state: "here" },
+    ]);
+    assert.deepEqual(cy.who(), [
+      { name: "Ada", color: 2, state: "away" },
+      { name: "Bo", color: 1, state: "away" },
+      { name: "Owner", color: 4, state: "away" },
+    ]);
+    assert.deepEqual(own.who(), [
+      { name: "Ada", color: 2, state: "here" },
+      { name: "Bo", color: 1, state: "here" },
+      { name: "Cy", color: 3, state: "away" },
+    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".malachite", "people.json"), "utf8")), [
+      "Bo",
+      "Ada",
+      "Cy",
+      "Owner",
+    ]);
+    // Bo leaves the note: he is in no note now
+    await bo.post("leave", { path: "a.md" });
+    await until(() => ada.who().find((p) => p.name === "Bo")?.state === "away");
+    // two windows of one person are one person
+    const cookie = await t.signIn("Di"),
+      di1 = await t.window("Di", "di-window-1", { cookie }),
+      di2 = await t.window("Di", "di-window-2", { cookie });
+    await di1.join("a.md");
+    await di2.join("b.md");
+    await until(() => ada.who().some((p) => p.name === "Di"));
+    assert.equal(ada.who().filter((p) => p.name === "Di").length, 1);
+    assert.equal(
+      di1.who().some((p) => p.name === "Di"),
+      false,
+      "never one's own",
+    );
+    assert.equal(
+      di2.who().some((p) => p.name === "Di"),
+      false,
+    );
+    // past five people the colours go round
+    const more: Awaited<ReturnType<typeof t.window>>[] = [];
+    for (const name of ["Ed", "Fi", "Gu", "Ho", "Iz"])
+      more.push(await t.window(name, `${name.toLowerCase()}-window-1`));
+    await until(() => own.who().length === 9);
+    assert.deepEqual(
+      own.who().map((p) => [p.name, p.color]),
+      [
+        ["Ada", 2],
+        ["Bo", 1],
+        ["Cy", 3],
+        ["Di", 5],
+        ["Ed", 1],
+        ["Fi", 2],
+        ["Gu", 3],
+        ["Ho", 4],
+        ["Iz", 5],
+      ],
+    );
+  } finally {
+    await t.close();
+  }
+});
+
+test("a colour is kept with the name in the hub: a name already in it has the one it had", { skip }, async () => {
+  const t = await shared({}, ["Zoe", "Ada"]);
+  try {
+    await t.window("Ada", "ada-window-1");
+    await t.window("Bo", "bo-window-1");
+    const zoe = await t.window("Zoe", "zoe-window-1");
+    await zoe.join("a.md");
+    await until(() => zoe.of("who").length === 1 && zoe.who().length === 2);
+    assert.deepEqual(
+      zoe.who().map((p) => [p.name, p.color]),
+      [
+        ["Ada", 2],
+        ["Bo", 3],
+      ],
+    );
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".malachite", "people.json"), "utf8")), [
+      "Zoe",
+      "Ada",
+      "Bo",
+    ]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("a person who loses the connection is shown dashed for two minutes; one who closes the window isn't shown", {
+  skip,
+}, async () => {
+  const t = await shared({ lostMs: 200, goneMs: 800, sweepMs: 20 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1", { beat: false }),
+      cy = await t.window("Cy", "cy-window-1");
+    await ada.join("a.md");
+    await bo.join("a.md");
+    await cy.join("b.md");
+    // Bo's connection goes without a word: still shown, without a connection, as one who had this note open
+    bo.close();
+    await until(() => ada.who().find((p) => p.name === "Bo")?.state === "lost");
+    assert.deepEqual(
+      ada.who().find((p) => p.name === "Bo"),
+      { name: "Bo", color: 1, state: "lost", open: true },
+    );
+    assert.deepEqual(
+      cy.who().find((p) => p.name === "Bo"),
+      { name: "Bo", color: 1, state: "lost" },
+    );
+    // for two minutes (here: goneMs), then not at all
+    await sleep(400);
+    assert.equal(ada.who().find((p) => p.name === "Bo")?.state, "lost");
+    await until(() => !ada.who().some((p) => p.name === "Bo"));
+    // Cy closes her window, and says so first: she isn't shown at all
+    await cy.post("leave", { closing: true });
+    cy.close();
+    await until(() => !ada.who().some((p) => p.name === "Cy"));
+    // a window that doesn't answer is lost too, and its stream ends
+    const ed = await t.window("Ed", "ed-window-1", { beat: false });
+    await ed.join("a.md");
+    await until(() => ed.ended());
+    assert.equal(ada.who().find((p) => p.name === "Ed")?.state, "lost");
+    // a new code signs everybody out: nobody is here
+    const own = await t.window("Owner", "own-window-1", { own: true });
+    await until(() => own.who().some((p) => p.name === "Ada"));
+    newCode(t.root);
+    await until(() => !own.who().some((p) => p.name === "Ada") && ada.ended());
+  } finally {
+    await t.close();
+  }
+});
+
+test("only signed in, only one's own window, only a note, within limits", { skip }, async () => {
+  const t = await shared({ logMax: 3 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    const routes = ["join", "steps", "keep", "here", "leave", "save"];
+    for (const r of routes) {
+      // nobody signed in
+      const out = await t.raw(t.there, undefined, "POST", `/api/live/${r}`, { window: ada.id, path: "a.md" });
+      assert.deepEqual([out.status, (await out.json()).id], [401, "malachite.msg.share-sign-in"], r);
+      // another's window; one that was never opened
+      for (const window of [ada.id, "no-window-1"])
+        assert.deepEqual(await bo.post(r, { window, path: "a.md" }), {
+          status: 403,
+          json: { error: "only on the computer that shares this hub", id: "malachite.msg.share-closed" },
+        });
+      // a name no window has
+      for (const window of ["short", 7, null])
+        assert.equal((await bo.post(r, { window, path: "a.md" })).json.id, "malachite.msg.bad-request", r);
+    }
+    // a window whose stream is gone
+    bo.close();
+    let gone = await bo.post("here");
+    for (let i = 0; i < 100 && gone.status !== 409; i++) {
+      await sleep(25);
+      gone = await bo.post("here");
+    }
+    assert.equal(gone.status, 409);
+    // only notes, in the hub, that the person may change
+    await ada.join("a.md");
+    assert.deepEqual(
+      (await ada.join("s.jl")).json,
+      { error: "not a note", id: "malachite.msg.bad-request" },
+      "script files keep the save of today",
+    );
+    assert.equal((await ada.join("missing.md")).status, 404);
+    fs.mkdirSync(path.join(t.root, "packages/mine"), { recursive: true });
+    fs.writeFileSync(path.join(t.root, "packages/mine/package.toml"), 'name = "mine"\n');
+    for (const [p, refused] of [
+      ["../outside.md", "malachite.msg.outside-hub"],
+      ["/outside.md", "malachite.msg.file-not-found"], // read from the hub's folder, as every path is
+      [".malachite/hub.toml", "malachite.msg.share-hidden"],
+      ["packages/mine/a.md", "malachite.msg.share-packages"],
+    ] as const)
+      assert.equal((await ada.join(p)).json.id, refused, p);
+    // steps: what the server can't take
+    const s = type(NOTE, "one", " x");
+    for (const body of [
+      { version: 9, steps: [s] },
+      { version: -1, steps: [s] },
+      { version: 0, steps: "x" },
+      { version: 0, steps: Array(5001).fill(s) },
+    ])
+      assert.equal(
+        (await ada.post("steps", { path: "a.md", epoch: 1, ...body })).status,
+        400,
+        JSON.stringify(body).slice(0, 40),
+      );
+    // a step that can't be put on the note, or isn't one: the text is sent instead
+    const text = (r: { status: number; json: any }) => [
+      r.status,
+      r.json.resync,
+      r.json.epoch,
+      r.json.version,
+      r.json.text,
+    ];
+    const no = await ada.steps("a.md", 1, 0, [
+      new ReplaceStep(900, 900, new Slice(Fragment.from(schema.text("x")), 0, 0)).toJSON(),
+    ]);
+    assert.deepEqual(text(no), [409, true, 1, 0, NOTE]);
+    assert.deepEqual(text(await ada.steps("a.md", 1, 0, [{ stepType: "nope" }])), [409, true, 1, 0, NOTE]);
+    assert.deepEqual(text(await ada.steps("a.md", 2, 0, [s])), [409, true, 1, 0, NOTE], "another epoch");
+    // too far behind for the steps it missed: the text; as far as the log goes: the steps
+    for (let v = 0; v < 5; v++) assert.equal((await ada.steps("a.md", 1, v, [s])).status, 200);
+    assert.deepEqual(text(await ada.steps("a.md", 1, 0, [s])), [409, true, 1, 5, withSteps(NOTE, [s, s, s, s, s])]);
+    const some = await ada.steps("a.md", 1, 3, [s]);
+    assert.equal(some.status, 409);
+    assert.deepEqual(
+      some.json.steps.map((x: { version: number }) => x.version),
+      [4, 5],
+    );
+    // a body over 8 MB
+    const big = await t.raw(t.there, ada.cookie, "POST", "/api/live/steps", {
+      window: ada.id,
+      path: "a.md",
+      epoch: 1,
+      version: 5,
+      steps: [],
+      pad: "x".repeat(9 << 20),
+    });
+    assert.deepEqual([big.status, (await big.json()).id], [413, "malachite.msg.too-large"]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("too many requests: one window, and one person in two windows", { skip }, async () => {
+  const t = await shared({ perWindow: 5, perPerson: 100 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1", { beat: false });
+    for (let i = 0; i < 5; i++) assert.equal((await ada.post("here")).status, 200);
+    assert.deepEqual(await ada.post("here"), {
+      status: 429,
+      json: { error: "too many changes at once", id: "malachite.msg.live-too-many" },
+    });
+  } finally {
+    await t.close();
+  }
+  const u = await shared({ perWindow: 100, perPerson: 6 });
+  try {
+    const cookie = await u.signIn("Ada"),
+      one = await u.window("Ada", "ada-window-1", { cookie, beat: false }),
+      two = await u.window("Ada", "ada-window-2", { cookie, beat: false });
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await one.post("here")).status, 200);
+      assert.equal((await two.post("here")).status, 200);
+    }
+    assert.equal((await one.post("here")).status, 429, "the person's limit, whichever window");
+    assert.equal((await two.post("here")).status, 429);
+    const bo = await u.window("Bo", "bo-window-1", { beat: false });
+    assert.equal((await bo.post("here")).status, 200, "another person isn't held to it");
+  } finally {
+    await u.close();
+  }
+});
+
+test("a hub that isn't shared has no live editing: its notes are saved as they always were", async () => {
+  const root = makeHub(path.join(tmp, "alone"), { id: "h_alone", name: "alone" });
+  fs.writeFileSync(path.join(root, "a.md"), NOTE);
+  const app = serve(root, 0, new Control(path.join(tmp, "none.sock"), false));
+  await new Promise((r) => app.server.once("listening", r));
+  try {
+    const origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+    for (const r of ["join", "steps", "keep", "here", "leave"]) {
+      const x = await fetch(`${origin}/api/live/${r}`, {
+        method: "POST",
+        headers: { origin },
+        body: JSON.stringify({ window: "own-window-1", path: "a.md" }),
+      });
+      assert.deepEqual([x.status, (await x.json()).id], [404, "malachite.msg.live-off"], r);
+    }
+    assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), NOTE);
+  } finally {
+    app.server.closeAllConnections();
+    await new Promise((r) => app.server.close(r));
+  }
+});
+
+test("a note that can't be written: nothing is lost, the windows are told, and it is written when it can", async () => {
+  const root = makeHub(path.join(tmp, "held"), { id: "h_held", name: "held" });
+  fs.writeFileSync(path.join(root, "a.md"), NOTE);
+  const hub = new Hub(root),
+    history = new History(hub),
+    edits = new Edits(hub, history),
+    live = new Live({ hub: () => hub, edits: () => edits, commit: () => edits.version(), writeMs: 10 });
+  const fake = () => {
+    let text = "";
+    return {
+      res: { write: (s: string) => void (text += s), end: () => {} } as unknown as http.ServerResponse,
+      of: (type: string) =>
+        [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1])).filter((e) => e.type === type),
+    };
+  };
+  const ada: Who = { name: "Ada", guest: "g-ada" },
+    bo: Who = { name: "Bo", guest: "g-bo" },
+    a = fake(),
+    b = fake(),
+    own = fake();
+  try {
+    live.open(a.res, "ada-window-1", ada);
+    live.open(b.res, "bo-window-1", bo);
+    live.open(own.res, "own-window-1", null);
+    live.join({ window: "own-window-1", path: "a.md" }, null);
+    live.join({ window: "ada-window-1", path: "a.md" }, ada);
+    live.join({ window: "bo-window-1", path: "a.md" }, bo);
+    const write = hub.write.bind(hub);
+    hub.write = () => {
+      throw new Error(`EACCES: permission denied, open '${root}/a.md'`);
+    };
+    const s1 = type(NOTE, "one", " by Ada");
+    assert.deepEqual(live.steps({ window: "ada-window-1", path: "a.md", epoch: 1, version: 0, steps: [s1] }, ada), {
+      version: 1,
+    });
+    await until(() => a.of("live-held").length === 1 && b.of("live-held").length === 1);
+    assert.equal(
+      own.of("live-held")[0].why,
+      `EACCES: permission denied, open '${root}/a.md'`,
+      "as the hub's own computer is told",
+    );
+    for (const w of [a, b])
+      assert.equal(
+        w.of("live-held")[0].why,
+        "EACCES: permission denied, open 'a.md'",
+        "another computer is told no place on this one",
+      );
+    assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), NOTE);
+    // the note can be written again: what waited is written, once
+    hub.write = write;
+    const done = live.hold();
+    done();
+    assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), withSteps(NOTE, [s1]));
+    assert.deepEqual([a.of("live-saved").length, b.of("live-saved").length], [1, 1]);
+  } finally {
+    live.close();
+    live.stop();
+  }
+});

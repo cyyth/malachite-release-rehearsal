@@ -9,6 +9,8 @@ import { say } from "../shared/messages.ts";
 export const refusal = (s: { id: string; title: string }) => ({ error: s.title, id: s.id });
 
 export function send(res: http.ServerResponse, status: number, body: unknown) {
+  // nobody is there to read it: the window went away before the answer (an upload cut off, a closed tab)
+  if (res.destroyed || res.writableEnded || res.socket?.destroyed) return;
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
 }

@@ -53,6 +53,8 @@ export const LINES: ReadonlyMap<string, (url: URL, body: Record<string, unknown>
 ]);
 /** The file a save names, and the text it makes of the one that is there (undefined: none, it will be refused). */
 export type Save = { file: unknown; text: (was: string) => string | undefined };
+/** What someone wrote to a file in a row (live.ts): whose it is, and the file's text after it. */
+export type Part = { by: Who | null; text: string };
 /** Every other change to the hub's files: a version of its own, under the name of who made it. */
 export const FILES: ReadonlySet<string> = new Set([
   "POST /api/note",
@@ -148,6 +150,29 @@ function take(f: File, now: Buffer, by: By) {
     ...(!out.has(l) ? [l] : !l.by || key(l.by) !== key(by) ? [{ ...l, gone: by }] : []),
   ]);
   f.now = now;
+}
+
+/** The order the people's versions come in: one whose line another took away comes before that other, else as they
+ *  first saved since the last version. A circle (each took away a line of the other's) is left as it is. */
+function versionOrder(people: Map<string, By>, files: Iterable<File>): string[] {
+  const after = new Map<string, Set<string>>();
+  for (const f of files)
+    for (const l of f.lines) {
+      if (!l.by || !l.gone || key(l.by) === key(l.gone)) continue;
+      const k = key(l.by);
+      if (!after.has(k)) after.set(k, new Set());
+      after.get(k)!.add(key(l.gone));
+    }
+  const keys = [...people.keys()],
+    left = new Set(keys),
+    out: string[] = [];
+  while (left.size) {
+    const k = keys.find((x) => left.has(x) && ![...left].some((y) => after.get(y)?.has(x)));
+    if (k === undefined) return [...out, ...keys.filter((x) => left.has(x))];
+    out.push(k);
+    left.delete(k);
+  }
+  return out;
 }
 
 /** The file with only these people's changes since the last version, null: not there yet; with everyone's, as it is, to
@@ -311,6 +336,84 @@ export class Edits {
     this.mark(p, () => was, now, by);
   }
 
+  /** The file `rel` as several people wrote it in a row, each part written by `write` in its turn and kept as that
+   *  person's: what a live note's windows typed since its last write (live.ts). A part that takes another's words away
+   *  has a version of them first, and is not written when none can be made. The last part's version is made here. */
+  saves(rel: string, parts: Part[], commit: () => unknown, write: (text: string) => void): void {
+    for (const part of parts)
+      this.save(
+        rel,
+        { file: rel, text: () => part.text },
+        part.by,
+        commit,
+        () => (write(part.text), Promise.resolve()), // a failure to write is thrown here, as a save's own
+      );
+    commit();
+  }
+
+  /** The file `rel` as several people wrote it in a row, in order: a version for each of them, and nothing written.
+   *  `was`: the file before the first part, where nothing is recorded of it yet (else the parts follow what is).
+   *  live.ts keeps this way what was typed when the file changed on disk, and words typed where somebody else deleted. */
+  asVersions(rel: string, parts: Part[], commit: () => unknown, was: Buffer | null): void {
+    const f = this.files.get(rel) ?? opened(was);
+    for (const part of parts) {
+      const by = this.by(part.by);
+      take(f, Buffer.from(part.text, "utf8"), by);
+      this.people.set(key(by), by);
+    }
+    this.files.set(rel, f);
+    // the file isn't on disk any more (a note's file was removed while it was open): what was typed is the version, and
+    // its going the next one
+    const gone = !this.read(rel);
+    if (gone) this.held = rel;
+    try {
+      commit();
+    } finally {
+      if (gone) this.held = "";
+    }
+    if (this.failed) throw notKept(rel, this.history, this.why);
+  }
+
+  /** The words `by` typed where somebody else deleted, kept as a version of their own (live.ts). What was written to
+   *  the file since the last version is a version too: after the words when that is one other person's (their lines can
+   *  be told from the words), else before them. Nothing is written. */
+  rescue(rel: string, text: string, by: Who | null, commit: () => unknown): void {
+    const f = this.files.get(rel);
+    if (f?.now.equals(Buffer.from(text, "utf8"))) return; // the file has them already
+    const mine = key(this.by(by)),
+      theirs = f
+        ? [
+            ...new Set(
+              f.lines
+                .flatMap((l) => [l.by, l.gone])
+                .filter((b) => b !== undefined)
+                .map(key),
+            ),
+          ]
+        : [];
+    if (f && theirs.length === 1 && theirs[0] !== mine) {
+      const start = f.start,
+        line = f.lines.find((l) => l.by !== undefined || l.gone !== undefined)!,
+        other = (line.by ?? line.gone)!.who;
+      this.files.delete(rel);
+      this.asVersions(
+        rel,
+        [
+          { by, text },
+          { by: other, text: f.now.toString("utf8") },
+        ],
+        commit,
+        start,
+      );
+    } else {
+      if (theirs.length) {
+        commit();
+        if (this.failed) throw notKept(rel, this.history, this.why);
+      }
+      this.asVersions(rel, [{ by, text }], commit, this.read(rel));
+    }
+  }
+
   /** Versions of whatever changed, one for each person; the last one's id, or null when nothing did. `rest`: whose the
    *  changes are that were no one's save here. */
   version(rest?: Who): string | null {
@@ -338,8 +441,10 @@ export class Edits {
     }
     const is = new Map([...files].map(([rel, f]) => [rel, f.start])),
       steps: Step[] = [{ by: rest, files: new Map(is) }],
-      done = new Set<string>();
-    for (const [k, by] of people) {
+      done = new Set<string>(),
+      all = versionOrder(people, files.values());
+    for (const k of all) {
+      const by = people.get(k)!;
       done.add(k);
       const step: Step = { by: by.who ?? undefined, files: new Map() };
       for (const [rel, f] of files) {
@@ -351,8 +456,7 @@ export class Edits {
       }
       steps.push(step);
     }
-    const all = [...people.keys()],
-      made = new Set<string>();
+    const made = new Set<string>();
     this.failed = true;
     let id: string | null;
     try {
