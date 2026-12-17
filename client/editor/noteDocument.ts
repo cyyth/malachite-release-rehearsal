@@ -18,7 +18,7 @@ import { tableNodes } from "prosemirror-tables";
 import { split } from "../../shared/frontmatter.ts";
 import { guideLink, guideStart } from "../../shared/reader/guides.ts";
 import { wikiLink } from "../../shared/wikilink.ts";
-import { formatTable, type Align, type Table } from "../pipeTable.ts";
+import { cells, formatTable, type Align, type Table } from "../pipeTable.ts";
 /** The comment after a table that keeps its columns' widths (pipeTable.ts WIDTHS). */
 const TABLE_WIDTHS = /^<!-- table widths: ([\w ]+) -->$/;
 
@@ -191,6 +191,19 @@ const mathBlock: Parameters<typeof md.block.ruler.before>[2] = (state, start, en
   return true;
 };
 md.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph", "reference", "blockquote", "list"] });
+// markdown-it cuts a row longer than the head, so the grid, writing the table again, would lose those words: they go
+// into the row's last cell, as in the source's table (pipeTable.ts)
+md.core.ruler.after("block", "long_rows", (state) => {
+  const lines = state.src.split("\n");
+  state.tokens.forEach((t, i) => {
+    if (t.type !== "tr_open" || state.tokens[i + 1].type !== "td_open") return;
+    let end = i + 1;
+    while (state.tokens[end].type !== "tr_close") end++;
+    const n = (end - i - 1) / 3, // td_open, inline, td_close
+      line = lines[t.map![0]].replace(/^[\s>]*/, ""); // a quote's marks
+    if (cells(line).length > n) state.tokens[end - 2].content = cells(line, n)[n - 1];
+  });
+});
 
 /** Inline text the serializer must not touch, kept whole: a wikilink or an embed, inline math, a backslash escape,
  *  and any [bracketed] text that isn't an inline link (a footnote [^1], a task box [ ], a reference link [a][b]). */

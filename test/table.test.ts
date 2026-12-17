@@ -211,3 +211,33 @@ test("a lone quote in a paste is text, not the start of a cell that swallows the
   assert.deepEqual(tsv('"Hi" she said\tx'), [['"Hi" she said', "x"]], "a quote that doesn't end the cell");
   assert.deepEqual(tsv('"a\tb"\tc'), [["a\tb", "c"]], "a real quoted cell still is one");
 });
+
+test("a row longer than the head keeps every word in its last cell (#567), and so does the grid's", async () => {
+  const { parse, schema, serialize, tableNode, tableOf } = await import("../client/editor/noteDocument.ts");
+  const long = (row: string) => `| a | b |\n| - | - |\n${row}`;
+  const last = (row: string) => parseTable(lines(long(row))).rows[0][1];
+  assert.equal(last("| 1 | 2 | precious words"), "2 precious words");
+  assert.equal(last("| 1 | 2 | three |  | four |"), "2 three four");
+  assert.equal(last("| 1 |   | words"), "words");
+  assert.equal(last("| 1 | 2 |   |"), "2");
+  assert.equal(last("| 1 | x\\|y | p\\|q"), "x|y p|q", "escaped pipes stay");
+  assert.equal(last("| 1 | 2 | `ls | wc` and ``a|`b``"), "2 `ls | wc` and ``a|`b``", "pipes in code stay");
+  assert.equal(formatTable(parseTable(lines(long("1 | 2 | 3")))), "| a   | b   |\n| --- | --- |\n| 1   | 2 3 |");
+
+  // the grid: untouched, the text as it was; written again (a cell edited, a row added), no word gone
+  for (const [pre, first] of [
+    ["", ""],
+    ["> ", "> "],
+    ["  ", "- "],
+  ]) {
+    const src = `${first}| a | b |\n${pre}| - | - |\n${pre}| 1 | 2 | precious words\n`,
+      doc = parse(src);
+    assert.equal(serialize(doc), src);
+    let table = doc.firstChild!;
+    while (table.type !== schema.nodes.table) table = table.firstChild!;
+    const t = tableOf(table);
+    assert.deepEqual(t.rows, [["1", "2 precious words"]], JSON.stringify(src));
+    const written = serialize(schema.nodes.doc.create(doc.attrs, tableNode(insertRow(t, 1), table.attrs)));
+    assert.match(written, /\| 1 +\| 2 precious words \|/);
+  }
+});

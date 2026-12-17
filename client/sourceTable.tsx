@@ -95,7 +95,8 @@ function commitText(view: EditorView, n: T.Table, next: { r: number; c: number }
   if (!a) return;
   write(view, a.from, a.text, T.formatTable(n));
   const line = view.state.doc.line(a.first + (next.r < 0 ? 0 : next.r + 2)),
-    [, end] = T.cellSpan(line.text, next.c);
+    // the cursor past a long row's last column: its words are in that column now
+    [, end] = T.cellSpan(line.text, Math.min(next.c, n.head.length - 1));
   view.dispatch({ selection: { anchor: line.from + end } });
 }
 

@@ -19,9 +19,14 @@ const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const WIDTHS = /^<!-- table widths: ([\w ]+) -->$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 
+/** In cells joined by line breaks: a code span, kept whole, else a break and the space around it. */
+const JOIN = /(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|\s*\n\s*/g;
+
 /** A row's cells, as GFM splits it: on the pipes that aren't escaped (an odd run of backslashes before a pipe escapes
- *  it, and the cell keeps the run less one: `\|` is `|`, `\\\|` is `\\|`), the outer ones dropped. */
-export function cells(line: string): string[] {
+ *  it, and the cell keeps the run less one: `\|` is `|`, `\\\|` is `\\|`), the outer ones dropped. A row of more
+ *  than `max` cells (words typed after its last pipe) keeps them all, in its last one, one space between: GFM would
+ *  drop them, and the table written back would lose them. A pipe inside a code span there stays a pipe. */
+export function cells(line: string, max = Infinity): string[] {
   const out: string[] = [];
   let cur = "",
     last = -1;
@@ -45,6 +50,10 @@ export function cells(line: string): string[] {
   out.push(cur);
   if (line.trimStart().startsWith("|")) out.shift();
   if (last >= 0 && !line.slice(last + 1).trim() && out.length > 1) out.pop();
+  if (out.length > max) {
+    const over = out.splice(max - 1).join("\n");
+    out.push(over.replace(JOIN, (m, code) => (code ? m.replaceAll("\n", "|") : " ")));
+  }
   return out.map((s) => s.trim());
 }
 
@@ -93,7 +102,8 @@ export function findTables(lines: readonly string[]): { from: number; to: number
   return out;
 }
 
-/** A table's lines (as findTables found them) as its grid; short rows are padded, long ones cut, as GFM reads them. */
+/** A table's lines (as findTables found them) as its grid; short rows are padded, as GFM reads them; a long
+ *  one's extra cells go into its last (cells()). */
 export function parseTable(lines: readonly string[]): Table {
   const head = cells(lines[0]),
     n = head.length;
@@ -108,7 +118,7 @@ export function parseTable(lines: readonly string[]): Table {
     width = head.map((_, c) => +(w[1].split(" ")[c] ?? 0) || 0);
   }
   const rows = body.map((l) => {
-    const r = cells(l).slice(0, n);
+    const r = cells(l, n);
     while (r.length < n) r.push("");
     return r;
   });

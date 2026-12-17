@@ -124,6 +124,22 @@ test("a table in its source: the toolbar, Tab and Enter keep it an aligned GFM t
       "the toolbar: Left on the cursor's column (the level's)",
     );
     await shoot(page, "edit");
+    // words typed after a row's last pipe are kept, in its last cell (#567): Enter, Tab, Shift Tab
+    for (const [key, word] of [
+      ["Enter", "one"],
+      ["Tab", "two"],
+      ["Shift+Tab", "three"],
+    ]) {
+      const fill = (await page.locator(".cm-line", { hasText: "Fill" }).boundingBox())!;
+      await page.mouse.click(fill.x + 30, fill.y + fill.height / 2);
+      await page.locator(".cm-tcell", { hasText: "Fill" }).waitFor(); // the cursor is in that row
+      await page.keyboard.press("End");
+      await page.keyboard.type(` ${word} |`);
+      await page.keyboard.press(key);
+      await saved(({ t }) => t.rows[0][2].endsWith(` ${word}`), `${key} keeps the words after the last pipe`);
+    }
+    assert.equal(tableIn(read()).t.rows[0][2], "42 one two three");
+    await shoot(page, "kept");
     await command(page, "Back to the note");
     await grid.waitFor();
 
