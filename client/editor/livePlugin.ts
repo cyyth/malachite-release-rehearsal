@@ -259,14 +259,33 @@ export function resync(state: EditorState, theirs: Theirs): { tr: Transaction; l
 export function whole(state: EditorState, theirs: Theirs): Transaction {
   const live = liveKey.getState(state);
   if (!live) throw new Error("live editing: the note has no live state");
-  const doc = parse(theirs.text),
-    tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
+  return become(state, parse(theirs.text), {
+    joined: { epoch: theirs.epoch, version: theirs.version, unconfirmed: [], written: theirs.version },
+  });
+}
+
+/**
+ * The window gives up what it typed and the server hasn't taken: the transaction that takes it back, so that the note
+ * is what the others have. null: the note has no live state, or one of the steps doesn't fit (which can't be).
+ */
+export function giveUp(state: EditorState): Transaction | null {
+  const live = liveKey.getState(state);
+  if (!live) return null;
+  const out = state.tr;
+  if (!back(out, live.unconfirmed)) return null;
+  return become(state, out.doc, {
+    joined: { epoch: live.epoch, version: live.version, unconfirmed: [], written: live.written },
+  });
+}
+
+/** The note becomes `doc`, and nothing of what was typed here is put on it: the session has kept what was typed here
+ *  as a version of its own first (`whole`), or gives it up (`giveUp`). */
+function become(state: EditorState, doc: Node, joined: LiveMeta): Transaction {
+  const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
   for (const name of Object.keys(schema.nodes.doc.spec.attrs ?? {}))
     if (JSON.stringify(state.doc.attrs[name]) !== JSON.stringify(doc.attrs[name]))
       tr.setDocAttribute(name, doc.attrs[name]);
-  tr.setMeta("addToHistory", false).setMeta(liveKey, {
-    joined: { epoch: theirs.epoch, version: theirs.version, unconfirmed: [], written: theirs.version },
-  } satisfies LiveMeta);
+  tr.setMeta("addToHistory", false).setMeta(liveKey, joined);
   // the note is another one now: what was typed before has no place in it that it could be taken back from
   const h = historyOf(state);
   if (h) {

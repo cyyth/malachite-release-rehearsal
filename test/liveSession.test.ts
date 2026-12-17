@@ -149,6 +149,8 @@ class Win {
   /** Routes whose answer is lost after the server has taken the request. */
   drop = new Set<string>();
   asks: string[] = [];
+  /** Everything the server wrote to its stream. */
+  heard: Record<string, any>[] = [];
   who: Who;
   world: World;
   id: string;
@@ -202,7 +204,10 @@ class Win {
   deliver() {
     // nothing reaches a window without a connection; what it missed comes with its next join
     if (!this.online) return void (this.stream.events.length = 0);
-    for (const e of this.stream.events.splice(0)) this.session.event(e);
+    for (const e of this.stream.events.splice(0)) {
+      this.heard.push(e);
+      this.session.event(e);
+    }
   }
   /** The caret after `word` (or `into` it), and `words` typed there. */
   type(words: string, word: string, into = word.length): this {
@@ -636,5 +641,110 @@ test("a note that is sealed while it is open lets its windows go", async () => {
   world.outside("---\nsealed: 2026-01-01T00:00:00Z\n---\n\nalpha\n");
   await world.tick();
   assert.equal(a.status.gone, true);
+  world.stop();
+});
+
+/** Whom a window was last told is here, by name. */
+const told = (w: Win, name: string) =>
+  (w.heard.filter((e) => e.type === "who").at(-1)?.people as { name: string; state: string }[] | undefined)?.find(
+    (p) => p.name === name,
+  )?.state;
+
+test("another note shows: what was typed goes to the server, the window leaves the note, and joins it again when it shows", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.type(" one", "alpha");
+  a.session.part();
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "steps", "leave"]);
+  assert.equal(b.text, "alpha one\n\nbeta\n\ngamma\n");
+  assert.equal(told(b, "Ada"), "away");
+  // the session keeps the note and its history: showing it again joins it once more
+  a.session.show();
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "steps", "leave", "join"]);
+  assert.equal(told(b, "Ada"), "here");
+  // what Bo typed meanwhile comes in, and Ctrl Z still takes back what Ada typed, and only that
+  b.type(" two", "beta");
+  await world.tick();
+  assert.equal(a.text, "alpha one\n\nbeta two\n\ngamma\n");
+  a.undo();
+  assert.equal(a.text, "alpha\n\nbeta two\n\ngamma\n");
+  world.stop();
+});
+
+test("words typed without a connection in a note that no longer shows: sent when the connection is back, and the window leaves then", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.offline();
+  a.type(" lost", "alpha");
+  assert.equal(a.head, "not sent");
+  a.session.part();
+  await world.tick();
+  // nothing went out, and the window is still in the note: the words keep it there
+  assert.deepEqual(a.asks, ["join"]);
+  a.back();
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "join", "steps", "leave"]);
+  assert.equal(b.text, "alpha lost\n\nbeta\n\ngamma\n");
+  assert.equal(a.head, "saved");
+  assert.equal(told(b, "Ada"), "away");
+  world.stop();
+});
+
+test("the note shows again while the window is leaving it: it stays, and is joined once", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  const leaving = a.session.part();
+  a.session.show();
+  await leaving;
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "join"]);
+  assert.equal(told(b, "Ada"), "here");
+  // and when the leave was already on its way: it comes first, the join after it
+  a.session.part();
+  await turn();
+  a.session.show();
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "join", "leave", "join"]);
+  assert.equal(told(b, "Ada"), "here");
+  world.stop();
+});
+
+test("a note that no longer shows isn't joined again when the connection comes back", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  a.session.part();
+  await world.tick();
+  a.offline();
+  a.back();
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "leave"]);
+  world.stop();
+});
+
+test("what was typed without a connection is given up: the note is what the server has, and the window leaves", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  a.offline();
+  a.type(" mine", "alpha");
+  a.session.drop();
+  await world.tick();
+  assert.equal(a.text, NOTE);
+  assert.equal(b.text, NOTE);
+  assert.deepEqual(a.live.unconfirmed, []);
+  assert.deepEqual(a.asks, ["join", "leave"]);
+  // nothing of it is left to take back
+  a.undo();
+  assert.equal(a.text, NOTE);
   world.stop();
 });

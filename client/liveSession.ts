@@ -10,6 +10,7 @@ import {
   type LiveMeta,
   type LiveState,
   type Theirs,
+  giveUp,
   liveKey,
   livePlugin,
   receive,
@@ -103,6 +104,11 @@ export class LiveSession {
   private restarting: Promise<boolean> | undefined;
   private refusals = 0;
   private closing: Promise<void> | undefined;
+  /** The window shows another note: it leaves this one as soon as nothing waits here. */
+  private parked = false;
+  /** The server has this window in the note. */
+  private here = false;
+  private leaving: Promise<void> | undefined;
   private readonly heard = new Set<(status: LiveStatus) => void>();
   private readonly watched = new Set<(text: string) => void>();
   private last: LiveStatus | undefined;
@@ -129,9 +135,49 @@ export class LiveSession {
     return liveKey.getState(this.state)!;
   }
 
-  /** Joins the note. */
+  /** Joins the note: the window shows it. */
   start() {
+    if (this.parked) return;
     void this.settle();
+  }
+
+  /** The window shows the note again: it joins it once more. */
+  show() {
+    if (this.ended) return;
+    this.parked = false;
+    this.start();
+  }
+
+  /**
+   * The window shows another note: what was typed goes to the server, and the window leaves the note. The session
+   * stays, with its note and history, for when the note shows again. Words that can't be sent keep the window in the
+   * note until they are (`again`).
+   */
+  part(): Promise<void> {
+    if (this.ended || this.closing) return Promise.resolve();
+    this.parked = true;
+    return this.leave();
+  }
+  private leave(): Promise<void> {
+    if (!this.leaving) this.leaving = this.go().finally(() => void (this.leaving = undefined));
+    return this.leaving;
+  }
+  private async go() {
+    await this.settling; // a join on its way: this window's way into the note
+    if (this.ended || !this.here) return;
+    if (this.wanted()) await Promise.race([this.pump(), this.wait(this.slowMs)]);
+    // shown again while it was leaving: it stays
+    if (this.ended || !this.here || !this.parked) return;
+    // words that couldn't be sent keep the window in the note until they are (after())
+    if (this.live.unconfirmed.length || this.keeping.length) return;
+    try {
+      await this.ask("leave", { window: this.window, path: this.path });
+    } catch {
+      /* nothing answers: the server lets the window go when its stream closes */
+    }
+    this.here = false;
+    // all of it is the server's now, and it writes the file: nothing of this note waits here any more
+    this.set({ written: this.live.version });
   }
 
   /** The state a view of the note starts from: the session's, with the view's own plugins on it. */
@@ -210,13 +256,15 @@ export class LiveSession {
     if (this.ended || this.closing) return;
     if (!this.connected()) return this.away();
     this.set({ closed: false });
+    // a note that no longer shows is joined again only for the words that wait in it
+    if (this.parked && !this.pending) return;
     void this.settle();
     void this.keepAgain();
   }
 
   /** What the server says of this note (live-steps, live-resync, live-saved, live-held, live-gone). */
   event(e: Record<string, any>) {
-    if (this.ended || e.path !== this.path) return;
+    if (this.ended || !this.here || e.path !== this.path) return;
     if (e.type === "live-steps") this.came(e as { epoch: number; from: number; version: number; steps: unknown[] });
     else if (e.type === "live-resync") {
       void this.restart(e as Theirs).then(() => this.after());
@@ -249,6 +297,19 @@ export class LiveSession {
     if (got.lost) this.lost(live.version, got.lost);
   }
 
+  /** Words typed here that the server hasn't taken yet. */
+  get pending(): boolean {
+    return this.live.unconfirmed.length > 0 || this.keeping.length > 0;
+  }
+
+  /** What was typed here and not sent is given up: the note is what the server has, and the session ends. */
+  drop() {
+    if (this.ended) return;
+    const got = giveUp(this.state);
+    if (got) this.put(got);
+    void this.close();
+  }
+
   /** Ctrl S: what was typed is written to the file now. */
   async save(): Promise<{ saved: boolean; why?: string }> {
     if (this.ended) return { saved: false };
@@ -278,15 +339,18 @@ export class LiveSession {
     if (!this.closing)
       this.closing = (async () => {
         if (!closing && !this.ended) {
-          if (!this.joined) await this.settle();
+          // a note that no longer shows isn't joined again just to leave it
+          if (!this.joined && !this.parked) await this.settle();
           await Promise.race([this.pump(), this.wait(this.slowMs)]);
         }
         this.ended = true;
+        if (!this.here) return;
         try {
           await this.ask("leave", { window: this.window, path: this.path, closing }, closing);
         } catch {
           /* nothing answers: the server lets the window go when its stream closes */
         }
+        this.here = false;
       })();
     return this.closing;
   }
@@ -299,6 +363,9 @@ export class LiveSession {
     return this.settling;
   }
   private async join() {
+    // shown again while it was leaving: one after the other, so that the leave doesn't come after the join
+    await this.leaving;
+    if (this.ended) return;
     if (!this.connected()) return this.away();
     let j: Answer;
     try {
@@ -310,7 +377,7 @@ export class LiveSession {
     this.refusals = 0;
     const b = j.body ?? {},
       first = !this.joined;
-    this.joined = true;
+    this.joined = this.here = true;
     if (b.sealed) {
       this.sealed = true;
       return;
@@ -481,7 +548,7 @@ export class LiveSession {
 
   private wanted(): boolean {
     return (
-      this.joined &&
+      this.here &&
       !this.sealed &&
       !this.ended &&
       !this.settling &&
@@ -493,6 +560,17 @@ export class LiveSession {
   }
   private after() {
     this.kick();
+    // a note that no longer shows, with nothing left to send: the window leaves it
+    if (
+      this.parked &&
+      this.here &&
+      this.connected() &&
+      !this.settling &&
+      !this.restarting &&
+      !this.leaving &&
+      !this.pending
+    )
+      void this.leave();
     const s = this.status(),
       l = this.last;
     if (
