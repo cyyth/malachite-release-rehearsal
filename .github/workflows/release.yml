@@ -62,14 +62,13 @@ jobs:
         with: { name: release-darwin-arm64, path: "${{ env.TARBALL }}", if-no-files-found: error }
 
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
-  # pass (paperboat-examples journeys/), so a failure stops the release here. Linux's archive only: they run on Linux
-  # (pinned at paperboat-examples dev d337e7e, after #112: my-hub's .gitignore keeps .malachite/views in Git; #106: they install a release's Linux archive only)
+  # pass (paperboat journeys/), so a failure stops the release here. Linux's archive only: they run on Linux
   journeys:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat-examples/.github/workflows/journeys.yml@d337e7e370ecea28506793730143e937f074319b
-    with: { app: malachite, artifacts: release, ref: d337e7e370ecea28506793730143e937f074319b }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@ed483a3218b1df52b674b304ccd8bad4bab95b8c
+    with: { app: malachite, artifacts: release, ref: ed483a3218b1df52b674b304ccd8bad4bab95b8c }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm]
