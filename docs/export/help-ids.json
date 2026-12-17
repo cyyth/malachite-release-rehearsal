@@ -1228,6 +1228,16 @@
       "title": "{what} copied"
     },
     {
+      "id": "kit.msg.setting-not-saved",
+      "kind": "message",
+      "title": "Couldn't save the setting"
+    },
+    {
+      "id": "kit.msg.settings-kept",
+      "kind": "message",
+      "title": "Your settings file was damaged"
+    },
+    {
       "id": "kit.msg.step-done",
       "kind": "message",
       "title": "Done: {step}"
@@ -1356,6 +1366,46 @@
       "id": "kit.msg.capture-not-this-tab",
       "kind": "message",
       "title": "The browser shared {surface}, not this tab"
+    },
+    {
+      "id": "kit.msg.arrow-drag",
+      "kind": "message",
+      "title": "Drag to draw an arrow"
+    },
+    {
+      "id": "kit.msg.mark-part-key",
+      "kind": "message",
+      "title": "Hold {key} to mark a part of the app"
+    },
+    {
+      "id": "kit.msg.mark-part-keys",
+      "kind": "message",
+      "title": "Arrow keys choose a part of the app, Enter marks it"
+    },
+    {
+      "id": "kit.msg.mark-handles",
+      "kind": "message",
+      "title": "{mark}: the handles resize it, arrow keys move it"
+    },
+    {
+      "id": "kit.msg.no-marks",
+      "kind": "message",
+      "title": "No marks yet"
+    },
+    {
+      "id": "kit.msg.retake",
+      "kind": "message",
+      "title": "Capture the window again: a mark on a part follows it, the others stay"
+    },
+    {
+      "id": "kit.msg.retaken",
+      "kind": "message",
+      "title": "Retaken"
+    },
+    {
+      "id": "kit.msg.retaken-gone",
+      "kind": "message",
+      "title": "Retaken, with parts gone"
     },
     {
       "id": "kit.msg.engine-starting",

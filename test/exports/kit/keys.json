@@ -103,15 +103,6 @@
       "from": "kit"
     },
     {
-      "keys": "Alt S",
-      "mac": "Option S",
-      "command": "screenshot.annotate",
-      "label": "Screenshot and annotate…",
-      "menu": "View",
-      "where": "window",
-      "from": "kit"
-    },
-    {
       "keys": "F1",
       "mac": "F1",
       "command": "help",

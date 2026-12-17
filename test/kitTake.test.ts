@@ -90,7 +90,8 @@ test("a screenshot saved under the name of a file of the hub's asks before it re
       .getByRole("treeitem", { name: /^index/ })
       .first()
       .click();
-    await page.keyboard.press("Alt+s");
+    await page.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Screenshot and annotate/ }).click();
     await page.getByRole("button", { name: /^Capture/ }).click();
     await page.getByRole("button", { name: /^Save…/ }).click({ timeout: 30_000 });
     const save = page.getByRole("dialog", { name: "Save into the open folder" });

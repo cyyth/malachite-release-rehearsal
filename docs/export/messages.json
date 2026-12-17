@@ -2245,6 +2245,30 @@
       "fix": "Nothing to do: paste it where you need it."
     },
     {
+      "id": "kit.msg.setting-not-saved",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't save the setting",
+      "detail": "{error}",
+      "params": {
+        "error": "why, in the words of what failed"
+      },
+      "meaning": "A setting you changed couldn't be written to settings.json, so it went back to what the file holds.",
+      "fix": "Read the reason: a folder that is read-only, or a disk that is full, is the usual one. Then change it again."
+    },
+    {
+      "id": "kit.msg.settings-kept",
+      "level": "warning",
+      "from": "kit",
+      "title": "Your settings file was damaged",
+      "detail": "kept as {file} · a new one starts from the defaults",
+      "params": {
+        "file": "where the damaged settings.json is now"
+      },
+      "meaning": "settings.json, which every Paperboat app reads, wasn't readable (cut short, or edited by hand with a mistake). Paperboat moved it aside, unchanged, so nothing in it is lost.",
+      "fix": "Set what you had again, or repair the kept file and put it back as settings.json."
+    },
+    {
       "id": "kit.msg.step-done",
       "level": "done",
       "from": "kit",
@@ -2388,7 +2412,7 @@
       "title": "Moved {what} back to {where}",
       "params": {
         "what": "the file or folder, or how many",
-        "where": "the folder it came from"
+        "where": "the folder it came from (\"their folders\" when they came from more than one)"
       },
       "meaning": "Undoing a move put it back in its folder.",
       "fix": "Nothing to do; Redo moves it again."
@@ -2576,6 +2600,84 @@
       },
       "meaning": "Screenshot and annotate captures only the tab it runs in, since its marks name this window's parts. In the browser's prompt another tab, a window or the whole screen was chosen, so the kit stopped sharing it at once and kept nothing.",
       "fix": "Try again, and in the browser's prompt choose this tab (the one named after the app)."
+    },
+    {
+      "id": "kit.msg.arrow-drag",
+      "level": "info",
+      "from": "kit",
+      "title": "Drag to draw an arrow",
+      "detail": "Shift keeps to 45° steps",
+      "meaning": "The arrow goes from where you press to where you let go; a click alone draws none.",
+      "fix": "Press where the arrow starts, drag, and let go where its head goes."
+    },
+    {
+      "id": "kit.msg.mark-part-key",
+      "level": "info",
+      "from": "kit",
+      "title": "Hold {key} to mark a part of the app",
+      "params": {
+        "key": "Ctrl, or ⌘ on a Mac"
+      },
+      "meaning": "Box, Focus, Redact and Crop are drawn by hand. With the key held, the part of the app under the pointer shows, and a click takes it: Retake then moves the mark with that part.",
+      "fix": "Hold the key and click the part."
+    },
+    {
+      "id": "kit.msg.mark-part-keys",
+      "level": "info",
+      "from": "kit",
+      "title": "Arrow keys choose a part of the app, Enter marks it",
+      "meaning": "The keyboard's way to mark a part, with Box, Focus, Redact or Crop chosen and the focus on the screenshot.",
+      "fix": "Choose a part with the arrow keys, Home or End, then press Enter."
+    },
+    {
+      "id": "kit.msg.mark-handles",
+      "level": "info",
+      "from": "kit",
+      "title": "{mark}: the handles resize it, arrow keys move it",
+      "params": {
+        "mark": "the selected mark's name"
+      },
+      "meaning": "The selected box, redaction, focus area or pen stroke has handles round it.",
+      "fix": "Drag a handle to resize it, or the mark to move it."
+    },
+    {
+      "id": "kit.msg.no-marks",
+      "level": "info",
+      "from": "kit",
+      "title": "No marks yet",
+      "detail": "Pick a tool, then draw on the image.",
+      "meaning": "Nothing has been drawn on the screenshot or picture.",
+      "fix": "Pick a tool from the strip and draw."
+    },
+    {
+      "id": "kit.msg.retake",
+      "level": "info",
+      "from": "kit",
+      "title": "Capture the window again: a mark on a part follows it, the others stay",
+      "meaning": "Retake takes a new screenshot with the same choices and keeps the marks.",
+      "fix": "Retake after the window changed."
+    },
+    {
+      "id": "kit.msg.retaken",
+      "level": "done",
+      "from": "kit",
+      "title": "Retaken",
+      "detail": "Marks on a part moved with it; the others are where they were",
+      "meaning": "The screenshot was taken again and every mark is on it.",
+      "fix": "Nothing to do."
+    },
+    {
+      "id": "kit.msg.retaken-gone",
+      "level": "warning",
+      "from": "kit",
+      "title": "Retaken, with parts gone",
+      "detail": "Waiting for a part: {gone} of {marks} marks",
+      "params": {
+        "gone": "how many marks wait",
+        "marks": "how many marks there are"
+      },
+      "meaning": "A part that a mark was on isn't in the window now, so the mark waits, dashed, where it was.",
+      "fix": "In the list, put the mark on another part, keep it where it was, or delete it. Save waits for this."
     },
     {
       "id": "kit.msg.engine-starting",

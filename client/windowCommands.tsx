@@ -146,7 +146,7 @@ export function useWindowCommands(o: WindowCommandsOf) {
   const { current, preview } = useTabs();
   const { page, setPage, setHideL } = useLayout();
   const { setSettings, setSearch, setTrashOpen, setDlg, setAsk, setMaking } = useDialogs();
-  // Screenshot and annotate (Alt S, the kit's): Save puts the files into the hub's screenshots/, over the ones
+  // Screenshot and annotate (the kit's): Save puts the files into the hub's screenshots/, over the ones
   // there (they go to the trash); none in an example
   const shot = useScreenshot({
     app: "malachite",
