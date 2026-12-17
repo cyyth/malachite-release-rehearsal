@@ -152,7 +152,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     [editor, noteSize.size],
   );
   // the window's dialogs (client/state/dialogs.ts)
-  const { setAbout, setAsk, setNotHub, unsaved } = useDialogs();
+  const { setAbout, setAsk, setNotHub, unsaved, setUnsaved } = useDialogs();
   const [ws, setWs] = useState<Workspace | null | undefined>(undefined); // undefined: not asked yet; null: the Start page
   const [home, setHome] = useState<string>();
   const [recent, setRecent] = useState<RecentEntry[]>([]); // $PAPERBOAT_HOME/recent.json, every app's
@@ -248,6 +248,9 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // what is typed and not yet saved (useDraft.ts): saved 700 ms after the last key, on Ctrl S, and before what needs it
   const {
     liveText,
+    liveFailed,
+    savedAgain,
+    restoreBlocked,
     draft,
     dirty,
     others,
@@ -339,9 +342,12 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
       if (modeRef.current === "source" && liveView.current) mergeView(liveView.current, text, false);
       setFront({ path: p, text: text.slice(0, text.length - split(text).body.length) });
     },
+    failed: liveFailed,
     saved: (p) => {
+      savedAgain(p);
       if (textOf(p) !== undefined) {
         dropDraft(p);
+        if (unsaved && (unsaved.closing ? !unsavedFiles().length : currentRef.current === p)) setUnsaved(null);
         if (currentRef.current === p) load(p, true);
       }
     },
@@ -931,7 +937,19 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   return (
     <DocsScope docs={docsAt()}>
       {/* the kit's own toasts link Learn more to Malachite's docs */}
-      <div className={`win frame${ws ? "" : " start"}`}>
+      <div
+        className={`win frame${ws ? "" : " start"}`}
+        data-save-notice={
+          (sharedHub &&
+            toasts.some(
+              (t) =>
+                t.msg === "malachite.msg.save-failed" ||
+                t.msg === "malachite.msg.restore-unsaved" ||
+                t.msg === "malachite.msg.saved-again",
+            )) ||
+          undefined
+        }
+      >
         <Morph app="malachite" label="Malachite" before={settle} />
         <TopBar
           people={<People people={people} open={open} />}
@@ -1075,7 +1093,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     fromDisk,
                     saveAll,
                     unsavedFiles,
-                    show,
+                    restoreBlocked,
                     fail,
                     fit,
                     glance,

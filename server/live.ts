@@ -342,6 +342,13 @@ export class Live {
   private resync(s: Session) {
     return new Reply(409, { resync: true, epoch: s.epoch, version: s.version, text: serialize(s.doc) });
   }
+  /** A retry with the same failure sends no new event. A join needs the same answer as Save. */
+  private saveStatus(s: Session, w: Window) {
+    return {
+      saved: !s.pending.length && !s.held,
+      ...(s.held ? { why: w.who ? withoutPlaces(this.need().root, s.held) : s.held } : {}),
+    };
+  }
 
   /** The note a window shows (`shown: false`: one it only has words to send in): its document as the server has it,
    *  and the version steps are made on. A sealed note is only looked at: who is here. */
@@ -382,7 +389,7 @@ export class Live {
     this.tellWho();
     return {
       session: s.id,
-      saved: !s.pending.length,
+      ...this.saveStatus(s, w),
       epoch: s.epoch,
       version: s.version,
       text: serialize(s.doc),
@@ -469,12 +476,8 @@ export class Live {
     this.limit(w);
     const s = this.session(w, body.path);
     this.write(s.rel);
-    const still = this.sessions.get(s.rel) === s; // an outside change may have ended the note
-    const held = still && s.held;
-    return {
-      saved: still && !s.pending.length && !held,
-      ...(held ? { why: w.who ? withoutPlaces(this.need().root, held) : held } : {}),
-    };
+    // An outside change may have ended the note.
+    return this.sessions.get(s.rel) === s ? this.saveStatus(s, w) : { saved: false };
   }
 
   /** The window is still there: its answer to the server's `alive`. */

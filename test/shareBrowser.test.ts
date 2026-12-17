@@ -411,6 +411,92 @@ test("who edited shows in Versions and in History, and a name is only text there
   }
 });
 
+for (const fault of ["file", "folder", "full disk"]) {
+  test(`a failed live save survives joining and reloading, then clears in both windows: ${fault}`, {
+    skip: here || (fault === "folder" && process.getuid?.() === 0 && "root can still write the folder"),
+    timeout: 60_000,
+  }, async () => {
+    const t = await setup();
+    const rename = fs.renameSync;
+    const repair = () => {
+      fs.renameSync = rename;
+      fs.chmodSync(t.hub, 0o755);
+      if (fs.existsSync(t.file)) fs.chmodSync(t.file, 0o644);
+    };
+    try {
+      const a = await t.person("Ada");
+      const old = NOTE.replace("middle line", "middle line OLD");
+      await at(a, "middle line");
+      await type(a, " OLD");
+      await waitForFile(t.file, old);
+      await a.reload(); // Versions now has a restore target
+      await shows(a, "middle line OLD");
+      if (fault === "file") fs.chmodSync(t.file, 0o444);
+      else if (fault === "folder") fs.chmodSync(t.hub, 0o555);
+      else
+        fs.renameSync = (from, to) => {
+          if (to === t.file)
+            throw Object.assign(new Error("No space left on device"), { code: "ENOSPC", syscall: "rename" });
+          rename(from, to);
+        };
+      const held = async (page: Page) => {
+        await shows(page, "alpha line PENDING");
+        const head = page.locator(".crumb").getByText("not saved", { exact: true });
+        await head.waitFor({ timeout: 8000 });
+        const why = (await head.getAttribute("title")) ?? "";
+        assert.match(why, fault === "file" ? /read-only/ : fault === "folder" ? /permission/ : /disk is full/);
+        assert.equal(fs.readFileSync(t.file, "utf8"), old);
+        return why;
+      };
+      await at(a, "alpha line");
+      await type(a, " PENDING");
+      const why = await held(a);
+      const b = await t.person("Grace");
+      assert.equal(await held(b), why);
+      await b.reload();
+      assert.equal(await held(b), why);
+      // Grace didn't type anything. Her Save and Delete must still check the pending text.
+      const refused = async (page: Page, act: () => Promise<void>) => {
+        const answer = page.waitForResponse("**/api/live/save", { timeout: 5000 });
+        await act();
+        assert.deepEqual(await (await answer).json(), { saved: false, why });
+        assert.equal(await held(page), why);
+        assert.equal(await page.locator(".toast.failed").count(), 1);
+      };
+      await refused(b, () => b.keyboard.press(`${MOD}+s`));
+      await refused(a, () => a.getByRole("button", { name: "Close a", exact: true }).click());
+      const file = b.locator('.file-row[data-path="a.md"]');
+      await file.click();
+      await refused(b, () => file.press("Delete"));
+      await a.locator(".panel .ver").getByRole("button", { name: "Restore" }).first().click({ timeout: 3000 });
+      const dialog = a.getByRole("dialog", { name: /^Restore a.md/ });
+      await refused(a, () => dialog.getByRole("button", { name: "Restore this version" }).click());
+      await a.locator(".toast.failed", { hasText: "Nothing was restored" }).waitFor();
+      await dialog.getByRole("button", { name: "Cancel" }).click({ timeout: 3000 });
+      await dialog.waitFor({ state: "detached" });
+      // Persistence in another window also ends a pending Save changes question, without closing the note.
+      await a.getByRole("menubar").getByRole("menuitem", { name: "File", exact: true }).click();
+      await a.getByRole("menuitem", { name: /^Close file/ }).click();
+      const question = a.getByRole("dialog", { name: /^Save changes to/ });
+      await question.waitFor({ timeout: 3000 });
+      repair();
+      if (fault !== "folder") await b.keyboard.press(`${MOD}+s`); // otherwise the server retries on its timer
+      await waitForFile(t.file, old.replace("alpha line", "alpha line PENDING"));
+      await question.waitFor({ state: "detached", timeout: 3000 });
+      for (const page of [a, b]) {
+        await page.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+        await page.locator(".toast").getByText("Saved", { exact: true }).waitFor({ timeout: 3000 });
+        assert.equal(await page.locator(".toast.failed").count(), 0);
+        await shows(page, "alpha line PENDING");
+      }
+      assert.deepEqual(t.errors, []);
+    } finally {
+      repair();
+      await t.close();
+    }
+  });
+}
+
 test("a restore that can't be done says why, and what is typed stays: a full disk, a read-only file", {
   skip: here,
   timeout: 90_000,

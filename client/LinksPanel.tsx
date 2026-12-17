@@ -1,12 +1,11 @@
 // The notes page's right panel: the open note's links, its versions (Restore) and its place in the graph.
-import { Panel, type Toast, type usePanelFit } from "@paperboatlab/ui";
-import { baseName } from "@paperboatlab/ui/workspace";
+import { Panel, type usePanelFit } from "@paperboatlab/ui";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { api, type Item, type Links, type NoteData, type Version } from "./api.ts";
 import { createPath } from "./create.ts";
 import { HubGraph, type Link } from "./Graph.tsx";
-import { HELP, toast } from "./help.ts";
+import { HELP } from "./help.ts";
 import { LinksCard, RestoreDialog } from "./Side.tsx";
 import { LINKS_W } from "./widths.ts";
 
@@ -32,7 +31,7 @@ export type LinksPanelProps = {
   onWidth: (width: number) => void;
   saveAll: (paths?: string[]) => Promise<boolean>;
   unsavedFiles: () => string[];
-  show: (t: Omit<Toast, "id">) => number;
+  restoreBlocked: (path: string) => void;
 };
 
 export function LinksPanel(o: LinksPanelProps) {
@@ -56,7 +55,7 @@ export function LinksPanel(o: LinksPanelProps) {
     width,
     onWidth,
     saveAll,
-    show,
+    restoreBlocked,
     unsavedFiles,
   } = o;
   /** What is typed and not yet saved in the files a restore writes over is saved first, so that the version it keeps
@@ -64,7 +63,7 @@ export function LinksPanel(o: LinksPanelProps) {
   const saveFirst = async (over: (path: string) => boolean) => {
     if (await saveAll(unsavedFiles().filter(over))) return true;
     const left = unsavedFiles().find(over);
-    if (left) show(toast("malachite.msg.restore-unsaved", { name: baseName(left) }));
+    if (left) restoreBlocked(left);
     return !left;
   };
   // the version Restore was asked for, and what it would bring back (the note, or "" for the whole hub)

@@ -25,6 +25,7 @@ export function useLive(o: {
   note: NoteData | null;
   changed: (path: string, text: string) => void;
   saved: (path: string) => void;
+  failed: (path: string, text: string, why: string, shown: boolean) => void;
   reload: (path: string) => void;
 }) {
   const current = useRef(o);
@@ -88,6 +89,8 @@ export function useLive(o: {
           sessions.delete(p);
           if (current.current.note?.path === p) current.current.reload(p);
         } else if (status.head === "saved" && status.joined) current.current.saved(p);
+        else if (status.joined && status.why)
+          current.current.failed(p, session.text, status.why, current.current.note?.path === p);
         if (current.current.note?.path === p) redraw((n) => n + 1);
       });
     }

@@ -555,9 +555,51 @@ test("the server can't write the file: nothing is lost, the status says so, and 
   await eventually(world, () => a.head === "not saved", "the status to say the file isn't written");
   assert.equal(a.text, "alpha held\n\nbeta\n\ngamma\n");
   assert.equal(world.written.length, 0);
+  const b = world.open("Bo", "win-bo-0002");
+  const heads: Head[] = [];
+  b.session.subscribe((s) => heads.push(s.head));
+  await world.tick();
+  assert.deepEqual(heads, ["not saved"]);
+  assert.equal(b.status.why, "the disk is full");
+  assert.equal(b.text, a.text);
+  assert.deepEqual(await b.session.save(), { saved: false, why: b.status.why });
+  await a.session.part(); // the failed note stays subscribed until the retry writes it
+  assert.equal(a.head, "not saved");
   world.failWrite = false;
-  await eventually(world, () => a.head === "saved" && world.file === a.text, "the file to be written when it can");
+  await eventually(
+    world,
+    () => a.head === "saved" && b.head === "saved" && world.file === a.text,
+    "the file to be written when it can",
+  );
+  assert.equal(b.status.why, undefined);
+  assert.equal(world.written.length, 1);
+  assert.equal(a.asks.at(-1), "leave");
   world.stop();
+});
+
+test("a write on the event stream overtakes an older join or Save answer", async () => {
+  const path = "a.md";
+  const session = new LiveSession({
+    window: "win-ada-0001",
+    path,
+    text: NOTE,
+    connected: () => true,
+    ask: async (route) => {
+      if (route === "join") {
+        session.event({ type: "live-held", path, why: "the disk is full" });
+        return { status: 200, body: { epoch: 1, version: 1, text: NOTE, saved: false } };
+      }
+      assert.equal(route, "save");
+      session.event({ type: "live-saved", path, epoch: 1, version: 1 });
+      return { status: 200, body: { saved: false, why: "the disk is full" } };
+    },
+  });
+  session.start();
+  await turn();
+  assert.equal(session.status().why, "the disk is full");
+  await session.save();
+  assert.equal(session.status().head, "saved");
+  assert.equal(session.status().why, undefined);
 });
 
 test("the server has heard too much from a window: it waits, then goes on", async () => {

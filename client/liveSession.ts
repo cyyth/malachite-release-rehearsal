@@ -98,6 +98,8 @@ export class LiveSession {
   private off = false;
   /** Why the server can't write the file, while it can't. */
   private held: string | undefined;
+  /** A write may finish on the stream before the join or Save response arrives. */
+  private writeEvent = 0;
   /** Words that have no place in the note any more and couldn't be kept as a version yet: nothing is sent until they are. */
   private keeping: { version: number; text: string }[] = [];
   private keepingNow = false;
@@ -172,7 +174,7 @@ export class LiveSession {
     // shown again while it was leaving: it stays
     if (this.ended || !this.here || !this.parked) return;
     // words that couldn't be sent keep the window in the note until they are (after())
-    if (this.live.unconfirmed.length || this.keeping.length) return;
+    if (this.pending || this.held) return; // still need to hear when a failed write succeeds
     try {
       await this.ask("leave", { window: this.window, path: this.path });
     } catch {
@@ -261,22 +263,25 @@ export class LiveSession {
     if (!this.connected()) return this.away();
     this.set({ closed: false });
     // a note that no longer shows is joined again only for the words that wait in it
-    if (this.parked && !this.pending) return;
+    if (this.parked && !this.pending && !this.held) return;
     void this.settle();
     void this.keepAgain();
   }
 
   /** What the server says of this note (live-steps, live-resync, live-saved, live-held, live-gone). */
   event(e: Record<string, any>) {
-    if (this.ended || !this.here || e.path !== this.path) return;
+    if (this.ended || e.path !== this.path) return;
+    if (!this.here && !(this.settling && (e.type === "live-held" || e.type === "live-saved"))) return;
     if (e.type === "live-steps") this.came(e as { epoch: number; from: number; version: number; steps: unknown[] });
     else if (e.type === "live-resync") {
       void this.restart(e as Theirs).then(() => this.after());
     } else if (e.type === "live-saved") {
-      if (e.epoch !== this.live.epoch) return;
+      if (this.here && e.epoch !== this.live.epoch) return;
+      this.writeEvent++;
       this.held = undefined;
       this.set({ written: e.version });
     } else if (e.type === "live-held") {
+      this.writeEvent++;
       this.held = typeof e.why === "string" ? e.why : "held";
       this.after();
     } else if (e.type === "live-gone") this.stop("gone");
@@ -323,13 +328,20 @@ export class LiveSession {
       await this.pump();
     }
     if (this.ended || this.live.unconfirmed.length) return { saved: false };
+    const before = this.writeEvent,
+      { epoch, version } = this.live;
     try {
       const r = await this.ask("save", { window: this.window, path: this.path });
       const saved = r.status === 200 && r.body?.saved === true,
         why = typeof r.body?.why === "string" ? r.body.why : undefined;
-      if (!saved && why) {
-        this.held = why;
-        this.after();
+      if (before === this.writeEvent && this.live.epoch === epoch) {
+        if (saved) {
+          this.held = undefined;
+          this.set({ written: version });
+        } else if (why) {
+          this.held = why;
+          this.after();
+        }
       }
       return { saved, ...(why ? { why } : {}) };
     } catch {
@@ -372,6 +384,7 @@ export class LiveSession {
     if (this.ended) return;
     if (!this.connected()) return this.away();
     let j: Answer;
+    const before = this.writeEvent;
     try {
       // a note that no longer shows is joined only to send what waits in it: the window still shows its own note
       j = await this.ask("join", { window: this.window, path: this.path, shown: !this.parked });
@@ -388,6 +401,7 @@ export class LiveSession {
       return;
     }
     const live = this.live;
+    if (before === this.writeEvent) this.held = !b.saved && typeof b.why === "string" ? b.why : undefined;
     const reopened = !first && b.session !== this.session;
     this.session = b.session;
     if (first || reopened) {
@@ -430,8 +444,7 @@ export class LiveSession {
       } else if (r.status === 409 && s.busy) this.later(() => void this.settle(), this.busyMs);
       else if (r.status !== 200) this.refused(r);
     }
-    if (this.live.epoch === b.epoch && this.live.version === b.version) {
-      if (b.saved) this.held = undefined;
+    if (before === this.writeEvent && this.live.epoch === b.epoch && this.live.version === b.version) {
       this.set({ written: b.saved ? b.version : Math.min(b.version - 1, this.live.written) });
     }
   }
@@ -510,7 +523,7 @@ export class LiveSession {
   }
   private async rebegin(theirs: Theirs): Promise<boolean> {
     const live = this.live;
-    this.held = undefined;
+    this.held = "why" in theirs && typeof theirs.why === "string" ? theirs.why : undefined;
     if (!live.unconfirmed.length) {
       this.put(resync(this.state, theirs).tr);
       return true;
@@ -591,6 +604,7 @@ export class LiveSession {
       !this.settling &&
       !this.restarting &&
       !this.leaving &&
+      !this.held &&
       !this.pending
     )
       void this.leave();

@@ -1179,6 +1179,18 @@ test("a note that can't be written: nothing is lost, the windows are told, and i
         "EACCES: permission denied, open 'a.md'",
         "another computer is told no place on this one",
       );
+    for (const [window, who, stream] of [
+      ["ada-window-1", ada, a],
+      ["own-window-1", null, own],
+    ] as const) {
+      const body = { window, path: "a.md" };
+      const joined = live.join(body, who);
+      assert.ok("saved" in joined);
+      assert.equal(joined.saved, false);
+      assert.equal(joined.why, stream.of("live-held")[0].why);
+      assert.deepEqual(live.save(body, who), { saved: false, why: joined.why });
+      assert.equal(stream.of("live-held").length, 1);
+    }
     assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), NOTE);
     // the note can be written again: what waited is written, once
     hub.write = write;
