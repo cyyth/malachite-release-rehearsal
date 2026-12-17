@@ -599,9 +599,24 @@ test("people in the bar and Files, Edit source alone and together, follow to ano
     await a.keyboard.press("ControlOrMeta+End");
     await a.keyboard.insertText("\nAlone\n");
     await waitForFile(t.file, (s) => s.includes("Alone"));
+    // A second window of the same signed-in person loses its stream before opening a note.
+    await b.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          const stream = new EventSource("/events?window=grace-window-2");
+          stream.onmessage = (e) => {
+            if (JSON.parse(e.data).type === "joined") {
+              stream.close();
+              done();
+            }
+          };
+        }),
+    );
     await a.getByRole("button", { name: "People" }).click();
-    assert.equal(await a.getByRole("menu", { name: "People" }).locator(".menu-head").count(), 0);
-    await a.getByRole("menuitem", { name: /Grace/ }).click();
+    const people = a.getByRole("menu", { name: "People" });
+    assert.equal(await people.locator(".menu-head").count(), 0);
+    await people.getByRole("menuitem", { name: /Grace.*Disconnected.*In the hub/, disabled: true }).waitFor();
+    await people.getByRole("menuitem", { name: /Grace · Lab notes\.md/, disabled: false }).click();
     await shows(a, "first sample");
     await at(a, "first sample");
     await type(a, " A");
