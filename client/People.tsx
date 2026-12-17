@@ -1,6 +1,6 @@
 // The bar has one initial per person. The menu lists each open note so any of them can be followed.
 import { MenuKey, PersonDisc } from "@paperboatlab/ui";
-import type { Presence } from "../server/live.ts";
+import type { Presence } from "../shared/types.ts";
 
 export function discs(people: Presence[]) {
   const others = people.map((p) => p.name);

@@ -40,7 +40,8 @@ async function round(seed: number) {
   const port = Number(new URL(app.url).port),
     shared = app.share!.urls()[0],
     errors: string[] = [];
-  let server = app.server;
+  let server = app.server,
+    people = app.share!.people;
   const stop = async () => {
     const closed = new Promise((r) => server.close(r));
     server.closeAllConnections();
@@ -147,6 +148,7 @@ async function round(seed: number) {
           server = next.server;
           await new Promise((r) => server.once("listening", r));
           await next.share!.listen(port);
+          people = next.share!.people;
           say("the server is back");
           continue;
         }
@@ -181,6 +183,14 @@ async function round(seed: number) {
           await w.page.keyboard.press(`${MOD}+s`);
         }
       }
+      // A read-only source window has no dirty mark. After a restart it may still be
+      // waiting for the sign-in dialog, especially if its network dropped the reply.
+      const connected = people.connected().map((p) => p.name);
+      for (const w of wins)
+        if (w.name !== "owner" && !connected.includes(w.name)) {
+          say(`${w.name}: waiting for the event stream`);
+          busy = true;
+        }
       quiet = busy ? 0 : quiet + 1;
       await sleep(600);
     }

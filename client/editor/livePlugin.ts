@@ -175,6 +175,16 @@ function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], reset =
     const { step: original, undoText } = mine[k],
       mapping = new Mapping(maps, pairs, n - k, maps.length),
       steps = undoText && original instanceof ReplaceStep ? undoRanges(original, mapping) : [original.map(mapping)];
+    // Another insertion can split a word between its already sent prefix and the letters
+    // still waiting here. Both insertions fit, but only a version can keep the intact word.
+    if (
+      original instanceof ReplaceStep &&
+      original.from === original.to &&
+      /^\S/.test(original.slice.content.firstChild?.text ?? "") &&
+      mapping.map(original.from, -1) !== mapping.map(original.from, 1) &&
+      /\S$/.test(tr.docs[n - 1 - k].resolve(original.from).nodeBefore?.text ?? "")
+    )
+      lost = true;
     starts.push(tr.steps.length);
     for (const step of steps) {
       if (!step || !put(tr, step)) {

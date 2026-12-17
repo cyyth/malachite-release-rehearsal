@@ -14,6 +14,7 @@ import type { Node } from "prosemirror-model";
 import { Step } from "prosemirror-transform";
 import { say } from "../shared/messages.ts";
 import { parse, schema, serialize } from "../shared/noteDocument.ts";
+import type { Presence } from "../shared/types.ts";
 import type { Edits, Part } from "./edits.ts";
 import { type Hub, HubError } from "./hub.ts";
 import { split } from "./note.ts";
@@ -83,11 +84,6 @@ type Session = {
   /** Why the file isn't written, while it can't be. */
   held: string | undefined;
 };
-/** Someone in the hub, as a window is told: one for each person in each note. Filled for the note the window shows
- *  (`here`), outlined for another (`away`), dashed without a connection (`lost`); `note`: the one they have open;
- *  `since`: when a lost person's connection went. */
-export type Presence = { name: string; color: number; state: "here" | "away" | "lost"; note?: string; since?: number };
-
 export type LiveOf = {
   /** The shared hub, while it is the one open. */
   hub: () => Hub | undefined;
@@ -526,7 +522,8 @@ export class Live {
     if (text.length > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
     // before the first part made on that version or later: the one that deleted what the words were typed in
     const at = s.pending.findIndex((p) => p.from >= version);
-    if (at >= 0) {
+    // Adjacent saves by the same person coalesce. Keep a separate version now in that case.
+    if (at >= 0 && !same(s.pending[at].by, who) && !(at && same(s.pending[at - 1].by, who))) {
       s.pending.splice(at, 0, { by: who, text, from: version });
       clearTimeout(s.timer);
       s.timer = setTimeout(() => this.write(s.rel), this.writeMs).unref();

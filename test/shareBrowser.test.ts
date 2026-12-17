@@ -208,6 +208,69 @@ test("two people on one line see both insertions, then undo their own", { skip: 
   }
 });
 
+// Let the server answer the join, but hold the response while the stream runs ahead.
+async function holdJoin(page: Page) {
+  await page.addInitScript(() => {
+    const request = window.fetch;
+    window.fetch = async (...args) => {
+      const reply = await request(...args);
+      if (String(args[0]) === "/api/live/join" && reply.ok) {
+        document.documentElement.dataset.joinVersion = String((await reply.clone().json()).version);
+        await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+      }
+      return reply;
+    };
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener("message", (e) => {
+          const event = JSON.parse(e.data);
+          if (event.type === "live-saved" && event.path === "a.md")
+            document.documentElement.dataset.savedVersion = String(event.version);
+        });
+      }
+    };
+  });
+  await page.reload();
+}
+
+test("Grace never sees saved on stale text while the first join waits behind a save", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    fs.writeFileSync(t.file, NOTE.replace("middle line", "gamma"));
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await b.addInitScript(() => {
+      new MutationObserver(() => {
+        const text = document.querySelector<HTMLElement>(".pm-doc")?.innerText;
+        const status = document.querySelector<HTMLElement>(".crumb .row-end > span")?.innerText;
+        if (text?.includes("beta line") && !text.includes("gamma peer") && status === "saved")
+          document.documentElement.dataset.staleSaved = "yes";
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    await holdJoin(b);
+    await b.locator('html[data-join-version="0"]').waitFor();
+    await shows(b, "beta line");
+    await at(a, "gamma");
+    await a.keyboard.insertText(" peer");
+    await b.locator('html[data-saved-version="1"]').waitFor();
+    await b.waitForTimeout(2500);
+    assert.doesNotMatch(await b.locator(".pm-doc").innerText(), /gamma peer/);
+    const saved = b.locator(".crumb").getByText("saved", { exact: true });
+    assert.equal(await saved.isVisible(), false);
+    await b.evaluate(() => window.dispatchEvent(new Event("release")));
+    await shows(b, "gamma peer");
+    await saved.waitFor();
+    assert.equal(await b.locator("html[data-stale-saved]").count(), 0);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("a late join gets empty lines and overtaking edits, and a pending undo goes around a peer's letter", {
   skip: here,
   timeout: 60_000,
@@ -221,31 +284,11 @@ test("a late join gets empty lines and overtaking edits, and a pending undo goes
     await split;
     await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
     const b = await t.person("Grace");
-    // Let the server answer the join, but hold the response while the stream runs ahead.
-    await b.addInitScript(() => {
-      const request = window.fetch;
-      window.fetch = async (...args) => {
-        const reply = await request(...args);
-        if (String(args[0]) === "/api/live/join" && reply.ok) {
-          document.documentElement.dataset.joining = "yes";
-          await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
-        }
-        return reply;
-      };
-      window.EventSource = class extends EventSource {
-        constructor(url: string | URL, options?: EventSourceInit) {
-          super(url, options);
-          this.addEventListener("message", (e) => {
-            if (JSON.parse(e.data).type === "live-saved") document.documentElement.dataset.saved = "yes";
-          });
-        }
-      };
-    });
-    await b.reload();
-    await b.locator("html[data-joining]").waitFor();
+    await holdJoin(b);
+    await b.locator("html[data-join-version]").waitFor();
     await at(a, "middle line");
     await a.keyboard.insertText(" peer");
-    await b.locator("html[data-saved]").waitFor();
+    await b.locator("html[data-saved-version]").waitFor();
     await b.evaluate(() => window.dispatchEvent(new Event("release")));
     await shows(b, "middle line peer");
     await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();

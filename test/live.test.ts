@@ -15,12 +15,13 @@ import { Edits } from "../server/edits.ts";
 import type { Version } from "../server/history.ts";
 import { History } from "../server/history.ts";
 import { Hub } from "../server/hub.ts";
-import { Live, type LiveTimes, type Presence } from "../server/live.ts";
+import { Live, type LiveTimes } from "../server/live.ts";
 import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
 import { newCode, readCode } from "../server/shareCode.ts";
 import type { Who } from "../server/who.ts";
 import { parse, schema, serialize } from "../shared/noteDocument.ts";
+import type { Presence } from "../shared/types.ts";
 import { makeHub, tempDir } from "./browser.ts";
 import { fullGit, standInCli } from "./standIn.ts";
 
@@ -375,6 +376,45 @@ test("a paragraph one person deletes while another types in it goes, with their 
         ["Ada", "# Pump\n\none\n\nthree\n"],
       ],
     );
+  } finally {
+    await t.close();
+  }
+});
+
+test("the owner's offline typing is a version even when the file after restart is also the owner's", {
+  skip,
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const owner = await t.window("Owner", "owner-window-1", { own: true });
+    await owner.join("a.md");
+    const mine = NOTE.replace("two", "two owner25;");
+    assert.deepEqual((await owner.post("keep", { path: "a.md", version: 0, text: mine })).json, { kept: true });
+    assert.equal(t.text(), NOTE);
+    assert.deepEqual(
+      (await t.versions()).map((v) => [v.author, t.at(v)]),
+      [
+        ["Owner", NOTE],
+        ["Owner", mine],
+        ["Owner", NOTE],
+      ],
+    );
+  } finally {
+    await t.close();
+  }
+});
+
+test("the owner's recovered text stays separate from the owner's pending save", { skip }, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const owner = await t.window("Owner", "owner-window-1", { own: true });
+    await owner.join("a.md");
+    const mine = NOTE.replace("two", "two offline");
+    await owner.steps("a.md", 1, 0, [type(NOTE, "one", " online")]);
+    assert.deepEqual((await owner.post("keep", { path: "a.md", version: 0, text: mine })).json, { kept: true });
+    await owner.post("save", { path: "a.md" });
+    assert.equal(t.text(), NOTE.replace("one", "one online"));
+    assert.ok((await t.versions()).some((v) => t.at(v) === mine));
   } finally {
     await t.close();
   }

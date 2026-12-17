@@ -241,7 +241,7 @@ export class LiveSession {
         ? "not sent"
         : this.held || this.keeping.length
           ? "not saved"
-          : live.unconfirmed.length || live.written < live.version
+          : !this.joined || this.early.length || live.unconfirmed.length || live.written !== live.version
             ? "saving"
             : "saved";
     return {

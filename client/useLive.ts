@@ -1,7 +1,7 @@
 // One event stream for the shared hub. Keep a note's history across tab changes and keep sending
 // what was typed in it even when the window has gone to another note.
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Presence } from "../server/live.ts";
+import type { Presence } from "../shared/types.ts";
 import type { NoteData } from "./api.ts";
 import { ask, listen, look, onBack, onWay, refusedAs, wayNow, windowId } from "./connection.ts";
 import { goneBy, sharedHub } from "./guest.ts";

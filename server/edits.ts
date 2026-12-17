@@ -80,7 +80,7 @@ type By = { who: Who | null; turn: number };
 type Line = { text: string; by?: By; gone?: By };
 /** `start`: the file before the first save since the last version, null: none; `now`: as it is. The last of `lines` is
  *  the file's end. `gone`: who took the file away. */
-type File = { start: Buffer | null; now: Buffer; lines: Line[]; gone?: By };
+type File = { start: Buffer | null; now: Buffer; lines: Line[]; gone?: By; versionOnly?: boolean };
 
 const BIG = 1 << 20; // a bigger text is one line: the last one who saved it has it
 const linesOf = (b: Buffer | null): string[] => {
@@ -362,6 +362,8 @@ export class Edits {
       this.people.set(key(by), by);
     }
     this.files.set(rel, f);
+    // The disk copy follows this version even if both belong to the hub's author.
+    f.versionOnly = true;
     // the file isn't on disk any more (a note's file was removed while it was open): what was typed is the version, and
     // its going the next one
     const gone = !this.read(rel);
@@ -432,7 +434,7 @@ export class Edits {
       if (f.gone !== undefined) f.gone = undefined; // back, by another program
       if (now.equals(f.now)) continue;
       // another program's, after the last save here: the hub's author's
-      if (over(f, now, null)) later = true;
+      if (f.versionOnly || over(f, now, null)) later = true;
       else {
         const by = this.by(null);
         people.set(key(by), by);

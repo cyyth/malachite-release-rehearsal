@@ -530,6 +530,28 @@ test("the file changes on disk: what was typed is a version of its own, and the 
   world.stop();
 });
 
+test("a peer insertion between a sent prefix and its offline ending keeps the intact word in a version", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type(" ow", "alpha");
+  await world.tick();
+  await a.session.save();
+  a.offline();
+  a.type("ner5;", " ow");
+  const intact = a.text;
+  b.type(" peer", " ow");
+  await world.tick();
+  a.back();
+  await world.tick();
+  await a.session.save();
+  assert.equal(world.file, "alpha ow peerner5;\n\nbeta\n\ngamma\n");
+  assert.equal(b.text, world.file);
+  assert.ok(world.written.flatMap((w) => w.parts).some((p) => p.text === intact));
+});
+
 test("when the server starts again with the same file, unsent words go onto the saved text", async () => {
   const world = new World(),
     a = world.open("Ada", "win-ada-0001");
@@ -1030,6 +1052,8 @@ test("peer steps and a save overtake the first join reply", async (t) => {
   await a.session.save();
   await world.tick();
   assert.equal(b.status.joined, false);
+  assert.equal(b.text, NOTE);
+  assert.equal(b.head, "saving");
   delay.resolve();
   await world.tick();
   assert.deepEqual([b.text, b.live.version, b.live.written, b.head], [world.file, 1, 1, "saved"]);
