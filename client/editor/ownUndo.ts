@@ -162,7 +162,8 @@ function putBlock(tr: Transform, at: number, block: Node): boolean {
 }
 
 // Live editing has exact step maps. Unlike a file merge we can tell which letters of a word
-// are ours, even if a peer typed inside it. Delete the surviving runs from right to left.
+// are ours, even if a peer typed inside it. Delete the surviving runs from right to left,
+// restoring any replaced text only once, at the leftmost run.
 export function undoRanges(original: ReplaceStep, mapping: Mapping) {
   const runs: ReplaceStep[] = [];
   let end = -1,
@@ -171,7 +172,7 @@ export function undoRanges(original: ReplaceStep, mapping: Mapping) {
     const at = mapping.mapResult(p, 1);
     if (at.deleted) continue;
     if (at.pos + 1 !== start) {
-      if (start >= 0) runs.push(new ReplaceStep(start, end, original.slice));
+      if (start >= 0) runs.push(new ReplaceStep(start, end, Slice.empty));
       end = at.pos + 1;
     }
     start = at.pos;
@@ -194,7 +195,8 @@ function around(tr: Transform, step: Step, original: Step, maps: Mapping, exact:
   if (!(step instanceof ReplaceStep && original instanceof ReplaceStep)) return plainly(tr, step);
   if (
     exact &&
-    !step.slice.size &&
+    original.from < original.to &&
+    (!step.slice.size || step.slice.content.firstChild?.isText) &&
     tr.doc.resolve(step.from).sameParent(tr.doc.resolve(step.to)) &&
     tr.doc.resolve(step.from).parent.isTextblock
   ) {

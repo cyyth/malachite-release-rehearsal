@@ -175,17 +175,24 @@ function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], reset =
     const { step: original, undoText } = mine[k],
       mapping = new Mapping(maps, pairs, n - k, maps.length),
       steps = undoText && original instanceof ReplaceStep ? undoRanges(original, mapping) : [original.map(mapping)];
+    starts.push(tr.steps.length);
     // Another insertion can split a word between its already sent prefix and the letters
     // still waiting here. Both insertions fit, but only a version can keep the intact word.
     if (
       original instanceof ReplaceStep &&
       original.from === original.to &&
       /^\S/.test(original.slice.content.firstChild?.text ?? "") &&
-      mapping.map(original.from, -1) !== mapping.map(original.from, 1) &&
       /\S$/.test(tr.docs[n - 1 - k].resolve(original.from).nodeBefore?.text ?? "")
-    )
-      lost = true;
-    starts.push(tr.steps.length);
+    ) {
+      const left = mapping.mapResult(original.from, -1);
+      // The restarted note can lack the whole prefix. Keep the completed word together
+      // in Versions instead of attaching just its ending to an unrelated word.
+      if (reset && left.deleted) {
+        lost = true;
+        continue;
+      }
+      if (left.pos !== mapping.map(original.from, 1)) lost = true;
+    }
     for (const step of steps) {
       if (!step || !put(tr, step)) {
         lost = lost || puts(original);
@@ -432,7 +439,7 @@ export function livePlugin(): Plugin<LiveState> {
               const undoText =
                 isHistoryTransaction(tr) &&
                 step instanceof ReplaceStep &&
-                !step.slice.size &&
+                (!step.slice.size || step.slice.content.firstChild?.isText) &&
                 inverted instanceof ReplaceStep &&
                 inverted.slice.content.firstChild?.isText;
               return { step, inverted, undoText };

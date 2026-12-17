@@ -290,6 +290,23 @@ test("the note is read from the file again: the note is the server's, and nothin
   assert.equal(w.text, o.text);
 });
 
+for (const before of [false, true])
+  test(`undoing a replacement keeps a peer letter received ${before ? "before" : "after"} undo`, () => {
+    const w = new Win(),
+      o = new Others();
+    w.apply(w.state.tr.insertText("abc", 1, 6));
+    o.took(w.ack());
+    const peer = o.type("X", "abc", 1);
+    if (before) w.comes(peer);
+    w.undo();
+    if (!before) w.comes(peer);
+    assert.equal(w.text, NOTE.replace("alpha", "alphaX"));
+    o.took(w.ack());
+    assert.equal(o.text, w.text);
+    w.redo();
+    assert.equal(w.text, NOTE.replace("alpha", "aXbc"));
+  });
+
 test("a letter inside confirmed text survives undo on either side of its arrival", () => {
   for (const before of [true, false]) {
     const w = new Win(),

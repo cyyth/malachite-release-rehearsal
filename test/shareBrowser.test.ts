@@ -18,7 +18,7 @@ const MOD = CTRL === "⌘" ? "Meta" : "Control";
 const NAME = "hub.test";
 const here = skip || (process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it");
 
-async function setup(cells = false) {
+async function setup(cells = false, logMax?: number) {
   const tmp = tempDir("mlc-shared-");
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_shared", name: "lab" });
   const file = path.join(hub, "a.md");
@@ -28,6 +28,7 @@ async function setup(cells = false) {
   fs.writeFileSync(path.join(hub, "page.html"), "<p>hi</p>\n");
   const app = await startApp(hub, {
     tmp,
+    live: { logMax },
     share: { at: [{ ip: "127.0.0.2", name: NAME }], cells },
     args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.2`],
   });
@@ -319,6 +320,42 @@ test("a late join gets empty lines and overtaking edits, and a pending undo goes
   }
 });
 
+test("undoing a replacement around a peer's letter restores the original once", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await at(a, "beta line");
+    await a.keyboard.press("Shift+Home");
+    await a.keyboard.insertText("abc");
+    await shows(b, "abc");
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await a.route("**/api/live/steps", async (r) => {
+      await held;
+      await r.continue();
+    });
+    await a.keyboard.press(MOD + "+z");
+    await at(b, "abc");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.insertText("X");
+    await shows(a, "beta lineX");
+    release();
+    await shows(b, "beta lineX");
+    await waitForFile(t.file, NOTE.replace("beta line", "beta lineX"));
+    await a.keyboard.press(MOD + "+Shift+z");
+    await shows(b, "aXbc");
+    await waitForFile(t.file, NOTE.replace("beta line", "aXbc"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("typing while an older version is being kept reaches the peer and disk", {
   skip: here,
   timeout: 60_000,
@@ -353,6 +390,143 @@ test("typing while an older version is being kept reaches the peer and disk", {
     await t.close();
   }
 });
+
+test("the replacement waits for a second keep before showing saved", { skip: here, timeout: 60_000 }, async () => {
+  const t = await setup();
+  try {
+    let releaseFirst!: () => void, releaseSecond!: () => void;
+    const a = await t.person("Ada"),
+      b = await t.person("Grace"),
+      first = new Promise<void>((done) => (releaseFirst = done)),
+      second = new Promise<void>((done) => (releaseSecond = done));
+    await a.route("**/api/live/{steps,keep}", async (r) => {
+      const { text } = r.request().postDataJSON();
+      await (text?.includes("beta line new") ? second : first);
+      await r.continue();
+    });
+    const sending = a.waitForRequest("**/api/live/steps"),
+      keeping = a.waitForRequest("**/api/live/keep");
+    await at(a, "alpha line");
+    await a.keyboard.insertText(" old");
+    await sending;
+    fs.writeFileSync(t.file, "# Elsewhere\n");
+    await keeping;
+    await shows(b, "Elsewhere");
+    await at(a, "beta line");
+    await a.keyboard.insertText(" new");
+    const again = a.waitForRequest("**/api/live/keep");
+    releaseFirst();
+    assert.match((await again).postDataJSON().text, /beta line new/);
+    await shows(a, "Elsewhere");
+    await a.locator(".crumb").getByText("not saved", { exact: true }).waitFor();
+    releaseSecond();
+    await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(fs.readFileSync(t.file, "utf8"), "# Elsewhere\n");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+for (const restart of [true, false])
+  test(`an accepted edit survives a lost reply and a peer edit across ${restart ? "restart" : "log truncation"}`, {
+    skip: here,
+    timeout: 90_000,
+  }, async () => {
+    const t = await setup(false, 1);
+    let next: ReturnType<typeof serve> | undefined;
+    try {
+      const a = await t.browser.newPage();
+      a.on("pageerror", (e) => t.errors.push(String(e)));
+      await a.addInitScript(() => {
+        // A browser can leave the old stream open briefly after going offline. Start the
+        // delayed join on the replacement stream so that it hears the next edit and save.
+        let listening!: () => void;
+        const reconnected = new Promise<void>((done) => (listening = done));
+        const request = window.fetch,
+          data = () => document.documentElement.dataset;
+        window.fetch = async (...args) => {
+          if (String(args[0]) === "/api/live/join" && data().accepted) await reconnected;
+          const reply = await request(...args);
+          if (String(args[0]) === "/api/live/steps" && reply.ok && !data().accepted) {
+            data().accepted = String(JSON.parse(String(args[1]?.body)).epoch);
+            await new Promise<void>((done) => window.addEventListener("lose", () => done(), { once: true }));
+            throw new TypeError("lost reply");
+          }
+          if (String(args[0]) === "/api/live/join" && reply.ok && data().accepted && !data().joinedAgain) {
+            data().joinedAgain = String((await reply.clone().json()).epoch);
+            await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+          }
+          return reply;
+        };
+        window.EventSource = class extends EventSource {
+          constructor(url: string | URL, options?: EventSourceInit) {
+            super(url, options);
+            window.addEventListener("lose", () => this.close(), { once: true });
+            this.addEventListener("message", (e) => {
+              const event = JSON.parse(e.data);
+              if (data().accepted && event.type === "joined") listening();
+              if (data().joinedAgain && event.type === "live-saved" && event.path === "a.md")
+                data().savedVersion = String(event.version);
+            });
+          }
+        };
+      });
+      await a.goto(t.url + "?open=a.md");
+      const saved = a.locator(".crumb").getByText("saved", { exact: true });
+      await saved.waitFor();
+      const changed = NOTE.replace("middle line", "replacement paragraph");
+      fs.writeFileSync(t.file, changed);
+      await shows(a, "replacement paragraph");
+      let b = restart ? undefined : await t.person("Grace");
+      await at(a, "alpha line");
+      await a.keyboard.insertText(" arrived");
+      await a.locator('html[data-accepted="2"]').waitFor();
+      const arrived = changed.replace("alpha line", "alpha line arrived");
+      await waitForFile(t.file, arrived);
+      await a.context().setOffline(true);
+      await a.evaluate(() => window.dispatchEvent(new Event("lose")));
+      await a.locator(".crumb").getByText("not sent").waitFor();
+      await a.locator(".live-offline").waitFor();
+      if (!b) {
+        const port = Number(new URL(t.url).port),
+          closed = new Promise((r) => t.server.close(r));
+        t.server.closeAllConnections();
+        await closed;
+        next = serve(t.hub, port, new Control(path.join(path.dirname(t.hub), "none.sock"), false), undefined, {
+          share: t.share!.to,
+        });
+        await new Promise((r) => next!.server.once("listening", r));
+        await next.share!.listen(port);
+        b = await t.person("Grace");
+      }
+      await at(b, "beta line");
+      await b.keyboard.insertText(" peer");
+      const peer = arrived.replace("beta line", "beta line peer");
+      await waitForFile(t.file, peer);
+      await a.context().setOffline(false);
+      await a.locator(`html[data-joined-again="${restart ? 1 : 2}"]`).waitFor();
+      await at(b, "replacement paragraph");
+      await b.keyboard.insertText(" later");
+      await a.locator(`html[data-saved-version="${restart ? 2 : 3}"]`).waitFor();
+      assert.equal(await saved.isVisible(), false);
+      await a.evaluate(() => window.dispatchEvent(new Event("release")));
+      await shows(a, "replacement paragraph later");
+      await shows(a, "beta line peer");
+      await saved.waitFor();
+      await waitForFile(t.file, peer.replace("replacement paragraph", "replacement paragraph later"));
+      for (const p of [a, b]) assert.doesNotMatch(await p.locator(".pm-doc").innerText(), /arrived arrived/);
+      assert.deepEqual(t.errors, []);
+    } finally {
+      if (next) {
+        await t.browser.close();
+        const closed = new Promise((r) => next!.server.close(r));
+        next.server.closeAllConnections();
+        await closed;
+      }
+      await t.close();
+    }
+  });
 
 test("an accepted request with a lost reply stays on disk once after the last window leaves and a peer edits", {
   skip: here,

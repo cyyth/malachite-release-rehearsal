@@ -197,6 +197,7 @@ async function shared(live: LiveTimes = {}, people?: string[]) {
     root,
     port,
     app,
+    git,
     raw,
     signIn,
     window,
@@ -400,6 +401,44 @@ test("the owner's offline typing is a version even when the file after restart i
       ],
     );
   } finally {
+    await t.close();
+  }
+});
+
+test("retrying the owner's keep after Git failed commits the recovery before the next owner save", {
+  skip,
+}, async () => {
+  const disk = fullGit(tmp),
+    t = await shared({ writeMs: 60_000 });
+  try {
+    const owner = await t.window("Owner", "owner-window-1", { own: true });
+    await owner.join("a.md");
+    const text = NOTE.replace("two", "two recovered"),
+      keep = async () => (await owner.post("keep", { path: "a.md", version: 0, text })).json.kept,
+      history = () => t.git("log", "-p", "--", "a.md");
+    disk.fill();
+    assert.equal(await keep(), false);
+    assert.equal(await keep(), false);
+    disk.room();
+    assert.equal(await keep(), true);
+    const atReply = history();
+    await owner.steps("a.md", 1, 0, [type(NOTE, "two", " online")]);
+    await owner.post("save", { path: "a.md" });
+    assert.equal(t.text(), NOTE.replace("two", "two online"));
+    assert.match(history(), /\+two recovered/);
+    assert.match(atReply, /\+two recovered/);
+
+    // Another owner window can save before the retry arrives. It must flush the snapshot first.
+    const waiting = NOTE.replace("two", "two waiting");
+    disk.fill();
+    assert.equal((await owner.post("keep", { path: "a.md", version: 1, text: waiting })).json.kept, false);
+    disk.room();
+    await owner.steps("a.md", 1, 1, [type(t.text(), "two online", " again")]);
+    await owner.post("save", { path: "a.md" });
+    assert.equal(t.text(), NOTE.replace("two", "two online again"));
+    assert.match(history(), /\+two waiting/);
+  } finally {
+    disk.close();
     await t.close();
   }
 });

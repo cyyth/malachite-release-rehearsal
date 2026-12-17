@@ -306,6 +306,8 @@ export class Edits {
   }
 
   private save<T>(p: string, save: Save, by: Who | null, commit: () => unknown, run: () => Promise<T>): Promise<T> {
+    // A failed rescue exists only in memory. Don't mistake the disk copy for an edit of it.
+    if (this.files.get(p)?.versionOnly) this.commitVersions(p, commit);
     const was = this.read(p);
     if (was && this.files.has(p)) this.wrote(p, was, was, null, commit); // what another program wrote meanwhile
     const f = this.files.get(p),
@@ -351,6 +353,18 @@ export class Edits {
     commit();
   }
 
+  /** A version-only snapshot must reach history before another save or a successful retry. */
+  private commitVersions(rel: string, commit: () => unknown) {
+    const gone = !this.read(rel);
+    if (gone) this.held = rel;
+    try {
+      commit();
+    } finally {
+      if (gone) this.held = "";
+    }
+    if (this.failed) throw notKept(rel, this.history, this.why);
+  }
+
   /** The file `rel` as several people wrote it in a row, in order: a version for each of them, and nothing written.
    *  `was`: the file before the first part, where nothing is recorded of it yet (else the parts follow what is).
    *  live.ts keeps this way what was typed when the file changed on disk, and words typed where somebody else deleted. */
@@ -366,14 +380,7 @@ export class Edits {
     f.versionOnly = true;
     // the file isn't on disk any more (a note's file was removed while it was open): what was typed is the version, and
     // its going the next one
-    const gone = !this.read(rel);
-    if (gone) this.held = rel;
-    try {
-      commit();
-    } finally {
-      if (gone) this.held = "";
-    }
-    if (this.failed) throw notKept(rel, this.history, this.why);
+    this.commitVersions(rel, commit);
   }
 
   /** The words `by` typed where somebody else deleted, kept as a version of their own (live.ts). What was written to
@@ -381,7 +388,10 @@ export class Edits {
    *  be told from the words), else before them. Nothing is written. */
   rescue(rel: string, text: string, by: Who | null, commit: () => unknown): void {
     const f = this.files.get(rel);
-    if (f?.now.equals(Buffer.from(text, "utf8"))) return; // the file has them already
+    if (f?.now.equals(Buffer.from(text, "utf8"))) {
+      if (f.versionOnly) this.commitVersions(rel, commit);
+      return;
+    }
     const mine = key(this.by(by)),
       theirs = f
         ? [

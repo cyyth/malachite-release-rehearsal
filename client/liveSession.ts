@@ -23,6 +23,7 @@ import { ownHistory } from "./editor/ownUndo.ts";
 /** The routes of server/routes/liveRoutes.ts. */
 export type LiveRoute = "join" | "steps" | "here" | "leave" | "keep" | "save";
 export type Answer = { status: number; body: any };
+type Receipt = { session: string; epoch: number; version: number };
 /** A request to the server; it throws when nothing answers (connection.ts NoAnswer). `keepalive`: the page is going
  *  away, and the request has to outlive it. */
 export type Ask = (route: LiveRoute, body: Record<string, unknown>, keepalive?: boolean) => Promise<Answer>;
@@ -241,7 +242,11 @@ export class LiveSession {
         ? "not sent"
         : this.held || this.keeping.length
           ? "not saved"
-          : !this.joined || this.early.length || live.unconfirmed.length || live.written !== live.version
+          : !this.joined ||
+              this.settling ||
+              this.early.length ||
+              live.unconfirmed.length ||
+              live.written !== live.version
             ? "saving"
             : "saved";
     return {
@@ -263,20 +268,19 @@ export class LiveSession {
   again() {
     if (this.ended || this.closing) return;
     if (!this.connected()) return this.away();
-    this.set({ closed: false });
     // a note that no longer shows is joined again only for the words that wait in it
-    if (this.parked && !this.pending && !this.held) return;
+    if (this.parked && !this.pending && !this.held) return this.set({ closed: false });
     void this.settle();
+    this.set({ closed: false });
     void this.keepAgain();
   }
 
   /** What the server says of this note (live-steps, live-resync, live-saved, live-held, live-gone). */
   event(e: Record<string, any>) {
     if (this.ended || e.path !== this.path) return;
-    if (!this.here || this.restarting) {
-      if (this.settling || this.restarting) this.early.push(e);
-      return;
-    }
+    // A restart can reuse epoch and version numbers. Only the join identifies the new session.
+    if (this.settling || this.restarting) return void this.early.push(e);
+    if (!this.here) return;
     if (e.type === "live-steps") this.came(e as { epoch: number; from: number; version: number; steps: unknown[] });
     else if (e.type === "live-resync") {
       void this.restart(e as Theirs).then(() => this.after());
@@ -292,7 +296,7 @@ export class LiveSession {
     } else if (e.type === "live-gone") this.stop("gone");
   }
   private replay() {
-    while (this.here && !this.restarting && this.early.length) this.event(this.early.shift()!);
+    while (this.here && !this.settling && !this.restarting && this.early.length) this.event(this.early.shift()!);
   }
   /** The others' steps, made on the version this window has. */
   private came(e: { epoch: number; from: number; version: number; steps: unknown[] }) {
@@ -310,8 +314,7 @@ export class LiveSession {
     }
     const got = receive(this.state, theirs);
     if (!got) return void this.settle();
-    this.put(got.tr);
-    if (got.lost) this.lost(live.version, got.lost);
+    this.rebased(live.version, got);
   }
 
   /** Words typed here that the server hasn't taken yet. */
@@ -335,7 +338,7 @@ export class LiveSession {
       if (!this.wanted()) return { saved: false };
       await this.pump();
     }
-    if (this.ended || this.live.unconfirmed.length) return { saved: false };
+    if (this.ended || this.pending || this.settling || this.restarting) return { saved: false };
     const before = this.writeEvent,
       { epoch, version } = this.live;
     try {
@@ -425,25 +428,7 @@ export class LiveSession {
       reopened = !first && b.session !== previous;
     this.session = b.session;
     if (first || reopened) {
-      // After the last stream closed the server may have written a request whose answer never arrived.
-      // Keep later typing, but do not send a prefix already present on disk a second time.
-      const sent = this.sending;
-      if (reopened && sent && live.unconfirmed[0]?.step === sent.first) {
-        let doc = this.state.doc;
-        for (let i = live.unconfirmed.length - 1; i >= sent.count; i--)
-          doc = live.unconfirmed[i].inverted.apply(doc).doc!;
-        const accepted =
-          b.receipt &&
-          b.receipt.session === previous &&
-          b.receipt.epoch === sent.epoch &&
-          b.receipt.version === sent.version;
-        if (accepted || serialize(doc) === b.text) this.set({ ack: sent.count, version: live.version });
-      }
-      this.sending = undefined;
-      // the note as the server has it; what was typed here while it was being joined goes on top, where it still fits
-      const got = resync(this.state, b);
-      this.put(got.tr);
-      if (got.lost) this.lost(0, got.lost);
+      this.snapshot(b, previous, b.receipt);
     } else if (b.epoch !== live.epoch || b.version < live.version) {
       if (!(await this.restart(b))) return;
     } else if (b.version > live.version) {
@@ -463,9 +448,9 @@ export class LiveSession {
       }
       const s = r.body ?? {};
       if (r.status === 409 && Array.isArray(s.steps)) {
-        if (!(await this.missed(s))) return;
+        if (!this.missed(s)) return;
       } else if (r.status === 409 && s.resync) {
-        if (!(await this.given(s))) return;
+        if (!(await this.given(s, b.receipt))) return;
       } else if (r.status === 409 && s.busy) this.later(() => void this.settle(), this.busyMs);
       else if (r.status !== 200) this.refused(r);
     }
@@ -493,10 +478,7 @@ export class LiveSession {
 
   /** The steps this window missed, each with the window that made it: its own among them are what the server took
    *  without saying so. Whether the pump goes on. */
-  private async missed(b: {
-    version: number;
-    steps: { version: number; step: unknown; by: string }[];
-  }): Promise<boolean> {
+  private missed(b: { steps: { version: number; step: unknown; by: string }[] }): boolean {
     const all = b.steps.filter((s) => s.version > this.live.version);
     if (!all.length) return true; // nothing new: the answer to an older ask
     // the server's list was cut short, or something else is wrong: the note is read from it again
@@ -504,7 +486,10 @@ export class LiveSession {
     for (let at = 0; at < all.length; ) {
       const own = at;
       while (at < all.length && all[at].by === this.window) at++;
-      if (at > own) this.set({ ack: at - own, version: all[at - 1].version });
+      if (at > own) {
+        this.sending = undefined;
+        this.set({ ack: at - own, version: all[at - 1].version });
+      }
       const from = at;
       while (at < all.length && all[at].by !== this.window) at++;
       if (at === from) continue;
@@ -517,26 +502,45 @@ export class LiveSession {
       const before = this.live.version,
         got = receive(this.state, theirs);
       if (!got) return (void this.settle(), false);
-      this.put(got.tr);
-      if (got.lost && !(await this.keep(before, got.lost))) {
-        this.hold(before, got.lost);
-        return false;
-      }
+      this.rebased(before, got);
     }
     return true;
   }
 
   /** The server gives the note as it has it: its steps didn't fit, or it was read from the file again. */
-  private async given(b: Theirs): Promise<boolean> {
+  private async given(b: Theirs, receipt?: Receipt): Promise<boolean> {
     const live = this.live;
     if (b.epoch !== live.epoch || b.version < live.version) return this.restart(b);
-    const got = resync(this.state, b);
-    this.put(got.tr);
-    if (got.lost && !(await this.keep(live.version, got.lost))) {
-      this.hold(live.version, got.lost);
-      return false;
-    }
+    this.snapshot(b, this.session, receipt);
     return true;
+  }
+
+  /** After a restart or a truncated log, only a receipt can identify a batch in a changed note.
+   *  Keep an uncertain prefix in Versions and rebase just the later typing on the server's note. */
+  private snapshot(theirs: Theirs, previous?: string, receipt?: Receipt) {
+    const sent = this.sending,
+      live = this.live;
+    this.sending = undefined;
+    const version = previous === this.session ? live.version : 0;
+    if (!sent || live.unconfirmed[0]?.step !== sent.first) return this.rebased(version, resync(this.state, theirs));
+
+    const accepted =
+      receipt && receipt.session === previous && receipt.epoch === sent.epoch && receipt.version === sent.version;
+    if (!accepted) {
+      // Reconstruct both ends of the request. An unchanged base still needs the entire batch.
+      let doc = this.state.doc;
+      for (let i = live.unconfirmed.length - 1; i >= sent.count; i--)
+        doc = live.unconfirmed[i].inverted.apply(doc).doc!;
+      const prefix = serialize(doc);
+      if (prefix !== theirs.text) {
+        for (let i = sent.count - 1; i >= 0; i--) doc = live.unconfirmed[i].inverted.apply(doc).doc!;
+        if (serialize(doc) === theirs.text) return this.rebased(version, resync(this.state, theirs));
+        const got = resync(this.state, theirs, sent.count);
+        return this.rebased(0, { tr: got.tr, lost: got.lost ?? prefix });
+      }
+    }
+    this.set({ ack: sent.count, version: live.version });
+    this.rebased(version, resync(this.state, theirs));
   }
 
   /** The server's note is another one than this window's (the file changed on disk, the server started again): what
@@ -566,8 +570,7 @@ export class LiveSession {
       if (this.live.unconfirmed.length === kept) this.put(whole(this.state, theirs));
       else {
         const got = resync(this.state, theirs, kept);
-        this.put(got.tr);
-        if (got.lost) this.lost(0, got.lost);
+        this.rebased(0, got);
       }
       return true;
     }
@@ -593,8 +596,11 @@ export class LiveSession {
       return false;
     }
   }
-  private lost(version: number, text: string) {
-    void this.keep(version, text).then((kept) => (kept ? this.after() : this.hold(version, text)));
+  /** Register the recovery before the transaction can announce Saved or let a parked window leave. */
+  private rebased(version: number, got: { tr: Transaction; lost: string | null }) {
+    if (got.lost) this.keeping.push({ version, text: got.lost });
+    this.put(got.tr);
+    if (got.lost) void this.keepAgain();
   }
   private hold(version: number, text: string) {
     this.keeping.push({ version, text });

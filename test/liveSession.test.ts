@@ -160,6 +160,8 @@ class Win {
   online = true;
   /** Routes whose answer is lost after the server has taken the request. */
   drop = new Set<string>();
+  /** Lose the next request before it reaches the server. */
+  unreachable = false;
   /** Let the stream and typing overtake one HTTP reply. */
   delay?: { route: string; until: Promise<void> };
   asks: string[] = [];
@@ -184,6 +186,10 @@ class Win {
       text,
       ask: async (route, body) => {
         this.asks.push(route);
+        if (this.unreachable) {
+          this.unreachable = false;
+          this.online = false;
+        }
         if (!this.online) throw new Error("nothing answers");
         if (world.liveOff) return { status: 404, body: { id: "malachite.msg.live-off" } };
         let out: unknown;
@@ -1010,6 +1016,157 @@ test("typing during keep in a paragraph the replacement removes gets a version o
   assert.equal(world.rescued.length, 2);
   assert.equal(world.rescued[1].text, "alpha old\n\nbeta new\n\ngamma\n");
   assert.equal(a.text, world.file);
+});
+
+test("the second keep blocks saved and leave until the missing paragraph is safe", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    first = gate(),
+    second = gate();
+  t.after(() => world.stop());
+  await world.tick();
+  a.delay = { route: "keep", until: first.promise };
+  a.type(" old", "alpha");
+  world.outside("# Elsewhere\n");
+  await world.tick();
+  a.type(" new", "beta");
+  const heads: Head[] = [];
+  a.session.subscribe((s) => heads.push(s.head));
+  a.delay = { route: "keep", until: second.promise };
+  first.resolve();
+  await world.tick();
+  assert.equal(world.rescued[1].text, "alpha old\n\nbeta new\n\ngamma\n");
+  assert.equal(a.text, world.file);
+  assert.ok(!heads.includes("saved"));
+  assert.equal(a.session.pending, true);
+  assert.equal((await a.session.save()).saved, false);
+  await a.session.part();
+  assert.ok(!a.asks.includes("leave"));
+  second.resolve();
+  await world.tick();
+  assert.equal(a.session.pending, false);
+  assert.equal(a.head, "saved");
+  assert.equal(a.asks.at(-1), "leave");
+});
+
+test("a delayed restart join buffers the new server's steps and save even from a higher old epoch", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    delay = gate();
+  t.after(() => world.stop());
+  await world.tick();
+  world.outside(NOTE.replace("alpha", "changed"));
+  await world.tick();
+  assert.equal(a.live.epoch, 2);
+  a.offline();
+  world.stop();
+  world.live = world.make({ writeMs: 60_000 });
+  const b = world.open("Bo", "win-bo-0002");
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.delay = { route: "join", until: delay.promise };
+  const saved: string[] = [];
+  a.session.subscribe((s) => {
+    if (!s.away && s.head === "saved") saved.push(a.text);
+  });
+  a.back();
+  await world.tick();
+  b.type(" peer", "gamma");
+  await world.tick();
+  await b.session.save();
+  await world.tick();
+  assert.equal(a.heard.at(-1)?.type, "live-saved");
+  const waiting = a.head;
+  delay.resolve();
+  await world.tick();
+  assert.deepEqual([a.text, a.live.epoch, a.live.version, a.live.written, a.head], [world.file, 1, 1, 1, "saved"]);
+  assert.equal(waiting, "saving");
+  assert.deepEqual(saved, [world.file]);
+});
+
+for (const restart of [true, false])
+  test(`a lost reply and peer edit after ${restart ? "server restart" : "log truncation"} never duplicate a batch`, async (t) => {
+    const world = new World({ writeMs: 60_000, logMax: 1 }),
+      a = world.open("Ada", "win-ada-0001");
+    t.after(() => world.stop());
+    await world.tick();
+    a.drop.add("steps");
+    a.type(" arrived", "alpha");
+    await world.tick();
+    if (restart) {
+      world.live.closed(a.stream as unknown as http.ServerResponse);
+      world.stop();
+      world.live = world.make({ writeMs: 60_000 });
+      world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+    }
+    const b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    b.type(" peer", "gamma");
+    await world.tick();
+    await b.session.save();
+    await world.tick();
+    a.type(" offline", "beta");
+    a.back();
+    await world.tick();
+    await a.session.save();
+    assert.equal(world.file, "alpha arrived\n\nbeta offline\n\ngamma peer\n");
+    assert.equal(a.text, b.text);
+    assert.equal(a.head, "saved");
+    if (!restart) assert.equal(world.rescued.length, 0);
+  });
+
+test("a word completed offline stays intact when the restart snapshot lacks the uncertain prefix", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  a.unreachable = true;
+  a.type(" owner41", "gamma");
+  await world.tick();
+  a.type(";", "owner41");
+  const intact = a.text;
+  world.stop();
+  world.live = world.make({ writeMs: 60_000 });
+  world.outside(NOTE.replace("alpha", "alpha peer"));
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.back();
+  await world.tick();
+  await a.session.save();
+  assert.ok(
+    world.rescued.some((r) => r.text === intact),
+    JSON.stringify({ file: world.file, versions: world.rescued }),
+  );
+  assert.equal(world.file, NOTE.replace("alpha", "alpha peer"));
+});
+
+test("when a request never reached the old server, a changed file leaves the uncertain prefix in Versions", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  // The request starts, but no server takes it. The window sees the same failure as a lost reply.
+  a.unreachable = true;
+  a.type(" uncertain", "alpha");
+  await world.tick();
+  assert.equal(a.status.away, true);
+  world.stop();
+  world.live = world.make({ writeMs: 60_000 });
+  world.outside(NOTE.replace("gamma", "gamma peer"));
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.type(" offline", "beta");
+  world.failKeep = true;
+  a.back();
+  await world.tick();
+  assert.equal(a.head, "not saved");
+  assert.equal(a.session.pending, true);
+  world.failKeep = false;
+  await world.tick();
+  await a.session.save();
+  assert.deepEqual(
+    world.rescued.map((r) => r.text),
+    [NOTE.replace("alpha", "alpha uncertain")],
+  );
+  assert.equal(world.file, "alpha\n\nbeta offline\n\ngamma peer\n");
+  assert.equal(a.head, "saved");
 });
 
 test("a lost answer followed by a new session and a peer edit does not duplicate typing", async (t) => {
