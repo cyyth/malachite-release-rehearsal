@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { EditorState } from "prosemirror-state";
 import { history, undo } from "prosemirror-history";
 import type { Browser, Page } from "playwright-core";
-import { parse, schema, serialize, sourceOf } from "../client/editor/noteDocument.ts";
+import { parse, schema, serialize, sourceOf } from "../shared/noteDocument.ts";
 import { END, makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
 
 const kinds = (text: string) => {

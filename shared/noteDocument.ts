@@ -15,10 +15,10 @@ import {
   schema as base,
 } from "prosemirror-markdown";
 import { tableNodes } from "prosemirror-tables";
-import { split } from "../../shared/frontmatter.ts";
-import { guideLink, guideStart } from "../../shared/reader/guides.ts";
-import { wikiLink } from "../../shared/wikilink.ts";
-import { cells, formatTable, type Align, type Table } from "../pipeTable.ts";
+import { split } from "./frontmatter.ts";
+import { guideLink, guideStart } from "./reader/guides.ts";
+import { wikiLink } from "./wikilink.ts";
+import { cells, formatTable, type Align, type Table } from "./pipeTable.ts";
 /** The comment after a table that keeps its columns' widths (pipeTable.ts WIDTHS). */
 const TABLE_WIDTHS = /^<!-- table widths: ([\w ]+) -->$/;
 

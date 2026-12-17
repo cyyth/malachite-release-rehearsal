@@ -9,9 +9,9 @@ import { TableMap, addRowAfter, goToNextCell, isInTable, selectedRect, tableEdit
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 import { registerBlock } from "./blocks.ts";
 import { createRoot, type Root } from "react-dom/client";
-import * as T from "../pipeTable.ts";
+import * as T from "../../shared/pipeTable.ts";
 import { TableBar, type TableOptions } from "../SourceTableBar.tsx";
-import { schema, tableNode, tableOf } from "./noteDocument.ts";
+import { schema, tableNode, tableOf } from "../../shared/noteDocument.ts";
 
 const S = schema.nodes;
 /** The table the caret is in: [its position, the node], or null. */

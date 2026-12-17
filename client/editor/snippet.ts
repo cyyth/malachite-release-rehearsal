@@ -6,7 +6,7 @@ import { keymap } from "prosemirror-keymap";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView, NodeView } from "prosemirror-view";
 import { registerBlock } from "./blocks.ts";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 import { isToc } from "./toctreeBlock.ts";
 
 /** Where a runnable snippet's cell is drawn: `mount` on making, `unmount` on going (the app portals into `el`). */

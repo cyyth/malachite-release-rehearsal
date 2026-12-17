@@ -5,7 +5,7 @@ import { LANGUAGES, highlightRanges, type EditorPalette } from "@paperboatlab/ui
 import type { Node } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 
 /** A fence's language by its name, a file ending or a whole name (julia, jl, py, toml, …), or none. */
 const languageOf = (params: string) => {

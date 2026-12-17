@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { missingIn } from "../client/create.ts";
 import { hubLinks } from "../client/graphLinks.ts";
-import { litWords, parse as parseDoc, serialize } from "../client/editor/noteDocument.ts";
+import { litWords, parse as parseDoc, serialize } from "../shared/noteDocument.ts";
 import { Control } from "../server/control.ts";
 import { Hub } from "../server/hub.ts";
 import { serve } from "../server/main.ts";

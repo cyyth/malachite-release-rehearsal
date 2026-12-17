@@ -244,7 +244,7 @@ the same file (`test/roundtrip.test.ts`).
 | A menu item, a Ctrl K command or a shortcut | `client/commands.ts`, then `npm run docs:export` |
 | A toast or a server refusal's words | `shared/messages.ts`, then `npm run docs:export` |
 | A new panel or dialog | Give it a help id in `client/help.ts` (`INTERFACE`), then `npm run docs:export`, and put the id in the `help:` front matter of the docs page about it (`id#heading` for a section); the docs check fails without it |
-| How a note's Markdown is read or written | `client/editor/noteDocument.ts`; add a case to `test/roundtrip/` |
+| How a note's Markdown is read or written | `shared/noteDocument.ts`; add a case to `test/roundtrip/` |
 | A block kind in the editor | Its own module in `client/editor/`, registered in `blocks.ts` |
 | What an embed draws | `client/editor/embedBlock.ts` (where it sits), then `EmbedCards.tsx`, `FlowCard.tsx`, `Diagram.tsx` or `Media.tsx` (the page), and its static form in `shared/reader/embeds.ts` (the reader) |
 | Front matter, links, tags, cells of a note | `server/note.ts`, `shared/frontmatter.ts`; the index in `server/noteIndex.ts` |

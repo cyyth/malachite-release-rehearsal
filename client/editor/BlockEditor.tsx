@@ -53,7 +53,7 @@ import {
   serialize,
   sliceText,
   textSlice,
-} from "./noteDocument.ts";
+} from "../../shared/noteDocument.ts";
 import { plugins } from "./rules.ts";
 import { GapCursor, gapKeys, gapPlugins } from "./gap.ts";
 import { EquationView, equationKeys, equationPlugin } from "./equation.ts";

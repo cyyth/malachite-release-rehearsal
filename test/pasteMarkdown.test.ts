@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { pastedMarkdown } from "../client/editor/noteDocument.ts";
+import { pastedMarkdown } from "../shared/noteDocument.ts";
 import { END, makeHub, tempDir, skip, startApp, waitForFile } from "./browser.ts";
 
 const MD = "## Plan\n\n- one **bold**\n- [[Valve log]]\n\nSee `code` here.";

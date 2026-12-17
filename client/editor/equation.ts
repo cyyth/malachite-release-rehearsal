@@ -8,7 +8,7 @@ import { Plugin, TextSelection, type Command, type EditorState } from "prosemirr
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 import { registerBlock } from "./blocks.ts";
 import { GapCursor, gapValid } from "./gap.ts";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 
 const M = schema.nodes.math_block;
 /** KaTeX into `el`, now or once it has loaded. */

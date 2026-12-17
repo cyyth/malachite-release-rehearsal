@@ -4,7 +4,7 @@ import type { MessageId, Values } from "../shared/messages.ts";
 import type { EditorView } from "@codemirror/view";
 import { Key, Menu, type MenuEntry } from "@paperboatlab/ui";
 import { useState } from "react";
-import * as T from "./pipeTable.ts";
+import * as T from "../shared/pipeTable.ts";
 
 export type TableOptions = {
   /** A cell's Markdown as HTML (links, code, emphasis), for the cells not being typed in. */

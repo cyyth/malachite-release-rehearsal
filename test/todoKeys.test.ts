@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { parse, serialize } from "../client/editor/noteDocument.ts";
+import { parse, serialize } from "../shared/noteDocument.ts";
 import { plugins } from "../client/editor/rules.ts";
 
 const NOTE = "- [ ] alpha\n- [ ] beta\n  - [ ] nested\n  - [x] nested2\n    - [ ] deep\n- [x] gamma\n\nOutro.\n";

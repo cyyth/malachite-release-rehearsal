@@ -19,7 +19,7 @@ import {
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { blockKinds, type BlockKind } from "./blocks.ts";
-import { COPY_NONCE, blocksText, schema } from "./noteDocument.ts";
+import { COPY_NONCE, blocksText, schema } from "../../shared/noteDocument.ts";
 
 /** Selected blocks: from the start of the first to the end of the last, always whole top-level blocks. */
 export type Range = { from: number; to: number };

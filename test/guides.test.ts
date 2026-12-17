@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { parse, safeHref, serialize } from "../client/editor/noteDocument.ts";
+import { parse, safeHref, serialize } from "../shared/noteDocument.ts";
 import { readGuides } from "../server/guides.ts";
 import type { HubError } from "../server/hub.ts";
 import { RENDER_JS, renderModule } from "../server/reader.ts";

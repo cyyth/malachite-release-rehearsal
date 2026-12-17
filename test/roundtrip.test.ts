@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { EditorState } from "prosemirror-state";
-import * as T from "../client/pipeTable.ts";
+import * as T from "../shared/pipeTable.ts";
 import { history, undo } from "prosemirror-history";
 import { Fragment, type Node } from "prosemirror-model";
 import {
@@ -21,7 +21,7 @@ import {
   sliceText,
   sourceOf,
   textSlice,
-} from "../client/editor/noteDocument.ts";
+} from "../shared/noteDocument.ts";
 
 const mdFiles = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

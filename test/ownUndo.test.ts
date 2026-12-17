@@ -11,7 +11,7 @@ import { closeHistory, redoDepth, undoDepth } from "prosemirror-history";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import { splitListItem } from "prosemirror-schema-list";
 import { mergeStep } from "../client/editor/mergeDoc.ts";
-import { parse, schema, serialize } from "../client/editor/noteDocument.ts";
+import { parse, schema, serialize } from "../shared/noteDocument.ts";
 import { ownHistory, redo, undo } from "../client/editor/ownUndo.ts";
 import { merge3 } from "../client/merge.ts";
 import { mergeView } from "../client/mergeView.ts";

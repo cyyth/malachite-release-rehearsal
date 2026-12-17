@@ -7,7 +7,7 @@ import { closeHistory } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView, NodeView } from "prosemirror-view";
 import { linkMenu } from "../blockLinks.ts";
-import { asEmbed, schema } from "./noteDocument.ts";
+import { asEmbed, schema } from "../../shared/noteDocument.ts";
 
 /** Where a link's or embed's ⋯ and its right-click menu are drawn (the editor's React tree: BlockEditor), and what
  *  they offer (the page's `linkMenu`). A note that can't change has neither. */

@@ -5,7 +5,7 @@ import { Mark, type Node } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { spansOf } from "../../shared/reader/roles.ts";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 
 /** The role before a code span, as the text before it ends: `{kbd}` or `{menu}`. */
 const BEFORE = /\{(kbd|menu)\}$/;

@@ -35,7 +35,7 @@ import {
 } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { wrapIn } from "prosemirror-commands";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 import { registerBlock } from "./blocks.ts";
 import { ownHistory, undo, redo } from "./ownUndo.ts";
 

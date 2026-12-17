@@ -6,7 +6,7 @@ import { closeHistory } from "prosemirror-history";
 import type { EditorState, Transaction } from "prosemirror-state";
 import type { Transform } from "prosemirror-transform";
 import { diff } from "../merge.ts";
-import { learn, parse, serialize } from "./noteDocument.ts";
+import { learn, parse, serialize } from "../../shared/noteDocument.ts";
 
 /** What no file holds: an empty line made here, a diagram not drawn yet. It stays where it is. */
 const unwritten = (n: Node) =>

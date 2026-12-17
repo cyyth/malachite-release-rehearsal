@@ -14,7 +14,7 @@ import { Plugin, PluginKey, TextSelection, type Command, type EditorState } from
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 import { type Problem, toctreeLines } from "../../shared/reader/contents.ts";
 import { esc, icon } from "../../shared/reader/embeds.ts";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 
 const C = schema.nodes.code_block;
 /** Whether a node is a toctree block (its info string `toctree`, as the reader reads it). */
