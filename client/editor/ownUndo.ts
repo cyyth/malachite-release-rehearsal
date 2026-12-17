@@ -25,36 +25,64 @@ import {
 import { towards } from "./mergeDoc.ts";
 
 // prosemirror-history's state, which it keeps to itself: `done` and `undone`, each a list of steps that take one change
-// back, with the maps of the changes that are no step of the history between them
-type Item = {
+// back, with the maps of the changes that are no step of the history between them. Live editing (livePlugin.ts) moves
+// these lists on when somebody else's steps come in under what was typed here.
+export type Item = {
   map: StepMap;
   step?: Step;
   selection?: SelectionBookmark;
+  /** How many items back (or, negative, ahead) the step is that takes this one's change back, or goes on again. */
+  mirrorOffset?: number;
   constructor: new (map: StepMap, step?: Step, selection?: SelectionBookmark, mirrorOffset?: number) => Item;
 };
-type Items = {
+export type Items = {
   length: number;
   get(i: number): Item;
   slice(from: number, to?: number): Items;
   append(more: Item[]): Items;
 };
-type Branch = {
+export type Branch = {
   items: Items;
   eventCount: number;
   remapping(from: number, to: number): Mapping;
+  /** The same list with `maps` between its steps: what came in that is no step of the history. */
+  addMaps(maps: StepMap[]): Branch;
   addTransform(tr: Transform, selection: SelectionBookmark, options: unknown, preserve: boolean): Branch;
+  /** The list moved on over a rebase: its last `count` steps were taken back, other steps came in, and they went on
+   *  again (the mirror of each step that took one back is where it went on). */
+  rebased(tr: { mapping: Mapping; steps: Step[]; docs: Node[] }, count: number): Branch;
   constructor: new (items: Items, eventCount: number) => Branch;
 };
-type Hist = {
+export type Hist = {
   done: Branch;
   undone: Branch;
-  constructor: new (done: Branch, undone: Branch, ranges: null, time: number, composition: number) => Hist;
+  /** Where the last changes were made, for telling what is one undo step with the next. */
+  prevRanges: number[] | null;
+  prevTime: number;
+  prevComposition: number;
+  constructor: new (done: Branch, undone: Branch, ranges: number[] | null, time: number, composition: number) => Hist;
 };
 
-const historyOf = (state: EditorState) => {
+export const historyOf = (state: EditorState) => {
   const plugin = state.plugins.find((p) => (p as unknown as { key: string }).key.startsWith("history$"));
   return plugin && { plugin, key: (plugin as unknown as { key: string }).key, hist: plugin.getState(state) as Hist };
 };
+
+/**
+ * The same list with what `tr` did between its steps, each as an item that is no step of the history. `mirrors`: the
+ * steps of `tr` that took back one of the others and were put on again, as pairs of their places in `tr`, the one
+ * taken back first. An item that took back a step knows where that went on again, so that a place inside what it
+ * took back is found again there, as when ProseMirror's history undoes a step.
+ */
+export function over(branch: Branch, tr: { mapping: Mapping }, mirrors: readonly number[]): Branch {
+  if (!branch.eventCount) return branch;
+  const Bare = branch.items.get(0).constructor;
+  const items = tr.mapping.maps.map((map, i) => {
+    const pair = mirrors.indexOf(i);
+    return pair >= 0 && pair % 2 === 0 ? new Bare(map, undefined, undefined, i - mirrors[pair + 1]) : new Bare(map);
+  });
+  return new branch.constructor(branch.items.append(items), branch.eventCount);
+}
 
 const isWord = (c: string | undefined) => !!c && /[\p{L}\p{N}_]/u.test(c);
 /** The character at `pos`; undefined: none, a node starts or ends there. */
