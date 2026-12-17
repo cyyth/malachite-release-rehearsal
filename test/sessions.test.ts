@@ -32,8 +32,6 @@ function rig(
     execError?: string;
     manifest?: string;
     example?: boolean;
-    version?: string;
-    features?: string[];
     keeps?: boolean;
   } = {},
 ) {
@@ -69,8 +67,6 @@ function rig(
     volumes: o.volumes?.(hub.root),
     execLog: o.execLog,
     execError: o.execError,
-    version: o.version,
-    features: o.features,
     keeps: o.keeps,
   });
   const p = o.example ? "Cells.md" : hub.create("", "Cells");
@@ -181,15 +177,15 @@ test("a cell's session may write the hub the user opened, but not its .malachite
   }
 });
 
-// paperboat before 0.6.0 ignores readonly_paths: a writable hub there would leave .malachite to the cell. So the hub stays
-// read-only to cells, as before, and a write it refuses says why, once.
-test("with a paperboatd that can't keep .malachite, a cell's hub stays read-only, and a refused write says why once", async () => {
+// paperboatd didn't keep .malachite (a container started before it was there): the writable lease is let go and the
+// hub is read-only to that session, and a write it refuses says why, once.
+test("a lease that doesn't keep .malachite is let go for a read-only one", async () => {
   const r = rig(
     [
       ["python", "write 1"],
       ["python", "write 2"],
     ],
-    { version: "0.5.0", features: [] },
+    { keeps: false },
   );
   try {
     const runs: Run[] = [];
@@ -198,11 +194,14 @@ test("with a paperboatd that can't keep .malachite, a cell's hub stays read-only
       await until(() => settled(run));
       runs.push(run);
     }
-    const [a, ...more] = r.calls.filter((c) => c.op === "acquire" && c.args.mode === "session").map((c) => c.args);
-    assert.equal(more.length, 0);
-    assert.equal(a.policy, undefined, "not writable: nothing would keep .malachite");
-    assert.equal(a.readonly_paths, undefined);
-    assert.equal(a.readonly, undefined);
+    const acq = r.calls.filter((c) => c.op === "acquire" && c.args.mode === "session").map((c) => c.args);
+    assert.equal(acq.length, 2);
+    assert.deepEqual(acq[0].policy, { writable_project: true });
+    assert.equal(acq[1].policy, undefined);
+    assert.ok(
+      r.calls.some((c) => c.op === "release" && c.args.lease === "l-1"),
+      "the writable lease is released",
+    );
     assert.deepEqual(
       runs.map((x) => x.state),
       ["failed", "failed"],
@@ -213,32 +212,10 @@ test("with a paperboatd that can't keep .malachite, a cell's hub stays read-only
         .map((o) => (o as { text: string }).text)
         .join(""),
     );
-    assert.match(
-      said[0],
-      /read-only to cells: paperboatd 0\.5\.0 can't keep the hub's \.malachite folder safe.*Paperboat 0\.6\.0 or later/,
-    );
+    assert.match(said[0], /read-only to cells: paperboatd couldn't keep its \.malachite folder safe/);
     assert.equal(said[0].trim().split("\n").length, 1, "one line");
     assert.equal(said[1], "", "once a session");
     assert.match((runs[0].outputs.at(-1) as any).error.message, /Read-only file system/);
-  } finally {
-    r.close();
-  }
-});
-
-// A paperboatd that has readonly_paths but didn't keep .malachite (a container started before it was there): the
-// writable lease is let go and the hub is read-only to that session.
-test("a lease that doesn't keep .malachite is let go for a read-only one", async () => {
-  const r = rig([["python", "write"]], { keeps: false });
-  try {
-    for (const run of r.s.runAll(r.p)) await until(() => settled(run));
-    const acq = r.calls.filter((c) => c.op === "acquire" && c.args.mode === "session").map((c) => c.args);
-    assert.equal(acq.length, 2);
-    assert.deepEqual(acq[0].policy, { writable_project: true });
-    assert.equal(acq[1].policy, undefined);
-    assert.ok(
-      r.calls.some((c) => c.op === "release" && c.args.lease === "l-1"),
-      "the writable lease is released",
-    );
   } finally {
     r.close();
   }

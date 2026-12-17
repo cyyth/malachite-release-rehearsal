@@ -74,8 +74,7 @@ export function fakeRuntime(sock: string, evals: string[], dirs: string[] = []) 
     .listen(sock);
 }
 
-/** paperboatd (0.6.0 unless `version`; its `hello` has `features`, `["readonly_paths"]` unless given, which its
- *  leases keep unless `keeps` is false): session leases on the fake runtime; exec leases end on the first `ps` with `execLog` as their
+/** paperboatd (its leases keep `readonly_paths` unless `keeps` is false): session leases on the fake runtime; exec leases end on the first `ps` with `execLog` as their
  *  log (the nth exec lease the nth of a list, its last for the rest); `volumes` answers `volumes`. Every request lands in `calls`. */
 export function fakeDaemon(
   sock: string,
@@ -85,8 +84,6 @@ export function fakeDaemon(
     volumes?: object[];
     execLog?: string | string[];
     execError?: string;
-    version?: string;
-    features?: string[];
     keeps?: boolean;
   },
 ) {
@@ -109,8 +106,6 @@ export function fakeDaemon(
               runtime = m.args.runtime === "julia" ? "julia@1.11.9" : "python@3.12";
             const logs = [o.execLog ?? "  Installed Example ─ v0.5.5\nMALACHITE-DONE\n"].flat(),
               log = m.args.mode === "exec" ? logs[Math.min(execs++, logs.length - 1)] : "Segmentation fault\n";
-            const features = o.features ?? ["readonly_paths"],
-              keeps = features.includes("readonly_paths") && o.keeps !== false;
             leases.set(id, {
               id,
               runtime,
@@ -121,18 +116,10 @@ export function fakeDaemon(
               ipc,
               project: m.args.project,
               log,
-              ...(features.includes("readonly_paths") && {
-                readonly_paths: keeps ? (m.args.readonly_paths ?? []) : [],
-              }),
+              readonly_paths: o.keeps === false ? [] : (m.args.readonly_paths ?? []),
             });
             result = leases.get(id);
-          } else if (m.op === "hello")
-            result = {
-              protocol: "paperboat-control/0",
-              version: o.version ?? "0.6.0",
-              features: o.features ?? ["readonly_paths"],
-            };
-          else if (m.op === "ps") {
+          } else if (m.op === "ps") {
             result = [...leases.values()];
             for (const l of leases.values())
               if (l.mode === "exec")

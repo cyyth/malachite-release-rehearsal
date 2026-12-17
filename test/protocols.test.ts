@@ -81,6 +81,7 @@ function fakeDaemon(sock: string, ipc: string, calls: string[]) {
               state: "running",
               ipc,
               project: m.args.project,
+              readonly_paths: m.args.readonly_paths ?? [], // kept, as paperboatd does
               digest: "sha256:abc",
               verified: "unsigned",
             };
@@ -168,7 +169,7 @@ test("a cell runs in a session lease and its output is kept beside the note", as
     digest: "sha256:abc",
     verified: "unsigned",
   });
-  assert.deepEqual(calls.slice(0, 3), ["subscribe", "hello", "acquire"]); // hello: may the hub be writable (paperboat 0.6.0)
+  assert.deepEqual(calls.slice(0, 2), ["subscribe", "acquire"]);
   const id = (await import("../server/note.ts")).split(hub.read(p)).props.id as string;
   const saved: Run = s.outputs(id)[hash];
   assert.equal(saved.state, "done");

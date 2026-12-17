@@ -21,10 +21,10 @@ const fs = require("node:fs"), path = require("node:path"), args = process.argv.
 fs.appendFileSync(${JSON.stringify(said)}, args.join(" ") + "\\n");
 const [a, b] = args, opt = (k) => args[args.indexOf(k) + 1];
 if (a === "addon" && b === "kinds") console.log(JSON.stringify([{ kind: "template", by: "app malachite", label: "Malachite templates", make: [".md"] }]));
-else if (a === "package" && b === "list") console.log(JSON.stringify([{ name: "control", version: "0.3.1", source: "index:paperboat-index" }]));
 else if (a === "package" && b === "make" && args.includes("--dry-run")) {
   const files = args.slice(3).filter((x, i, all) => !x.startsWith("--") && !(all[i - 1] ?? "").startsWith("--"));
   console.log(JSON.stringify({ name: args[2], folder: "x", there: false, files: files.map((f) => ({ file: f, kind: "template", label: "Malachite templates", by: "app malachite" })),
+    installed: args[2] === "control" ? { name: "control", version: "0.3.1", source: "index:paperboat-index" } : null,
     addons: [{ kind: "template", name: args[2], files }] }));
 }
 else if (a === "package" && b === "make") console.log(JSON.stringify({ name: args[2], version: "0.2.0", folder: path.join(opt("--hub"), "packages", args[2]), files: 1, hub: "Pump study" }));

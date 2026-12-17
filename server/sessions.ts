@@ -4,8 +4,7 @@
 // note in `.malachite/out/<note id>/<cell hash>.json`, with the runtime that made them; an
 // example's in its state folder outside it (Hub.state). A cell writes into the hub the user opened, beside its
 // note, as Julix's do: its session asks for `policy.writable_project`, and for the hub's
-// own folder, `.malachite`, to stay read-only (`readonly_paths`, paperboat 0.6.0; an older paperboatd keeps the hub
-// read-only to cells, as before, since it can't). An example's runtimes are asked for
+// own folder, `.malachite`, to stay read-only (`readonly_paths`). An example's runtimes are asked for
 // with `readonly`, which paperboatd keeps on every backend (`:ro`, Landlock natively on Linux, else it
 // refuses the backend), so a cell can't write into it however it names the path. A Julia session starts once the
 // hub's Manifest is installed in its deps volume (juliaPackages.ts), whose lease keeps the project read-only.
@@ -47,20 +46,12 @@ function chdir(lang: Lang, dir: string): string {
 /** What a cell's session asks for beside its project. A hub the user opened is theirs: a cell writes into it
  *  (`policy.writable_project`), its files the user's own. Never into the hub's own folder, `.malachite` (its id and
  *  settings, the history bundles every machine merges in, the kept outputs, the trash, the log): paperboatd mounts it
- *  read-only over the hub in a container (`readonly_paths`, paperboat 0.6.0). So the hub is writable only when
- *  paperboatd says it keeps `readonly_paths` (`hello`'s `features`); an older one would ignore the field and leave
- *  `.malachite` to the cell, so the session keeps the hub read-only there, as before (natively the runtime is the
- *  user's own process either way). An example is `readonly` (`juliaPackages.ts`). */
-export const sessionAccess = (hub: Pick<Hub, "example">, features: readonly string[] = []) =>
-  hub.example
-    ? readonly(hub)
-    : features.includes("readonly_paths")
-      ? { policy: { writable_project: true }, readonly_paths: [".malachite"] }
-      : {};
+ *  read-only over the hub in a container (`readonly_paths`; natively the runtime is the user's own process either
+ *  way). An example is `readonly` (`juliaPackages.ts`). */
+export const sessionAccess = (hub: Pick<Hub, "example">) =>
+  hub.example ? readonly(hub) : { policy: { writable_project: true }, readonly_paths: [".malachite"] };
 
 /** What a cell whose write the read-only hub refused says, once a session, when the hub could have been writable. */
-export const OLD_PAPERBOATD = (version: string) =>
-  `Malachite: this hub is read-only to cells: paperboatd ${version || "(unknown)"} can't keep the hub's .malachite folder safe from them. Paperboat 0.6.0 or later lets a cell write beside its note.\n`;
 const READ_ONLY_FS = /read-only file system/i;
 
 const NAME: Record<Lang, string> = { julia: "Julia", python: "Python" };
@@ -182,10 +173,7 @@ export class Sessions {
   private async start(lang: Lang, entry: Entry): Promise<Session> {
     if (lang === "julia") await this.packages(entry);
     entry.abort.signal.throwIfAborted();
-    const hello = this.hub.example
-      ? undefined
-      : await this.control.call<{ version?: string; features?: string[] }>("hello");
-    const access = sessionAccess(this.hub, hello?.features);
+    const access = sessionAccess(this.hub);
     const ask = (a: object) =>
       this.control.call<Lease>("acquire", {
         runtime: lang,
@@ -195,7 +183,7 @@ export class Sessions {
         owner: `malachite:${this.hub.name}`,
       });
     let lease = await ask(access);
-    let readOnlyWhy = hello && !("policy" in access) ? OLD_PAPERBOATD(hello.version ?? "") : undefined;
+    let readOnlyWhy: string | undefined;
     // asked for, but not kept in a container (.malachite not there when it started): read-only after all
     if (
       "policy" in access &&

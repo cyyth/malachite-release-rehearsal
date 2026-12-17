@@ -24,7 +24,6 @@ const KINDS = [{ kind: "template", by: "app malachite", label: "Malachite templa
   { kind: "julia-package", by: "runtime julia", label: "Julia package", make: [".jl"] },
   { kind: "runtime", by: "paperboat", label: "Runtimes", make: [".runtime.toml"] }];
 if (a === "addon" && b === "kinds") console.log(JSON.stringify(KINDS));
-else if (a === "package" && b === "list") console.log(JSON.stringify([{ name: "control", version: "0.3.1", source: "index:paperboat-index" }]));
 else if (a === "package" && b === "make") {
   const name = args[2], files = args.slice(3).filter((x, i, all) => !x.startsWith("--") && !(all[i - 1] ?? "").startsWith("--"));
   if (name === "taken-folder") { console.error("a package folder taken-folder is already there"); process.exit(2); }
@@ -34,12 +33,12 @@ else if (a === "package" && b === "make") {
   if (args.includes("--dry-run")) {
     const kinds = [...new Set(rows.filter((r) => r.kind).map((r) => r.kind))];
     console.log(JSON.stringify({ name, folder, files: rows, there: false,
-      ...(name.startsWith("given-") ? { installed: { name, version: "2.0.0", source: "index:paperboat-index", hub: null } } : {}),
+      installed: name.startsWith("given-") ? { name, version: "2.0.0", source: "index:paperboat-index", hub: null } : null,
       addons: kinds.map((k) => ({ kind: k, name: k === "julia-package" ? "MyTools" : name, files: rows.filter((r) => r.kind === k).map((r) => path.basename(r.file)) })) }));
-  } else {   // the manifest at 0.2.0, not the 0.1.0 make starts at today: the version is make's, never a literal
+  } else {   // 0.2.0, not the 0.1.0 make starts at today: the version is make's, never a literal
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, "paperboat-package.toml"), "paperboat-package = 1\\n\\n[package]\\nname        = \\"" + name + "\\"\\nversion     = \\"0.2.0\\"\\n");
-    console.log(JSON.stringify({ name, folder, files: files.length, hub: opt("--hub") ? "Pump study" : null, ...(opt("--hub") ? { version: "0.2.1" } : {}) }));
+    console.log(JSON.stringify({ name, folder, files: files.length, hub: opt("--hub") ? "Pump study" : null, version: opt("--hub") ? "0.2.1" : "0.2.0" }));
   }
 } else if (a === "package" && b === "install") {
   if (opt("--from").includes("refused")) { console.error("refused-one can't be installed: nothing takes template"); process.exit(2); }
@@ -118,25 +117,13 @@ test("Make a package: the files something takes, what they become, made in the h
       ],
     );
     assert.equal(dry.json.installed, null);
-    assert.deepEqual((await post("/api/make/dry", { name: "control", files: ["notes/run.md"] })).json.installed, {
-      name: "control",
-      version: "0.3.1",
-      source: "index:paperboat-index",
-    });
-    // a CLI whose dry run says `installed` itself: passed through as it is, `package list` never asked
-    const lists = () =>
-        fs
-          .readFileSync(said, "utf8")
-          .split("\n")
-          .filter((l) => l === "package list").length,
-      before = lists();
+    // a package of that name you have: the CLI's to say, passed through
     assert.deepEqual((await post("/api/make/dry", { name: "given-one", files: ["notes/run.md"] })).json.installed, {
       name: "given-one",
       version: "2.0.0",
       source: "index:paperboat-index",
       hub: null,
     });
-    assert.equal(lists(), before, "package list not asked");
     assert.equal(
       (await post("/api/make/dry", { name: "x", files: ["../outside.md"] })).status,
       400,

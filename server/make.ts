@@ -3,8 +3,6 @@
 // file types, each app and runtime declares its own); what the chosen ones become from `package make --dry-run`; the
 // make from `package make` (in the hub: `--hub`, which also adds the hub.toml entry; else `--to` a folder), then
 // `package install --from` it as its own call. Nothing here writes a package itself; the kit's MakePackage words it.
-import fs from "node:fs";
-import path from "node:path";
 import type { Run } from "./hubPackages.ts";
 import type { Made } from "../shared/types.ts";
 
@@ -54,18 +52,7 @@ export type Dry = {
 
 /** What the chosen files become (`package make --dry-run`, in the hub); the kit words it. */
 export async function makeDry(run: Run, root: string, name: string, abs: string[]): Promise<Dry> {
-  const dry: Omit<Dry, "installed"> & { installed?: Dry["installed"] } = await run([
-    "package",
-    "make",
-    name,
-    ...abs,
-    "--hub",
-    root,
-    "--dry-run",
-  ]);
-  if (dry.installed !== undefined) return { ...dry, installed: dry.installed }; // the CLI says it; `package list` only for one older than that
-  const have: { name: string }[] = await run(["package", "list"]).catch(() => []);
-  return { ...dry, installed: (Array.isArray(have) ? have : []).find((p) => p.name === name) ?? null };
+  return run(["package", "make", name, ...abs, "--hub", root, "--dry-run"]);
 }
 
 /** The make: in the hub (`hub`: its root and name) or a folder. A make refused throws the CLI's words (nothing was
@@ -75,7 +62,7 @@ export async function make(
   o: { name: string; files: string[]; licence: string; hub?: { root: string; name: string }; folder?: string },
 ): Promise<Made> {
   const where = o.hub ? ["--hub", o.hub.root] : ["--to", o.folder!];
-  const done: { folder: string; version?: string } = await run([
+  const done: { folder: string; version: string } = await run([
     "package",
     "make",
     o.name,
@@ -86,21 +73,10 @@ export async function make(
   ]);
   return {
     name: o.name,
-    version: done.version ?? madeVersion(done.folder),
+    version: done.version,
     folder: done.folder,
     shown: o.hub ? `${o.hub.name}/packages/${o.name}` : done.folder,
   };
-}
-
-/** The version make wrote, from the made folder's manifest (for a CLI whose answer
- *  doesn't say it): `[package] version`, or "" when it can't be read. */
-export function madeVersion(folder: string): string {
-  try {
-    const toml = fs.readFileSync(path.join(folder, "paperboat-package.toml"), "utf8");
-    return /^\[package\][^[]*?^\s*version\s*=\s*"([^"]*)"/m.exec(toml)?.[1] ?? "";
-  } catch {
-    return "";
-  }
 }
 
 /** Install it for me now: `package install --from` the made folder, recorded from the hub when it was made in it. How
