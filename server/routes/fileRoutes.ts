@@ -16,6 +16,7 @@ import { say } from "../../shared/messages.ts";
 import { tilde } from "../knownHubs.ts";
 import { mayWrite } from "../who.ts";
 import { TEXT_MAX, asText } from "../history.ts";
+import { notKept, unkept } from "../kept.ts";
 import { moveIcons, pruneIcons, readIcons, setIcon, withIcons } from "../folderIcons.ts";
 import type { LinkImpact, LinksRewritten, StaleLinks, VersionDiffResponse } from "../../shared/types.ts";
 import { type HubCtx, type Routes, ANSWERED, Reply } from "./context.ts";
@@ -281,10 +282,21 @@ export const fileRoutes: Routes<HubCtx> = {
   },
   /** A version now, whatever the idle time left pending: the page's note switch and explicit save. */
   "POST /api/versions/checkpoint": async (c) => ({ id: c.flushHistory() }),
+  /** Before a file is written over (Keep mine): it is in a version as it is now, or this is refused. */
+  "POST /api/versions/keep": async ({ body, hub, keepNow }) => {
+    const p = String(body.path);
+    keepNow(hub.rel(hub.real(hub.resolve(p)))); // through a link: the file it leads to is the one written
+    return {};
+  },
   "POST /api/versions/restore": async (c) => {
-    const { body, hub, history, index, flushHistory } = c;
-    flushHistory(); // edits not a version yet become one first: nothing is lost when the old one comes back
-    const id = history.restore(String(body.id), String(body.path ?? ""));
+    const { body, hub, history, index, flushHistory, keepNow } = c,
+      from = String(body.id),
+      rel = String(body.path ?? "");
+    hub.writable(...(rel ? [rel] : []));
+    keepNow(); // edits not a version yet become one first: nothing is lost when the old one comes back
+    const lost = await unkept(hub, history, from, rel);
+    if (lost !== undefined) throw notKept(lost, history);
+    const id = history.restore(from, rel);
     flushHistory(); // and the restore is committed before the page hears of it
     for (const f of hub.files()) index.update(f.path);
     return { id };

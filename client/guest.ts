@@ -12,21 +12,15 @@ export const guest: { cells: boolean } | null = said ? { cells: said === "cells"
  *  someone's typing, and not this window's to undo. */
 export const sharedHub = !!guest || (typeof document !== "undefined" && "shared" in document.documentElement.dataset);
 
-/** Why this page can't go on as it is (GuestGone.tsx). */
+/** Why others' page can't go on as it is (Disconnected.tsx). */
 export type Gone = "signed-out" | "hub-closed";
-const GONE: Record<string, Gone> = {
-  "malachite.msg.share-sign-in": "signed-out",
-  "malachite.msg.share-hub-closed": "hub-closed",
+export const GONE: Record<Gone, "malachite.msg.share-sign-in" | "malachite.msg.share-hub-closed"> = {
+  "signed-out": "malachite.msg.share-sign-in",
+  "hub-closed": "malachite.msg.share-hub-closed",
 };
-const heard = new Set<(g: Gone) => void>();
-/** A request refused with this message: the event stream says it too, but not to a page it wasn't open in. */
-export function refusedAs(id: string | undefined) {
-  if (guest && id && GONE[id]) for (const on of heard) on(GONE[id]);
-}
-export function onRefused(on: (g: Gone) => void): () => void {
-  heard.add(on);
-  return () => void heard.delete(on);
-}
+/** What a refusal with this message says of it. */
+export const goneBy = (id: string | undefined): Gone | undefined =>
+  guest && id ? (Object.keys(GONE) as Gone[]).find((g) => GONE[g] === id) : undefined;
 
 /** Why a cell doesn't run from here, or undefined: it does. */
 export const NO_CELLS =

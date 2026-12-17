@@ -897,6 +897,16 @@ export const MESSAGES = msg([
     fix: "Read the reason; once it is fixed, Ctrl S (or the next pause in your typing) saves it.",
   },
   {
+    id: "malachite.msg.not-written-over",
+    level: "error",
+    from: "server",
+    title: "nothing was written over {path}: no version has it as it is now, as {why}",
+    params: { path: "the file", why: "why there is no version" },
+    meaning:
+      "What you saved or restored would have taken the place of words that are in no version: another window's, or someone else's. They would have been gone.",
+    fix: "Once the reason is fixed, do it again. What you typed is still in the editor; copy what you need of it first.",
+  },
+  {
     id: "malachite.msg.changed-on-disk",
     level: "error",
     from: "server",
@@ -1787,6 +1797,25 @@ export const MESSAGES = msg([
     title: "the shared hub isn't open on its computer now",
     meaning: "The computer that shares it closed the hub or opened another, which isn't shared.",
     fix: "Ask for it to be opened again, then reload the page.",
+  },
+  {
+    id: "malachite.msg.not-answering",
+    level: "error",
+    from: "page",
+    title: "Malachite isn't answering",
+    detail: "What was asked of it wasn't done.",
+    meaning:
+      "The window asked Malachite for something and heard nothing: it is being started again, it stopped, or the network to the computer that shares the hub is gone.",
+    fix: "The window goes on by itself once Malachite answers. What you typed is saved then; do anything else again.",
+  },
+  {
+    id: "malachite.msg.other-server",
+    level: "error",
+    from: "server",
+    title: "this window is from another Malachite than the one that answers here now",
+    meaning:
+      "Malachite was started again, perhaps on another hub, since the window was opened. Nothing of the window's is written there until it knows that it is the same hub.",
+    fix: "A window on the same hub goes on by itself. On another one, copy what isn't saved and reload.",
   },
   {
     id: "malachite.msg.needs-safe-origin",

@@ -7,10 +7,13 @@ import type { Pick } from "./useDraft.ts";
 
 export function ClashDialog({
   path,
+  refused,
   answer,
   later,
 }: {
   path: string;
+  /** Why Keep mine, pressed before, wrote nothing. */
+  refused?: string;
   answer: (pick: Pick) => void;
   later: () => void;
 }) {
@@ -36,6 +39,7 @@ export function ClashDialog({
         mine saves yours over them, and the file as it is now stays in its versions. Changes in other lines are both
         kept. Not now saves neither: Malachite asks again when you save or type on.
       </p>
+      {refused && <p role="alert">Yours isn't saved: {refused}. What you typed is still here.</p>}
     </Dialog>
   );
 }

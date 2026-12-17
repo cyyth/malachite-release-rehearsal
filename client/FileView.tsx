@@ -3,7 +3,7 @@
 import { isWebPage, Key, WebPageBar } from "@paperboatlab/ui";
 import { type DocStates, Editor, languageFor, type Session } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { EditorView, type KeyBinding } from "@codemirror/view";
+import type { EditorView, KeyBinding } from "@codemirror/view";
 import type { ReactNode } from "react";
 import type { Lang } from "../shared/langs.ts";
 import { api } from "./api.ts";

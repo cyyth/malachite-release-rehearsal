@@ -13,6 +13,7 @@ import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
 import { isPrivate, Share, shareTo, shareWords } from "../server/share.ts";
 import { codeFile, ensureCode, newCode, readCode, spoken, Tries } from "../server/shareCode.ts";
+import { EACH, ownerOf, WAIT_MS } from "../server/shareDoors.ts";
 import { People, personName, SESSION_MS } from "../server/sharePeople.ts";
 import { CELLS, CLOSED, OPEN } from "../server/shareRoutes.ts";
 import { makeHub, tempDir } from "./browser.ts";
@@ -125,6 +126,75 @@ const until = async (ok: () => boolean, ms = 6000) => {
 };
 const BROWSER = { accept: "text/html,application/xhtml+xml" };
 const id = (r: Answer) => [r.status, r.json?.id];
+
+test("one address has its own share of the connections: at its limit others come in, and it can still sign in", {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const t = await shared();
+  const held: net.Socket[] = [];
+  try {
+    const cookie = await t.signIn(), // from 127.0.0.1, as every request of `ask`
+      idle = await t.stream(cookie);
+    let open = 0;
+    const hold = (localAddress: string) =>
+      new Promise<void>((ok) => {
+        const c = net.connect({ host: THERE, port: t.port, localAddress }, () => {
+          open++;
+          ok();
+        });
+        c.on("error", () => ok());
+        c.on("close", () => open--);
+        held.push(c);
+      });
+    for (let i = 0; i < 400; i++) await hold("127.0.0.3");
+    await until(() => open <= EACH);
+    assert.ok(open > 0);
+    // another address: signs in and works
+    assert.equal((await t.ask("/api/note?path=a.md", { headers: { cookie: await t.signIn("Grace") } })).status, 200);
+    // the same one too: a connection that nobody signed in uses makes room
+    const here = (o: http.RequestOptions, body?: string) =>
+      new Promise<http.IncomingMessage>((ok, no) => {
+        const req = http.request(
+          {
+            host: THERE,
+            port: t.port,
+            localAddress: "127.0.0.3",
+            agent: false,
+            ...o,
+            headers: { host: `${THERE}:${t.port}`, origin: t.origin, ...o.headers },
+          },
+          (r) => void r.resume().on("end", () => ok(r)),
+        );
+        req.on("error", no);
+        req.end(body);
+      });
+    const signed = await here(
+      { path: "/share/sign-in", method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" } },
+      t.form(readCode(t.root)!),
+    );
+    assert.equal(signed.statusCode, 303);
+    const theirs = signed.headers["set-cookie"]![0].split(";")[0];
+    assert.equal((await here({ path: "/api/note?path=a.md", headers: { cookie: theirs } })).statusCode, 200);
+    // what says nothing is closed after a while; a window signed in that only listens is not
+    await until(() => open === 0, WAIT_MS + 5000);
+    assert.equal(idle.ended, false);
+    fs.writeFileSync(path.join(t.root, "b.md"), "new\n");
+    await until(() => idle.heard.some((e) => e.type === "files" && e.changed?.includes("b.md")));
+    idle.close();
+  } finally {
+    for (const c of held) c.destroy();
+    await t.close();
+  }
+});
+
+test("an address is its IPv4, or the network of its IPv6", () => {
+  assert.equal(ownerOf("192.168.1.7"), "192.168.1.7");
+  assert.equal(ownerOf("::ffff:192.168.1.7"), "192.168.1.7");
+  assert.equal(ownerOf("fd7a:115c:a1e0::1"), ownerOf("fd7a:115c:a1e0:0:9::2"));
+  assert.notEqual(ownerOf("fd7a:115c:a1e0::1"), ownerOf("fd7a:115c:a1e0:1::1"));
+  assert.equal(ownerOf("fe80::1%eth0"), ownerOf("fe80::2"));
+});
 
 test("without a session: the sign-in page or a refusal, and nothing of the hub, for every address", {
   skip,

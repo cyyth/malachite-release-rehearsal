@@ -1,14 +1,18 @@
 // Another window's or program's changes (malachite#523) put into Edit source or a text file being typed in: only the
 // lines that differ, so the caret stays, and Ctrl Z still takes back what was typed here.
 import { isolateHistory } from "@codemirror/commands";
-import { Transaction } from "@codemirror/state";
+import { type EditorState, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { diff } from "./merge.ts";
 
 /** `view` reads `text` from here. `step`: as a step Ctrl Z takes back, else left out of the history. */
 export function mergeView(view: EditorView, text: string, step: boolean) {
-  const doc = view.state.doc,
-    was = doc.toString().split("\n"),
+  const spec = mergeSpec(view.state, text, step);
+  if (spec) view.dispatch(spec);
+}
+
+export function mergeSpec({ doc }: EditorState, text: string, step: boolean) {
+  const was = doc.toString().split("\n"),
     now = text.split(/\r\n|\n|\r/);
   const starts: number[] = [];
   for (let i = 0, at = 0; i < was.length; at += was[i].length + 1, i++) starts.push(at);
@@ -30,12 +34,12 @@ export function mergeView(view: EditorView, text: string, step: boolean) {
     while (b < most - a && old[old.length - 1 - b] === insert[insert.length - 1 - b]) b++;
     return { from: from + a, to: to - b, insert: insert.slice(a, insert.length - b) };
   });
-  if (!changes.length) return;
-  view.dispatch({
+  if (!changes.length) return null;
+  return {
     changes,
     annotations: [
       step ? isolateHistory.of("full") : Transaction.addToHistory.of(false),
       Transaction.userEvent.of("reload"),
     ],
-  });
+  };
 }

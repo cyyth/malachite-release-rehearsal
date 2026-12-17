@@ -738,7 +738,7 @@ function plainFile(root: string, rel: string): string | undefined {
 
 /** A Git command's failure without the command: a full disk or a read-only one as the system's own bare line (the
  *  server words it), else Git's last line. Anything else as it is. */
-function plainGit(e: unknown): unknown {
+export function plainGit(e: unknown): unknown {
   const out = String((e as { stderr?: unknown }).stderr ?? "").trim();
   if (!out) return e;
   const code = /no space left|quota exceeded/i.test(out)

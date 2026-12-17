@@ -10,6 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { CTRL, END, makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+import { fullGit } from "./standIn.ts";
 
 const NOTE = "# Shared\n\nalpha line\n\nmiddle line\n\nbeta line\n";
 const MOD = CTRL === "⌘" ? "Meta" : "Control";
@@ -134,6 +135,99 @@ for (const pick of ["Keep mine", "Load from disk"] as const) {
     }
   });
 }
+
+test("Keep mine while no version can be made writes nothing and says why; with room again it works", {
+  skip: skip || (process.platform === "win32" && "a shell script stands in for Git"),
+  timeout: 90_000,
+}, async () => {
+  const bin = tempDir("mlc-twofull-"),
+    disk = fullGit(bin),
+    t = await setup();
+  try {
+    const a = await t.open();
+    const checkpoint = () =>
+      a.evaluate(async () => (await fetch("/api/versions/checkpoint", { method: "POST", body: "{}" })).json());
+    await at(a, "middle line");
+    disk.fill();
+    await type(a, " mine");
+    const theirs = NOTE.replace("middle line", "middle line theirs");
+    fs.writeFileSync(t.file, theirs);
+    await question(a).getByRole("button", { name: "Keep mine" }).click();
+    await question(a)
+      .getByRole("alert")
+      .getByText(/the disk of your settings is full/)
+      .waitFor({ timeout: 10_000 });
+    assert.equal(read(t.file), theirs, "the other words are still there");
+    await shows(a, "middle line mine");
+    // Not now, typed on, asked again: still nothing written
+    await question(a)
+      .getByRole("button", { name: /^Not now/ })
+      .click();
+    await type(a, " too");
+    await question(a).waitFor({ timeout: 10_000 });
+    assert.equal(read(t.file), theirs);
+    disk.room();
+    // typed while the version is made: not asked again, and saved with it
+    let go = () => {};
+    const made = new Promise<void>((r) => (go = r));
+    await a.route("**/api/versions/keep", async (r) => {
+      await made;
+      await r.continue();
+    });
+    await question(a).getByRole("button", { name: "Keep mine" }).click();
+    await question(a).waitFor({ state: "detached" });
+    await at(a, "middle line mine too");
+    await type(a, " and on");
+    await a.waitForTimeout(1500);
+    assert.equal(await question(a).count(), 0, "no question while the answer is carried out");
+    go();
+    await waitForFile(t.file, NOTE.replace("middle line", "middle line mine too and on"), 10_000);
+    await checkpoint();
+    const { versions } = await a.evaluate(async () => (await fetch("/api/versions?path=a.md")).json());
+    const texts = await a.evaluate(
+      (ids) =>
+        Promise.all(
+          ids.map(async (id: string) => (await (await fetch(`/api/version-diff?id=${id}&path=a.md`)).json()).before),
+        ),
+      versions.map((v: { id: string }) => v.id),
+    );
+    assert.ok(texts.includes(theirs), "the other words are in a version");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+    disk.close();
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("Load from disk for a file that isn't shown: what was typed in it comes back with Ctrl Z", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const t = await setup();
+  try {
+    fs.writeFileSync(path.join(t.hub, "b.md"), "# Other\n\nsomething\n");
+    const a = await t.open();
+    await at(a, "middle line");
+    await type(a, " mine");
+    const theirs = NOTE.replace("middle line", "middle line theirs");
+    fs.writeFileSync(t.file, theirs);
+    await question(a)
+      .getByRole("button", { name: /^Not now/ })
+      .click();
+    await file(a, "b.md").click();
+    await question(a).getByRole("button", { name: "Load from disk" }).click();
+    await question(a).waitFor({ state: "detached" });
+    await file(a, "a.md").click();
+    await shows(a, "middle line theirs");
+    await at(a, "middle line theirs");
+    await a.keyboard.press(`${MOD}+z`);
+    await shows(a, "middle line mine");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
 
 test("Not now saves neither and asks again on Ctrl S; another file in between keeps what was typed", {
   skip,

@@ -10,7 +10,7 @@ import {
   wrappingInputRule,
 } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { closeHistory, history, redo, undo } from "prosemirror-history";
+import { closeHistory } from "prosemirror-history";
 import {
   baseKeymap,
   chainCommands,
@@ -37,6 +37,7 @@ import type { EditorView } from "prosemirror-view";
 import { wrapIn } from "prosemirror-commands";
 import { schema } from "./noteDocument.ts";
 import { registerBlock } from "./blocks.ts";
+import { ownHistory, undo, redo } from "./ownUndo.ts";
 
 const s = schema.nodes;
 /** The to-do's box: a lit node, `[ ]` or `[x]`, drawn as a checkbox (the file keeps the Markdown). */
@@ -503,7 +504,7 @@ export function plugins(): Plugin[] {
     lineRules,
     typing,
     separators,
-    history({ depth: 200 }), // kept per note across switches
+    ...ownHistory(200), // kept per note across switches
     keymap({
       "Mod-z": undo,
       "Mod-Shift-z": redo,

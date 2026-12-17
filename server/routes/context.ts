@@ -19,6 +19,8 @@ export type Open = {
   edits?: Edits;
   /** The idle version timer, committed now: a version id, or null when nothing changed. */
   flushHistory: FlushHistory;
+  /** A version now, that has the file `rel` as it is (none: whatever changed); a refusal that says why there is none. */
+  keepNow: (rel?: string) => void;
   index: Index;
   sessions: Sessions;
   saveSoon: () => void;

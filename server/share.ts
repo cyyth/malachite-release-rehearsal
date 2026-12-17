@@ -16,6 +16,7 @@ import { type Hub, HubError, paperboatHome } from "./hub.ts";
 import { refusal, send } from "./responses.ts";
 import type { Handler, HubCtx } from "./routes/context.ts";
 import { codeFile, ensureCode, isCode, readCode, real, spoken, Tries } from "./shareCode.ts";
+import { Doors } from "./shareDoors.ts";
 import { People, type Person, personName, SESSION_MS } from "./sharePeople.ts";
 import { closedPage, SIGN_IN, signInPage } from "./shareSignIn.ts";
 import { ANSWERS, checkFields, checkPath, openRoute, plainMessage } from "./shareRoutes.ts";
@@ -104,6 +105,7 @@ export class Share {
   /** Who is signed in, and who of them has the hub open now. */
   readonly people = new People();
   private tries = new Tries();
+  private doors = new Doors();
   private sweep: NodeJS.Timeout;
   readonly to: ShareTo;
   /** The hub shared: its folder, and no other, whatever this computer's own window opens. */
@@ -121,6 +123,7 @@ export class Share {
     for (const a of to.at) {
       const s = http.createServer((req, res) => void this.admit(s, a, req, res));
       s.maxConnections = 256;
+      s.on("connection", (c) => this.doors.came(c));
       this.servers.push(s);
     }
     this.sweep = setInterval(() => this.tidy(), 2000).unref();
@@ -184,6 +187,7 @@ export class Share {
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ) {
+    this.doors.asked(req.socket, false);
     res.setHeader("x-content-type-options", "nosniff");
     res.setHeader("x-frame-options", "SAMEORIGIN");
     res.setHeader("cross-origin-resource-policy", "same-origin");
@@ -214,6 +218,7 @@ export class Share {
         if (read && (req.headers.accept ?? "").includes("text/html")) return signInPage(res);
         return send(res, 401, refusal(say("malachite.msg.share-sign-in")));
       }
+      this.doors.asked(req.socket, true);
       // the sign-in page's own address, opened again by who is in by now
       if (read && url.pathname === SIGN_IN) return void res.writeHead(303, { location: "/" }).end();
       if (!this.here()) return this.away(req, res);

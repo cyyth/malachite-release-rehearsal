@@ -72,6 +72,7 @@ session and streams the output back as events.
 | `noteIndex.ts` | `Index`: titles, tags, links and backlinks (`[[ ]]` links by name or path, Markdown paths only by their path from the note's folder), built at start and then patched per changed path (`apply`); `rewriteLinks`, what a move writes |
 | `folderIcons.ts` | A hub's folder icons (`.malachite/icons.toml`, an emoji per folder path; paperboat-ui#358): read into `GET /api/tree`, set by `POST /api/icon`, following a move, gone with a folder deleted for good; versioned with the hub |
 | `history.ts` | `History`: versions with Git, its folder outside the hub (`$PAPERBOAT_HOME/hubs/<id>/git`); per-machine bundles in `.malachite/history/` |
+| `kept.ts` | Whether a file as it is on disk is in a version, asked before it is written over, and why it can't be |
 | `sessions.ts` | `Sessions`: one session lease per language, the cell queue, Run all, interrupt and restart, outputs in `.malachite/out/`, and what a cell may write (`sessionAccess`) |
 | `control.ts`, `runtime.ts` | `Control`: the connection to `paperboatd`, which owns the leases. `Runtime`: the framed client of one session's socket |
 | `juliaPackages.ts` | Installs the Julia packages a hub's `Manifest.toml` records before its first Julia session |
@@ -151,7 +152,10 @@ in Node and in the page (`test/reader.test.ts`).
 | `useDraft.ts` | Autosave: what is typed and not yet saved, saved 700 ms after the last key, on Ctrl S and before what needs the file as typed |
 | `WindowDialogs.tsx`, `OpenDialogs.tsx`, `HubDialogs.tsx` | The window's dialogs (Switch app, Ctrl K, an example's offer, Settings), the workflow's (Connect, Open and Save as over a hub, a typed path, Copy to, not a hub, Unsaved, a question, New note from a template) and a hub's (Make a package, Remove a hub, its packages' question); each reads its state from `useDialogs()` |
 | `SettingsDialog.tsx` | The Settings dialog's pages (General, Malachite, Editor, Hub, Shortcuts); what they change stays with `App` |
-| `api.ts` | The server's API, typed, and the event stream |
+| `api.ts` | The server's API, typed |
+| `connection.ts`, `Disconnected.tsx` | The page and its server across a loss: who answers, the event stream, going on by itself once the page's own hub answers; the dialog meanwhile, with what isn't saved |
+| `focusBack.ts` | The focus back in the note once the dialogs that came by themselves are gone |
+| `sharedStates.ts` | On a shared hub, a file changed while another one showed comes back with that change left out of its undo |
 | `commands.ts` | The command registry (`malachiteCommands`): menu bar, Ctrl K and keyboard shortcuts all read it; the rail's `Page` and the note's `Mode` |
 | `help.ts` | Help ids for every panel and dialog (`INTERFACE`), F1, and toasts from the message catalogue |
 | `Note.tsx` | The properties table, a cell (`CellView`, and `NoteCell` for one in the note), a run card |
@@ -197,6 +201,7 @@ the same file (`test/roundtrip.test.ts`).
 | `BlockEditor.tsx` | The editor component: the ProseMirror view, its plugins, paste and drop, and the API `App` uses |
 | `blocks.ts` | The `/` menu's block kinds; each part registers its own |
 | `rules.ts` | Line shortcuts (`# `, `- `, `1. `, `[] `, `> `) and their Backspace |
+| `ownUndo.ts` | Undo and redo that take back only what was done in this window, around what came in since |
 | `handles.tsx` | Block handles in the margin: drag, the block menu, selecting and moving blocks |
 | `gap.ts` | The gap cursor between blocks that have no line to click |
 | `snippet.ts`, `highlight.ts` | A code block edited in place, with its cell (Run, output) for a language the hub runs; its colouring |
@@ -223,7 +228,8 @@ the same file (`test/roundtrip.test.ts`).
 7. **Other apps' files are shown, not changed.** An embed of a flow, a station or a Modelica file reads it to draw
    it; Malachite writes such a file only as a new file's starter (`shared/starters.ts`). Opening one goes to its app.
 8. **Local only.** The server listens on 127.0.0.1 and answers only its own Host and Origin. `--share`, a developer
-   option, is the one exception: who is let in is in `server/share.ts`, and what they may do in `server/shareRoutes.ts`.
+   option, is the one exception: who is let in is in `server/share.ts` (how many connections a
+   computer may have in `server/shareDoors.ts`), and what they may do in `server/shareRoutes.ts`.
 9. **One hub at a time, only hubs.** Switching closes the old hub's sessions and saves its history. A plain folder
    becomes a hub before Malachite works in it.
 10. **A note's text is not trusted as HTML.** Raw HTML shows as text, links go only to http(s), mailto, the hub or

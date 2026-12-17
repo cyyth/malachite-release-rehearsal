@@ -2,19 +2,57 @@
 // what two people typed by then would be one version under one name. This keeps, for each file saved since the last
 // version, who wrote each line, and makes a version for each of them: the first with their lines only, the last the file
 // as it is. Git then knows every line's author (`git blame`). Without `--share` there is none of this.
+//
+// While no version can be made (a full disk) all of this waits here. A save that only adds to someone's line goes on,
+// and what the line read before stays theirs for the version to come (`By.turn`); one that takes their words away is
+// refused: they would be gone if Malachite stopped before there is room.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { diff } from "../shared/diff.ts";
+import { withoutBom } from "../shared/text.ts";
 import { type History, type Step, TEXT_MAX } from "./history.ts";
 import type { Hub } from "./hub.ts";
+import { notKept } from "./kept.ts";
+import { join, split } from "./note.ts";
 import { type Who, whoActs } from "./who.ts";
 
 /** Saves of one file's text, whose line is whose, with the path each route reads (fileRoutes.ts): another one in the
  *  request would have the change under someone else's name. */
-export const LINES: ReadonlyMap<string, (url: URL, body: { path?: unknown }) => unknown> = new Map([
-  ["PUT /api/note", (url: URL) => url.searchParams.get("path")],
-  ["POST /api/prop", (_: URL, body: { path?: unknown }) => body.path],
+export const LINES: ReadonlyMap<string, (url: URL, body: Record<string, unknown>) => Save> = new Map([
+  [
+    "PUT /api/note",
+    (url: URL, body: Record<string, unknown>): Save => ({
+      file: url.searchParams.get("path"),
+      text: (was) =>
+        typeof body.base === "string" && body.base !== createHash("sha256").update(withoutBom(was)).digest("hex")
+          ? undefined // made on another text: the route refuses it
+          : String(body.text ?? ""),
+    }),
+  ],
+  [
+    "POST /api/prop",
+    (_: URL, body: Record<string, unknown>): Save => ({
+      file: body.path,
+      text: (was) => {
+        const { props, body: rest } = split(was),
+          key = String(body.key);
+        if (body.value) props[key] = String(body.value);
+        else delete props[key];
+        return join(props, rest);
+      },
+    }),
+  ],
+  [
+    "PUT /api/view",
+    (url: URL, body: Record<string, unknown>): Save => ({
+      file: url.searchParams.get("path"),
+      text: () => String(body.text ?? ""),
+    }),
+  ],
 ]);
+/** The file a save names, and the text it makes of the one that is there (undefined: none, it will be refused). */
+export type Save = { file: unknown; text: (was: string) => string | undefined };
 /** Every other change to the hub's files: a version of its own, under the name of who made it. */
 export const FILES: ReadonlySet<string> = new Set([
   "POST /api/note",
@@ -26,7 +64,6 @@ export const FILES: ReadonlySet<string> = new Set([
   "POST /api/seal",
   "POST /api/rewrite-links",
   "POST /api/upload",
-  "PUT /api/view",
   "POST /api/view/trash",
   "POST /api/view/rename",
   "POST /api/trash",
@@ -34,19 +71,23 @@ export const FILES: ReadonlySet<string> = new Set([
   "POST /api/versions/restore",
 ]);
 
-/** A line of a file: one it had at the last version (`gone`: who took it out since), or one written since (`by`).
- *  null: the hub's author. */
-type Line = { text: string; by?: Who | null; gone?: Who | null };
+/** Whose a change is (null: the hub's author). `turn`: which of their versions it goes in, when they need more than one:
+ *  one for each time a line went from one person to another with no version between. */
+type By = { who: Who | null; turn: number };
+/** A line of a file: one it had at the last version (`gone`: who took it out since), or one written since (`by`). */
+type Line = { text: string; by?: By; gone?: By };
 /** `start`: the file before the first save since the last version, null: none; `now`: as it is. The last of `lines` is
  *  the file's end. `gone`: who took the file away. */
-type File = { start: Buffer | null; now: Buffer; lines: Line[]; gone?: Who | null };
+type File = { start: Buffer | null; now: Buffer; lines: Line[]; gone?: By };
 
 const BIG = 1 << 20; // a bigger text is one line: the last one who saved it has it
 const linesOf = (b: Buffer | null): string[] => {
   const text = b?.toString("latin1") ?? ""; // bytes: a picture is as it was when put together again
   return [...(text.length > BIG ? [text] : text.split(/(?<=\n)/).filter(Boolean)), ""];
 };
-const key = (w: Who | null | undefined) => w?.guest ?? "";
+const key = (b: By) => `${b.turn}:${b.who?.guest ?? ""}`;
+/** Whether a line is someone else's than `who`'s, written since the last version. */
+const others = (l: Line, who: Who | null) => l.by !== undefined && l.by.who?.guest !== who?.guest;
 const live = (f: File) => f.lines.filter((l) => l.gone === undefined);
 
 const opened = (now: Buffer | null): File => ({
@@ -64,18 +105,47 @@ const change = (f: File, now: Buffer) => {
 function over(f: File, now: Buffer, by: Who | null): boolean {
   if (now.equals(f.now)) return false;
   const { live, hunks } = change(f, now);
-  return hunks.some((h) => live.slice(h.from, h.to).some((l) => l.by !== undefined && key(l.by) !== key(by)));
+  return hunks.some((h) => live.slice(h.from, h.to).some((l) => others(l, by)));
+}
+
+/** A line's words, and each other sign. */
+const words = (latin1: string): string[] =>
+  Buffer.from(latin1, "latin1")
+    .toString("utf8")
+    .match(/[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? [];
+const inOrder = (some: string[], all: string[]) => {
+  let at = 0;
+  return some.every((w) => !!(at = all.indexOf(w, at) + 1));
+};
+/** Whether `by` making it `now` takes away words someone else wrote since the last version: their line is nowhere any
+ *  more, nor its words in their order in what stands there instead. Words others added to since are theirs still. */
+function loses(f: File, now: Buffer, by: Who | null): boolean {
+  const { live, hunks } = change(f, now),
+    added = new Set(hunks.flatMap((h) => h.with));
+  return hunks.some((h) => {
+    if (h.from === h.to) return false;
+    const was = live.slice(h.from, h.to),
+      had = words(was.map((l) => l.text).join("")),
+      there = words(h.with.join(""));
+    // what a line read before follows it, up to the next one that stands
+    const end = live[h.to] ? f.lines.indexOf(live[h.to]) : f.lines.length;
+    return f.lines.slice(f.lines.indexOf(was[0]), end).some((l) => {
+      if (!others(l, by) || added.has(l.text)) return false;
+      const theirs = words(l.text);
+      return (l.gone === undefined || inOrder(theirs, had)) && !inOrder(theirs, there);
+    });
+  });
 }
 
 /** `f` is `now`: what is new in it, and what isn't there any more, is `by`'s doing. */
-function take(f: File, now: Buffer, by: Who | null) {
+function take(f: File, now: Buffer, by: By) {
   if (now.equals(f.now)) return;
   const { live, hunks } = change(f, now),
     added = new Map(hunks.map((h) => [live[h.from], h.with])),
     out = new Set(hunks.flatMap((h) => live.slice(h.from, h.to)));
   f.lines = f.lines.flatMap((l) => [
     ...(added.get(l) ?? []).map((text) => ({ text, by })),
-    ...(!out.has(l) ? [l] : l.by === undefined ? [{ ...l, gone: by }] : []),
+    ...(!out.has(l) ? [l] : !l.by || key(l.by) !== key(by) ? [{ ...l, gone: by }] : []),
   ]);
   f.now = now;
 }
@@ -83,7 +153,7 @@ function take(f: File, now: Buffer, by: Who | null) {
 /** The file with only these people's changes since the last version, null: not there yet; with everyone's, as it is, to
  *  the byte. */
 function withChangesOf(f: File, who: ReadonlySet<string>): Buffer | null {
-  const not = (w: Who | null | undefined) => w !== undefined && !who.has(key(w));
+  const not = (b: By | undefined) => b !== undefined && !who.has(key(b));
   if (f.gone !== undefined && !not(f.gone)) return null;
   if (!f.lines.some((l) => not(l.by) || not(l.gone))) return f.now;
   const has = (l: Line) => !not(l.by) && (l.gone === undefined || not(l.gone));
@@ -96,7 +166,7 @@ function withChangesOf(f: File, who: ReadonlySet<string>): Buffer | null {
 
 /** These people's changes are a version now: the file starts with them. False: it is gone in that version. */
 function settle(f: File, who: ReadonlySet<string>): boolean {
-  const is = (w: Who | null | undefined) => w !== undefined && who.has(key(w));
+  const is = (b: By | undefined) => b !== undefined && who.has(key(b));
   f.start = withChangesOf(f, who);
   f.lines = f.lines.filter((l) => !is(l.gone)).map((l) => (is(l.by) ? { ...l, by: undefined } : l));
   return !is(f.gone);
@@ -106,7 +176,8 @@ export class Edits {
   private files = new Map<string, File>();
   private hub: Hub;
   /** Who saved since the last version, in that order. */
-  private people = new Map<string, Who | null>();
+  private people = new Map<string, By>();
+  private turn = 0;
   /** A file that was just written over: its version is of the text before. */
   private held = "";
   /** Others' changes that aren't done yet (an upload). */
@@ -114,6 +185,7 @@ export class Edits {
   private history: History;
   /** The last version couldn't be made (a full disk). */
   private failed = false;
+  private why: unknown;
   constructor(hub: Hub, history: History) {
     this.hub = hub;
     this.history = history;
@@ -128,13 +200,18 @@ export class Edits {
   }
 
   /** Runs a route's change to the hub, kept as that of who asks for it. `commit` makes a version now (what was no one's
-   *  save here is `rest`'s). `file`: the one a save names, as LINES has it. */
-  async change<T>(route: string, file: unknown, commit: (rest?: Who) => unknown, run: () => Promise<T>): Promise<T> {
+   *  save here is `rest`'s). `save`: what LINES has of it. */
+  async change<T>(
+    route: string,
+    save: Save | undefined,
+    commit: (rest?: Who) => unknown,
+    run: () => Promise<T>,
+  ): Promise<T> {
     const who = whoActs();
-    if (LINES.has(route)) {
-      const abs = this.hub.resolve(String(file ?? ""));
+    if (save) {
+      const abs = this.hub.resolve(String(save.file ?? ""));
       // through a link the file that changes has another name: then it is a change as any other
-      if (this.hub.real(abs) === abs) return this.save(this.hub.rel(abs), who ?? null, commit, run);
+      if (this.hub.real(abs) === abs) return this.save(this.hub.rel(abs), save, who ?? null, commit, run);
     } else if (!FILES.has(route)) return run();
     // what was done until now first, by the names of who did it
     if (who || this.files.size) commit();
@@ -151,6 +228,7 @@ export class Edits {
 
   /** No version can be made now: what changed since `keep` was last here is `by`'s, for the one that can. */
   private keep(by: Who | null) {
+    if (this.history.full) return; // none before it opens again
     let all: ReturnType<History["changed"]>;
     try {
       all = this.history.changed();
@@ -170,23 +248,26 @@ export class Edits {
     for (const c of changed) {
       const is = now.get(c.rel);
       if (!is) continue;
+      const b = this.by(by);
       const from =
         c.fresh && !this.files.has(c.rel)
           ? [...this.files.values()].find((f) => f.gone !== undefined && f.now.equals(is))
           : undefined;
       if (!from) this.mark(c.rel, () => was(c), is, by);
       else {
-        const lines = live(from).map((l) => ({ text: l.text, by: l.by === undefined ? by : l.by }));
+        const lines = live(from).map((l) => ({ text: l.text, by: l.by ?? b }));
         this.files.set(c.rel, { start: null, now: is, lines });
-        this.people.set(key(by), by);
+        this.people.set(key(b), b);
       }
     }
     // one that came and went without a version of it
     for (const [rel, f] of this.files) if (f.gone !== undefined && !f.start) this.files.delete(rel);
   }
-  /** `p` is `now` (null: gone), by `by`; `was`: as it was, if nothing is known of it yet. */
-  private mark(p: string, was: () => Buffer | null, now: Buffer | null, by: Who | null) {
-    const known = this.files.get(p),
+  private by = (who: Who | null): By => ({ who, turn: this.turn });
+  /** `p` is `now` (null: gone), by `who`; `was`: as it was, if nothing is known of it yet. */
+  private mark(p: string, was: () => Buffer | null, now: Buffer | null, who: Who | null) {
+    const by = this.by(who),
+      known = this.files.get(p),
       f = known ?? opened(was());
     if (now) {
       const back = f.gone !== undefined || (!f.start && !known);
@@ -199,9 +280,15 @@ export class Edits {
     this.people.set(key(by), by);
   }
 
-  private save<T>(p: string, by: Who | null, commit: () => unknown, run: () => Promise<T>): Promise<T> {
+  private save<T>(p: string, save: Save, by: Who | null, commit: () => unknown, run: () => Promise<T>): Promise<T> {
     const was = this.read(p);
     if (was && this.files.has(p)) this.wrote(p, was, was, null, commit); // what another program wrote meanwhile
+    const f = this.files.get(p),
+      text = f && was ? save.text(was.toString("utf8")) : undefined;
+    if (f && text !== undefined && loses(f, Buffer.from(text), by)) {
+      commit();
+      if (this.failed) throw notKept(p, this.history, this.why);
+    }
     const done = run(); // it is written before this first waits, so no other save comes between
     const now = this.read(p);
     if (now && !was?.equals(now)) this.wrote(p, was, now, by, commit);
@@ -218,6 +305,7 @@ export class Edits {
       } finally {
         this.held = "";
       }
+      if (this.failed) this.turn++; // what stands there goes in a version before this one, once there can be any
       was = before;
     }
     this.mark(p, () => was, now, by);
@@ -226,6 +314,10 @@ export class Edits {
   /** Versions of whatever changed, one for each person; the last one's id, or null when nothing did. `rest`: whose the
    *  changes are that were no one's save here. */
   version(rest?: Who): string | null {
+    if (this.history.full) {
+      this.failed = true;
+      return null;
+    }
     const files = new Map<string, File>(),
       people = new Map(this.people);
     let later = false;
@@ -239,8 +331,9 @@ export class Edits {
       // another program's, after the last save here: the hub's author's
       if (over(f, now, null)) later = true;
       else {
-        people.set("", null);
-        take(f, now, null);
+        const by = this.by(null);
+        people.set(key(by), by);
+        take(f, now, by);
       }
     }
     const is = new Map([...files].map(([rel, f]) => [rel, f.start])),
@@ -248,7 +341,7 @@ export class Edits {
       done = new Set<string>();
     for (const [k, by] of people) {
       done.add(k);
-      const step: Step = { by: by ?? undefined, files: new Map() };
+      const step: Step = { by: by.who ?? undefined, files: new Map() };
       for (const [rel, f] of files) {
         const next = withChangesOf(f, done),
           last = is.get(rel);
@@ -265,9 +358,11 @@ export class Edits {
     try {
       id = this.history.saveSteps(steps, (i) => i && made.add(all[i - 1]));
     } catch (e) {
+      this.why = e;
       // what couldn't be saved is tried again, with its names; what could isn't
       for (const [rel, f] of files) if (!settle(f, made)) this.files.delete(rel);
-      for (const k of made) this.people.delete(k);
+      for (const k of made) people.delete(k);
+      this.people = people;
       throw e;
     }
     this.files.clear();

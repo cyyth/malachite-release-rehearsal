@@ -1,7 +1,7 @@
 // A note's tables in its source (Ctrl K › Edit source): the toolbar the table under the caret shows (TableBar,
 // for sourceTable.tsx), the writes it makes through the editor (so Ctrl Z is the editor's), and a new table.
 import type { MessageId, Values } from "../shared/messages.ts";
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "@codemirror/view";
 import { Key, Menu, type MenuEntry } from "@paperboatlab/ui";
 import { useState } from "react";
 import * as T from "./pipeTable.ts";

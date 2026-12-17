@@ -10,9 +10,10 @@ import { shownIn } from "./filesShown.ts";
 import { withoutBom } from "../shared/text.ts";
 import type { HubPlace as Place } from "@paperboatlab/ui/hub";
 import type { FileOpReason, FileOps, Stamp } from "@paperboatlab/ui/files";
-import { eventStream, httpSettingsIO, type AppSession, type RecentStore } from "@paperboatlab/ui/workspace";
+import { httpSettingsIO, type SettingsIO, type AppSession, type RecentStore } from "@paperboatlab/ui/workspace";
 import type { RegistryApp } from "./files.tsx";
-import { guest, guestSettings, NO_CELLS, unasked, refusedAs } from "./guest.ts";
+import { ask, listen, NoAnswer, refusedAs, serverName } from "./connection.ts";
+import { goneBy, guest, guestSettings, NO_CELLS, unasked } from "./guest.ts";
 import { docsUrl } from "./help.ts";
 import type { Contents } from "../shared/reader/contents.ts";
 import type {
@@ -35,6 +36,7 @@ import type {
   ViewFile,
 } from "../shared/types.ts";
 
+export { listen, NoAnswer };
 export type { Cell, Entry, Item, Lang, Made, Output, Props, Run, StaleLinks, Trashed };
 /** A hub's packages as it opens (server/hubPackages.ts's Opened). */
 export type HubPackages = {
@@ -121,23 +123,26 @@ const REASONS: Record<number, FileOpReason> = { 409: "taken", 404: "missing", 41
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const none = unasked(method, url); // from another computer (guest.ts): what it would be refused
   if (none !== undefined) return none as T;
-  const r = await fetch(url, {
+  const r = await ask(url, {
     method,
     headers: body ? { "content-type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({ error: r.statusText }));
   // a refusal names its catalogue message (shared/messages.ts): its toast offers Learn more on the docs' page
-  if (!r.ok) refusedAs(j.id);
-  if (!r.ok)
-    throw Object.assign(new Error(j.error ?? r.statusText), {
-      body: j,
-      status: r.status,
-      reason: REASONS[r.status] ?? "refused",
-      install: j.install,
-      ...(j.id ? { id: j.id, help: docsUrl(j.id) } : {}),
-    });
+  if (!r.ok) throw refused(r, j);
   return j as T;
+}
+/** A refusal, as the page throws it. */
+function refused(r: Response, j: { error?: string; id?: string; install?: unknown }) {
+  refusedAs(goneBy(j.id));
+  return Object.assign(new Error(j.error ?? r.statusText), {
+    body: j,
+    status: r.status,
+    reason: REASONS[r.status] ?? "refused",
+    install: j.install,
+    ...(j.id ? { id: j.id, help: docsUrl(j.id) } : {}),
+  });
 }
 const q = (p: string) => encodeURIComponent(p);
 
@@ -238,11 +243,17 @@ export const api = {
   /** A version now, whatever the idle time left pending (the note switch, an explicit save): its id, or null when
    *  nothing had changed. */
   checkpointHistory: () => call<{ id: string | null }>("POST", "/api/versions/checkpoint", {}),
+  /** The file as it is on disk is in a version; refused, with why, when none can have it. */
+  keepVersion: (p: string) => call<{}>("POST", "/api/versions/keep", { path: p }),
   about: () => call<{ format: number; paperboat: string | null }>("GET", "/api/about"),
   tree: () => call<Entry[]>("GET", "/api/tree"),
   index: () => call<Item[]>("GET", "/api/index"),
   note: (p: string) => call<NoteData>("GET", `/api/note?path=${q(p)}`),
-  text: (p: string) => fetch(`/api/raw?path=${q(p)}`).then((r) => r.text()),
+  text: async (p: string) => {
+    const r = await ask(`/api/raw?path=${q(p)}`);
+    if (!r.ok) throw refused(r, await r.json().catch(() => ({})));
+    return r.text();
+  },
   /** A .pst a note embeds: what it holds (server/station.ts) and the hub's flows on it. */
   station: (p: string) => call<Station>("GET", `/api/station?path=${q(p)}`),
   /** The Views page's files with their text: `.malachite/views/*.toml` and any still in `views/` (server/hub.ts). */
@@ -348,26 +359,35 @@ export const api = {
   raw: (p: string, v?: number) => `/api/raw?path=${q(p)}${v ? `&v=${Math.round(v)}` : ""}`,
   /** Bytes into the hub: a new file gets a free name; `replace` sends the old one to the trash first. */
   upload: async (p: string, body: Blob, replace = false) => {
-    const r = await fetch(`/api/upload?path=${q(p)}${replace ? "&replace=1" : ""}`, { method: "POST", body });
+    const r = await ask(`/api/upload?path=${q(p)}${replace ? "&replace=1" : ""}`, { method: "POST", body });
     const j = await r.json().catch(() => ({ error: r.statusText }));
-    if (!r.ok) throw Object.assign(new Error(j.error ?? r.statusText), j.id ? { id: j.id, help: docsUrl(j.id) } : {});
+    if (!r.ok) throw refused(r, j);
     return j as { path: string };
   },
 };
 
+/** settings.json through the kit, from the server as it is named now (connection.ts). */
+const shared = () =>
+  httpSettingsIO({
+    server: serverName(),
+    listen,
+    // malachite.toml's [editor], [themes.*] and [files] show, what the user set there: moved into settings.json once
+    legacy: () =>
+      api.config().then((c) => ({
+        ...editorFromToml(c.text),
+        ...(c.text && /^\s*\[files\]/m.test(c.text) ? { "malachite.files": shownIn(c.text) } : {}),
+      })),
+    legacyName: "malachite.toml", // moved once, then never read again
+  });
 /** settings.json (every app's settings, the kit's schema), live: the server pushes it as it changes anywhere. */
-export const settingsIO = guest
+export const settingsIO: SettingsIO = guest
   ? guestSettings
-  : httpSettingsIO({
-      listen: (on) => listen(on),
-      // malachite.toml's [editor], [themes.*] and [files] show, what the user set there: moved into settings.json once
-      legacy: () =>
-        api.config().then((c) => ({
-          ...editorFromToml(c.text),
-          ...(c.text && /^\s*\[files\]/m.test(c.text) ? { "malachite.files": shownIn(c.text) } : {}),
-        })),
-      legacyName: "malachite.toml", // moved once, then never read again
-    });
+  : {
+      ...shared(),
+      get: () => shared().get(),
+      put: (patch) => shared().put(patch),
+      flush: (patch) => shared().flush?.(patch),
+    };
 
 /** The index with a watcher event's changes: items updated or added, paths gone; the order stays the server's. */
 export function patchItems(items: Item[], updated: Item[], gone: string[]): Item[] {
@@ -382,9 +402,6 @@ export function patchItems(items: Item[], updated: Item[], gone: string[]): Item
     });
   return upd.size ? [...next, ...upd.values()].sort((a, b) => a.path.localeCompare(b.path)) : next;
 }
-
-/** Server-Sent Events: files, cells, runtimes, the log; one stream for the page (the kit's eventStream). */
-export const listen = eventStream("/events");
 
 /** Undo in Files' three operations (the kit's FileOps), on this server; every call is an undo or a redo. `prune`
  *  says which folders a created file's undo removes after it, while they are empty (createFiles). */

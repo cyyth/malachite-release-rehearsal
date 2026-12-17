@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { Control } from "../server/control.ts";
-import { Runtime, RuntimeError } from "../server/runtime.ts";
+import { Runtime, type RuntimeError } from "../server/runtime.ts";
 import { Sessions, type Run } from "../server/sessions.ts";
 import { Hub } from "../server/hub.ts";
 

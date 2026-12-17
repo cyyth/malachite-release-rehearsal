@@ -9,7 +9,6 @@ import {
   commandKey,
   DocsScope,
   type Example,
-  HelpScope,
   readStored,
   type Theme,
   Toasts,
@@ -31,11 +30,10 @@ import {
   type LoadedSettings,
   Morph,
   type RecentEntry,
-  ServerGone,
   useOpening,
   useSettings,
 } from "@paperboatlab/ui/workspace";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { split } from "../shared/frontmatter.ts";
 import { LANGS } from "../shared/langs.ts";
 import {
@@ -48,6 +46,7 @@ import {
   type Lang,
   type Links,
   type LogEvent,
+  NoAnswer,
   type NoteData,
   type Run,
   settingsIO,
@@ -67,7 +66,7 @@ import { type FilesOrder, hasToctree, NO_GHOSTS, ordered } from "./treeOrder.ts"
 import { hubLinks } from "./Graph.tsx";
 import { docsAt, HELP, news } from "./help.ts";
 import type { MessageId } from "../shared/messages.ts";
-import { GuestGone } from "./GuestGone.tsx";
+import { Disconnected } from "./Disconnected.tsx";
 import { HubBanners } from "./HubBanners.tsx";
 import { HubDialogs } from "./HubDialogs.tsx";
 import { opened, useHubFlow } from "./hubFlow.ts";
@@ -83,6 +82,10 @@ import { noteSizeKeys } from "./noteSize.ts";
 import { OpenDialogs } from "./OpenDialogs.tsx";
 import { OtherPages } from "./OtherPages.tsx";
 import { useServerEvents } from "./serverEvents.ts";
+import { SharedStates } from "./sharedStates.ts";
+import { guest, sharedHub } from "./guest.ts";
+import { onBack, onWay, showsHub, tell, wayNow } from "./connection.ts";
+import { useFocusBack } from "./focusBack.ts";
 import { StartPage } from "./StartPage.tsx";
 import { PageProvider, useDialogs, useLayout, useTabs } from "./state/context.tsx";
 import { useTabActions } from "./tabActions.ts";
@@ -229,7 +232,12 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const loadShelf = useCallback(() => api.templates().then(setShelf, () => setShelf([])), []);
   const notes = useToasts();
   const opener = useOpening(); // a hub on its way: Start, the well and Open a hub say so
-  const { toasts, show, dismiss, fail, copy } = notes;
+  const { toasts, show, dismiss, copy } = notes;
+  // what the page only read isn't said while the window waits for its server: it is read again then (connection.ts)
+  const fail: typeof notes.fail = useCallback(
+    (e, title) => (e instanceof NoAnswer && e.again && e.read ? -1 : notes.fail(e, title)),
+    [notes.fail],
+  );
   const engine = useEngineNotices(listen, { show, dismiss, app: "malachite", makeMachine: api.makeMachine });
   // A version now, whatever the idle time left pending (the server says whether anything had): when a note that was
   // typed in is left for another, and on an explicit save. Never in the way: a hub that keeps no versions says nothing.
@@ -246,12 +254,14 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     dropDraft,
     dropAll,
     unsavedFiles,
+    textOf,
     saveAll,
     showDraft,
     fromDisk,
     onDisk,
     savingOf,
     clash,
+    refused,
     clashed,
     resolve: answer,
     later,
@@ -277,6 +287,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     },
     // another window's or program's changes, in other lines than what is typed: into the editor that shows the file
     onMerged: (path, mine, merged, step) => {
+      if (step && path !== currentRef.current && docStates instanceof SharedStates) docStates.loaded(path, merged);
       if (extOf(path) !== "md") {
         if (path === currentRef.current && plainView.current) mergeView(plainView.current, merged, step);
       } else if (path === currentRef.current && noteRef.current?.path === path) {
@@ -293,7 +304,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   currentRef.current = current;
   // each file's undo, kept while other files show: the shown, a pinned or an unsaved one never
   // dropped for room
-  const [docStates] = useState(() => new DocStates());
+  const [docStates] = useState(() => (sharedHub ? new SharedStates() : new DocStates()));
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const plainView = useRef<EditorView | null>(null);
@@ -349,6 +360,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const loadWs = useCallback(
     () =>
       api.workspace().then((r) => {
+        showsHub(r.workspace);
         setWs(r.workspace);
         setHome(r.home);
         if (r.notHub) setNotHub(r.notHub);
@@ -455,6 +467,28 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   useEffect(() => {
     if (page === "log") api.log().then(setLog, fail);
   }, [page, fail]);
+  useFocusBack(useSyncExternalStore(onWay, wayNow) !== "here" || !!clash);
+  // the server is back after a loss (malachite#558): what shows is read again, and what was typed meanwhile is saved
+  useEffect(
+    () =>
+      onBack(() => {
+        void loadWs();
+        tell({ type: "views" });
+        if (!guest) settingsIO.get().then((settings) => tell({ type: "settings", settings }), fail);
+        setRunning({});
+        setPeekVersion((v) => v + 1);
+        if (page === "log") api.log().then(setLog, fail);
+        if (!wsRef.current) return;
+        api.hub().then(setHub, fail);
+        reload();
+        setRuns((m) =>
+          Object.fromEntries(Object.entries(m).filter(([, r]) => r.state !== "running" && r.state !== "queued")),
+        );
+        load(currentRef.current, true);
+        void saveAll();
+      }),
+    [loadWs, load, reload, saveAll, fail, page],
+  );
 
   const { closeTabs, glance, keep, open } = useTabActions({
     currentRef,
@@ -1060,8 +1094,9 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         {clash && (
           <ClashDialog
             path={clash}
+            refused={refused}
             later={later}
-            answer={(pick) => void answer(clash, pick, () => api.checkpointHistory()).catch(fail)}
+            answer={(pick) => void answer(clash, pick, api.keepVersion).catch(fail)}
           />
         )}
         <OpenDialogs
@@ -1090,10 +1125,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         <AboutDialog />
         {shot.element}
         <Toasts toasts={toasts} onDismiss={dismiss} />
-        <HelpScope id={HELP["server-gone"]}>
-          <ServerGone app="Malachite" />
-        </HelpScope>
-        <GuestGone save={saveAll} />
+        <Disconnected unsaved={() => unsavedFiles().map((path) => ({ path, text: textOf(path) ?? "" }))} />
       </div>
     </DocsScope>
   );

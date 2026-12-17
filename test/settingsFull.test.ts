@@ -66,14 +66,18 @@ async function rig() {
       server = serve(hub, 0, new Control(path.join(tmp, "none.sock"), false)).server;
       await new Promise((r) => server?.once("listening", r));
       const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-      const call = async (method: string, url: string, body?: object) => {
+      const ask = async (method: string, url: string, body?: object) => {
         const r = await fetch(`${base}${url}`, {
           method,
           headers: { origin: base, "content-type": "application/json" },
           body: body && JSON.stringify(body),
         });
-        assert.equal(r.status, 200, `${method} ${url}`);
-        return (await r.json()) as Record<string, unknown>;
+        return { ...((await r.json()) as Record<string, unknown> & { error: string }), status: r.status };
+      };
+      const call = async (method: string, url: string, body?: object) => {
+        const { status, ...r } = await ask(method, url, body);
+        assert.equal(status, 200, `${method} ${url}`);
+        return r as Record<string, unknown>;
       };
       /** What the server has sent on /events so far: its notices' titles. */
       const events = await fetch(`${base}/events`, { signal: stop.signal });
@@ -91,7 +95,7 @@ async function rig() {
           }
         }
       })().catch(() => {});
-      return { call, said };
+      return { call, ask, said };
     },
     close() {
       Object.assign(fs, { writeFileSync: real.write, openSync: real.open, mkdirSync: real.mkdir });
@@ -144,6 +148,69 @@ test("the disk fills while a hub is open: the first version that can't be made i
     await new Promise((r) => setTimeout(r, 200));
     assert.deepEqual(said, [kept("versions of this hub")]);
     assert.equal(fs.readFileSync(path.join(r.hub, "a.md"), "utf8"), "# C\n");
+  } finally {
+    r.close();
+  }
+});
+
+test("Keep mine's version: refused, and why, while the file as it is can't be in one", { skip }, async () => {
+  const r = await rig();
+  try {
+    fs.mkdirSync(path.join(r.hub, "build"));
+    fs.writeFileSync(path.join(r.hub, "build/out.md"), "made\n");
+    fs.appendFileSync(path.join(r.hub, ".malachite/hub.toml"), 'ignore = "build/"\n');
+    const { call, ask } = await r.open(),
+      keep = (p: string) => ask("POST", "/api/versions/keep", { path: p });
+    assert.equal((await keep("a.md")).status, 200);
+    const out = await keep("build/out.md");
+    assert.equal(out.status, 409, out.error);
+    assert.match(out.error, /nothing was written over build\/out\.md: .*its versions leave this file out/);
+    await call("PUT", "/api/note?path=a.md", { text: "# B\n" });
+    assert.equal((await keep("a.md")).status, 200);
+    r.fill();
+    assert.equal((await keep("a.md")).status, 200, "it is in one, though there is no room for another");
+    await call("PUT", "/api/note?path=a.md", { text: "# C\n" });
+    const no = await keep("a.md");
+    assert.equal(no.status, 507);
+    assert.match(no.error, /nothing was written over a\.md: .*the disk of your settings is full/);
+  } finally {
+    r.close();
+  }
+});
+
+test("Restore over a file the versions leave out now, or a folder that holds one: refused, and it stays", {
+  skip,
+}, async () => {
+  const r = await rig();
+  try {
+    const at = (p: string) => path.join(r.hub, p),
+      conf = at(".malachite/hub.toml");
+    fs.mkdirSync(at("build"));
+    fs.writeFileSync(at("build/out.md"), "first\n");
+    fs.writeFileSync(at("plan"), "a file\n");
+    const one = await r.open();
+    const { versions } = (await one.call("GET", "/api/versions")) as { versions: { id: string }[] };
+    const id = versions[0].id;
+    await one.ask("POST", "/api/hub/config", { key: "ignore", value: "build/ *.log" });
+    fs.writeFileSync(at("build/out.md"), "somebody's since\n");
+    fs.rmSync(at("plan"));
+    fs.mkdirSync(at("plan"));
+    fs.writeFileSync(at("plan/run.log"), "a long run\n");
+    assert.match(fs.readFileSync(conf, "utf8"), /build/);
+    for (const [p, lost] of [
+      ["build/out.md", "build/out.md"],
+      ["build", "build/out.md"],
+      ["plan", "plan/run.log"],
+    ]) {
+      const no = await one.ask("POST", "/api/versions/restore", { id, path: p });
+      assert.equal(no.status, 409, `${p}: ${no.error}`);
+      assert.ok(no.error.includes(`nothing was written over ${lost}:`), no.error);
+    }
+    assert.equal(fs.readFileSync(at("build/out.md"), "utf8"), "somebody's since\n");
+    assert.equal(fs.readFileSync(at("plan/run.log"), "utf8"), "a long run\n");
+    // as the version has it, nothing is lost
+    fs.writeFileSync(at("build/out.md"), "first\n");
+    assert.equal((await one.ask("POST", "/api/versions/restore", { id, path: "build" })).status, 200);
   } finally {
     r.close();
   }

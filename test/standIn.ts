@@ -1,6 +1,7 @@
 // A stand-in paperboat CLI for the browser tests: `settings set <json>` merges into settings.json (in `home`, `tmp/home`
 // unless given) as the CLI does (without its lock), any other command answers `other`. startApp runs it when a test
 // names no CLI of its own, so no test runs the paperboat on the machine's PATH (it writes its cache, and asks the net).
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -23,4 +24,32 @@ console.log(JSON.stringify(s));
     { mode: 0o755 },
   );
   return cli;
+}
+
+/** A `git` before the real one in PATH that finds no room for a version between `fill()` and `room()`, as a full disk of
+ *  the settings. Linux and macOS only (a shell script). `close` puts PATH back. */
+export function fullGit(dir: string) {
+  const flag = path.join(dir, "git-full"),
+    bin = path.join(dir, "git-bin"),
+    was = process.env.PATH,
+    real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, "git"),
+    `#!/bin/sh
+if [ -e '${flag}' ]; then case "$1" in init|add|commit)
+  echo "fatal: unable to write loose object file: No space left on device" >&2; exit 128;; esac; fi
+exec '${real}' "$@"
+`,
+    { mode: 0o755 },
+  );
+  process.env.PATH = `${bin}${path.delimiter}${was}`;
+  return {
+    fill: () => fs.writeFileSync(flag, ""),
+    room: () => fs.rmSync(flag, { force: true }),
+    close: () => {
+      process.env.PATH = was;
+      fs.rmSync(flag, { force: true });
+    },
+  };
 }

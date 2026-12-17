@@ -112,7 +112,7 @@ test("a package is anyone's file: a key that would reach every object's prototyp
     builtins,
   );
   assert.equal(typeof ({} as Record<string, unknown>).hasOwnProperty, "function");
-  assert.equal(Object.prototype.hasOwnProperty.call({ a: 1 }, "a"), true);
+  assert.equal(Object.hasOwn({ a: 1 }, "a"), true);
 });
 
 /** Every own property of the built-in prototypes, and of each function on them (`String.prototype.at.call` is

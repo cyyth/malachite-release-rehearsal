@@ -15,7 +15,7 @@ import {
   type SearchItem,
 } from "@paperboatlab/ui";
 import { DOMSerializer, type Node } from "prosemirror-model";
-import { closeHistory, redo, redoDepth, undo, undoDepth } from "prosemirror-history";
+import { closeHistory, redoDepth, undoDepth } from "prosemirror-history";
 import {
   EditorState,
   NodeSelection,
@@ -36,6 +36,7 @@ import { MARKER, calloutOf, callouts, toggleFold } from "./calloutBlock.ts";
 import { codeHighlight, highlightKey } from "./highlight.ts";
 import { FindBar, findMarks } from "./find.tsx";
 import { mergeStep } from "./mergeDoc.ts";
+import { redo, undo } from "./ownUndo.ts";
 import { roles } from "./roles.ts";
 import type { DocStates, EditorPalette } from "@paperboatlab/ui/editor";
 import { calloutKind } from "../../shared/reader/callouts.ts";

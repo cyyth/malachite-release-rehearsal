@@ -15,7 +15,7 @@ import { cliIdle } from "../server/paperboatCli.ts";
 import { readCode } from "../server/shareCode.ts";
 import { OPEN } from "../server/shareRoutes.ts";
 import { makeHub, tempDir } from "./browser.ts";
-import { standInCli } from "./standIn.ts";
+import { fullGit, standInCli } from "./standIn.ts";
 
 const THERE = "127.0.0.2";
 const skip = process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it";
@@ -417,12 +417,125 @@ exec '${real}' "$@"
   }
 });
 
+/** Each version of the note after the first: who, and its first lines that aren't in the one before. */
+const story = async (t: Awaited<ReturnType<typeof shared>>) =>
+  (await t.versions())
+    .slice(1)
+    .map((v) => [
+      v.author,
+      ...[...t.git("show", "--format=", v.id, "--", "a.md").matchAll(/^\+(?!\+)(.+)$/gm)].map((m) => m[1]),
+    ]);
+
+test("no room for a version: nobody's words are written over; what is added to them is a version of its own later", {
+  skip,
+}, async () => {
+  const disk = fullGit(tmp),
+    t = await shared();
+  try {
+    const ada = await t.person("Ada"),
+      bo = await t.person("Bo"),
+      text = () => fs.readFileSync(path.join(t.root, "a.md"), "utf8"),
+      put = (who: typeof ada, from: string, to: string) =>
+        who.raw("PUT", "/api/note?path=a.md", { text: text().replace(from, to) });
+    await t.checkpoint();
+    disk.fill();
+    await bo.edit("four", "four Bo");
+    await ada.edit("one", "one by Ada");
+    // Ada's words would go: refused to whoever does it, in words, the file as it was
+    for (const [who, where] of [
+      [bo, "the computer that shares this hub"],
+      [t.owner, "your settings"],
+    ] as const)
+      for (const to of ["one", "one by Bo", "", "by one Ada"]) {
+        const before = text(),
+          r = await put(who, "one by Ada", to);
+        assert.equal(r.status, 507, `${to}: ${r.text}`);
+        assert.match(r.text, new RegExp(`nothing was written over a\\.md: .*the disk of ${where} is full`));
+        assert.equal(text(), before);
+      }
+    // her own she may change, and what others add to them, or move whole, loses none
+    await ada.edit("one by Ada", "one by Ada, really");
+    await bo.edit("one by Ada, really", "Look: one by Ada, really. Bo too");
+    await ada.edit("Look: one by Ada, really. Bo too", "Look: one by Ada, really. Bo too, and Ada");
+    await bo.edit("\nthree\n", '\nthree\n\n"four Bo" is mine\n');
+    assert.equal((await put(ada, "Bo too, and", "And")).status, 507);
+    // a property is a line too
+    await ada("POST", "/api/prop", { path: "a.md", key: "state", value: "open" });
+    assert.equal((await bo.raw("POST", "/api/prop", { path: "a.md", key: "state", value: "shut" })).status, 507);
+    assert.match(text(), /^state: open$/m);
+    disk.room();
+    await t.checkpoint();
+    assert.equal(t.git("status", "--porcelain"), "");
+    const told = await story(t);
+    assert.deepEqual(
+      told.map(([who, ...lines]) => [who, lines.find((l) => /one/.test(l))]).filter(([, line]) => line),
+      [
+        ["Ada", "one by Ada, really"],
+        ["Bo", "Look: one by Ada, really. Bo too"],
+        ["Ada", "Look: one by Ada, really. Bo too, and Ada"],
+      ],
+      JSON.stringify(told),
+    );
+    // with room, anything can be written over: the words are in a version first
+    assert.equal((await put(bo, "Look: one by Ada, really. Bo too, and Ada", "one")).status, 200);
+  } finally {
+    await t.close();
+    disk.close();
+  }
+});
+
+test("a shared hub opened with no room for versions: nobody's words are written over either", { skip }, async () => {
+  const disk = fullGit(tmp);
+  disk.fill();
+  const t = await shared();
+  try {
+    const ada = await t.person("Ada"),
+      bo = await t.person("Bo");
+    await ada.edit("one", "one by Ada");
+    await bo.edit("two", "two by Bo");
+    const r = await bo.raw("PUT", "/api/note?path=a.md", { text: NOTE });
+    assert.equal(r.status, 507, r.text);
+    assert.match(fs.readFileSync(path.join(t.root, "a.md"), "utf8"), /one by Ada\n\ntwo by Bo/);
+    assert.equal((await bo.raw("POST", "/api/versions/keep", { path: "a.md" })).status, 507);
+  } finally {
+    await t.close();
+    disk.close();
+  }
+});
+
+test("a view someone else changed is not written over while no version can be made", { skip }, async () => {
+  const disk = fullGit(tmp),
+    t = await shared();
+  try {
+    const ada = await t.person("Ada"),
+      bo = await t.person("Bo"),
+      url = "/api/view?path=.malachite/views/pumps.toml",
+      file = path.join(t.root, ".malachite/views/pumps.toml");
+    await ada("PUT", url, { text: 'name = "Pumps"\ntype = "table"\n' });
+    await t.checkpoint();
+    disk.fill();
+    await ada("PUT", url, { text: 'name = "Pumps"\ntype = "board"\n' });
+    const r = await bo.raw("PUT", url, { text: 'name = "Pumps"\ntype = "list"\n' });
+    assert.equal(r.status, 507, r.text);
+    assert.match(fs.readFileSync(file, "utf8"), /board/);
+    disk.room();
+    await bo("PUT", url, { text: 'name = "Pumps"\ntype = "list"\n' });
+    await t.checkpoint();
+    const who = t.git("log", "--format=%an", "--", ".malachite/views/pumps.toml").trim().split("\n");
+    assert.deepEqual(who, ["Bo", "Ada", "Ada"]);
+  } finally {
+    await t.close();
+    disk.close();
+  }
+});
+
 test("every open route that isn't a read says how its change is kept, or that it changes no file", () => {
   // what is in the trash isn't in a version; a checkpoint is one; a note's page goes to the browser that asked
   const NONE = new Set([
     "POST /api/trash/delete",
     "POST /api/trash/empty",
     "POST /api/versions/checkpoint",
+    "POST /api/versions/keep",
     "POST /api/reader/note-html",
   ]);
   const rest = Object.keys(OPEN).filter((r) => !r.startsWith("GET ") && !LINES.has(r) && !FILES.has(r) && !NONE.has(r));

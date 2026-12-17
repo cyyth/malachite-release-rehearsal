@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
+import { Control } from "../server/control.ts";
+import { serve } from "../server/main.ts";
 import { newCode, readCode, spoken } from "../server/shareCode.ts";
 import { CTRL, END, makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
 
@@ -108,6 +110,76 @@ test("two people on one note: the other's edit shows in two seconds, the caret a
     await waitForFile(t.file, (s) => s.includes("from A one three\n") && s.includes("middle line\n"), 10_000);
     assert.equal(await own.locator(".nocell").count(), 0, "its cells run");
     assert.deepEqual([t.errors, t.refused], [[], []]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came in between, in a file shown again too", {
+  skip: here,
+  timeout: 120_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    const has = (...all: string[]) => waitForFile(t.file, (s) => all.every((x) => s.includes(x)), 10_000);
+    // B types without a pause, B's saves held: Ada's paragraph is saved first, and comes in between
+    let go = () => {};
+    const held = new Promise<void>((r) => (go = r));
+    await b.route(/\/api\/note\?/, async (r) => {
+      if (r.request().method() === "PUT") await held;
+      await r.continue();
+    });
+    await at(b, "middle line");
+    await type(b, " one");
+    await at(b, "alpha line");
+    await type(b, " two");
+    await b.keyboard.press("Enter");
+    await type(b, "Grace's paragraph");
+    await at(a, "alpha line");
+    await a.keyboard.press("Enter");
+    await type(a, "Ada's paragraph");
+    await has("Ada's paragraph");
+    go();
+    await has("Ada's paragraph", "Grace's paragraph", "alpha line two", "middle line one");
+    await shows(b, "Ada's paragraph");
+    const all = fs.readFileSync(t.file, "utf8");
+    const keys = async (key: string, until: (s: string) => boolean) => {
+      for (let i = 0; i < 8; i++) {
+        await b.keyboard.press(key);
+        assert.equal(await b.locator(".pm-doc").getByText("Ada's paragraph").count(), 1, `${key} ${i + 1}`);
+      }
+      await waitForFile(t.file, (s) => until(s) && s.includes("Ada's paragraph"), 10_000);
+    };
+    await keys(`${MOD}+z`, (s) => !/Grace|two|one/.test(s));
+    await keys(`${MOD}+Shift+z`, (s) => s === all);
+
+    // another file shown, the note and a text file changed by Ada meanwhile: shown again, B's undo is B's alone
+    const open = (p: Page, name: string) => p.getByRole("treeitem", { name: new RegExp(`^${name}`) }).click();
+    const code = path.join(t.hub, "fit.jl");
+    await open(b, "fit\\.jl");
+    await b.locator(".cm-content").click();
+    await b.keyboard.press("ControlOrMeta+End");
+    await type(b, "grace = 1");
+    await waitForFile(code, (s) => s.includes("grace = 1"), 10_000);
+    await a.reload();
+    await shows(a, "beta line");
+    await at(a, "beta line");
+    await type(a, " while away");
+    await has("beta line while away");
+    await open(b, "a\\.md");
+    await shows(b, "beta line while away");
+    await at(b, "middle line one");
+    for (let i = 0; i < 8; i++) await b.keyboard.press(`${MOD}+z`);
+    await waitForFile(t.file, (s) => !/Grace|two|one/.test(s), 10_000);
+    await has("Ada's paragraph", "beta line while away");
+    fs.writeFileSync(code, `ada = 2\n${fs.readFileSync(code, "utf8")}`);
+    await open(b, "fit\\.jl");
+    await b.locator(".cm-content").getByText("ada = 2").click();
+    for (let i = 0; i < 4; i++) await b.keyboard.press(`${MOD}+z`);
+    await waitForFile(code, (s) => !s.includes("grace") && s.includes("ada = 2"), 10_000);
+    assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
   }
@@ -353,6 +425,54 @@ test("with --share-cells the cells have their Run", { skip: here, timeout: 60_00
   }
 });
 
+test("Malachite started again on the computer that shares the hub: sign in again, with what was typed saved then", {
+  skip: here,
+  timeout: 90_000,
+}, async () => {
+  const t = await setup();
+  let next: ReturnType<typeof serve> | undefined;
+  try {
+    const a = await t.person("Ada"),
+      port = Number(new URL(t.url).port);
+    await at(a, "alpha line");
+    await type(a, " typed late");
+    const closed = new Promise((r) => t.server.close(r));
+    t.server.closeAllConnections();
+    await closed;
+    await a.getByRole("dialog", { name: "Malachite isn't answering" }).waitFor({ timeout: 10_000 });
+    assert.ok(!fs.readFileSync(t.file, "utf8").includes("typed late"));
+    next = serve(t.hub, port, new Control(path.join(path.dirname(t.hub), "none.sock"), false), undefined, {
+      share: t.share!.to,
+    });
+    await new Promise((r) => next!.server.once("listening", r));
+    await next.share!.listen(port);
+    const gone = a.getByRole("dialog", { name: "Sign in again" });
+    await gone.waitFor({ timeout: 10_000 });
+    assert.match(await gone.getByRole("textbox").inputValue(), /alpha line typed late/);
+    const [tab] = await Promise.all([
+      a.context().waitForEvent("page"),
+      gone.getByRole("button", { name: /new tab/ }).click(),
+    ]);
+    await tab.getByLabel("Your name").fill("Ada");
+    await tab.getByLabel("Code").fill(readCode(t.hub)!);
+    await tab.getByRole("button", { name: "Open the hub" }).click();
+    await gone.waitFor({ state: "detached", timeout: 10_000 });
+    await waitForFile(t.file, (s) => s.includes("alpha line typed late"), 10_000);
+    await tab.close();
+    await type(a, " and on"); // without a click, after one dialog and another
+    await waitForFile(t.file, (s) => s.includes("typed late and on"), 10_000);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.browser.close();
+    if (next) {
+      const closed = new Promise((r) => next!.server.close(r));
+      next.server.closeAllConnections();
+      await closed;
+    }
+    await t.close();
+  }
+});
+
 test("a new code signs everybody out: what is typed stays, and is saved once signed in again", {
   skip: here,
   timeout: 90_000,
@@ -383,8 +503,9 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
     await shows(deaf, "middle line unheard");
     const gone = a.getByRole("dialog", again);
     await gone.waitFor({ timeout: 10_000 });
-    await gone.getByRole("button", { name: "Save and reload" }).click();
+    await gone.getByRole("button", { name: "Try now" }).click();
     await gone.getByRole("alert").waitFor();
+    assert.match(await gone.getByRole("textbox").inputValue(), /alpha line typed late/);
     assert.ok(!fs.readFileSync(t.file, "utf8").includes("typed late"));
     const [tab] = await Promise.all([
       a.context().waitForEvent("page"),
@@ -394,10 +515,15 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
     await tab.getByLabel("Code").fill(readCode(t.hub)!);
     await tab.getByRole("button", { name: "Open the hub" }).click();
     await tab.locator("header.bar").waitFor();
-    await gone.getByRole("button", { name: "Save and reload" }).click();
+    // the page that waited goes on by itself
+    await gone.waitFor({ state: "detached", timeout: 10_000 });
     await waitForFile(t.file, (s) => s.includes("alpha line typed late"), 10_000);
-    await gone.waitFor({ state: "detached" });
-    await shows(a, "alpha line typed late");
+    await tab.close();
+    fs.writeFileSync(t.file, fs.readFileSync(t.file, "utf8").replace("beta line", "beta line since"));
+    await shows(a, "beta line since");
+    await at(a, "alpha line typed late");
+    await type(a, " and on");
+    await waitForFile(t.file, (s) => s.includes("typed late and on"), 10_000);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();

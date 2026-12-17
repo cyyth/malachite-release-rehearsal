@@ -652,3 +652,9 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 .restore-diff { flex: none; max-height: 50vh; overflow: auto; }
 .restore-diff-quiet { margin: 0; padding: var(--space-4); text-align: center; font-size: var(--size-2xs); color: var(--text-muted); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-ground); }
 .restore-diff-note { margin: 0; font-size: var(--size-xs); color: var(--text-muted); }
+
+/* what isn't saved while Malachite doesn't answer (client/Disconnected.tsx), to read and to copy */
+.dialog.disconnected { width: min(560px, 92vw); max-height: 88vh; overflow: auto; }
+.unsaved-text { margin-top: 10px; }
+.unsaved-text > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; font: var(--size-2xs) var(--font-mono); overflow-wrap: anywhere; }
+.unsaved-text textarea { box-sizing: border-box; width: 100%; height: 22vh; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-ground); color: var(--text); font: var(--size-xs)/1.5 var(--font-mono); }
