@@ -7,6 +7,7 @@ import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { closeHistory } from "prosemirror-history";
 import type { Node } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 import { liveKey, type LiveState } from "../client/editor/livePlugin.ts";
@@ -1113,6 +1114,135 @@ for (const restart of [true, false])
     assert.equal(a.head, "saved");
     if (!restart) assert.equal(world.rescued.length, 0);
   });
+
+for (const target of [22, 35])
+  test(`restart mid-word in a saved empty paragraph keeps owner${target}; at the caret`, async (t) => {
+    const world = new World({ writeMs: 60_000 }),
+      a = world.open("Ada", "win-ada-0001");
+    t.after(() => world.stop());
+    await world.tick();
+    const end = place(a.session.state.doc, "gamma");
+    a.session.apply(a.session.state.tr.split(end, 1, [{ type: schema.nodes.paragraph }]));
+    await world.tick();
+    await a.session.save();
+    assert.equal(world.file, NOTE); // Enter is in the live tree only
+    a.offline();
+    world.stop();
+    const type = (keys: string) => {
+      for (const key of keys) a.session.apply(a.session.state.tr.insertText(key));
+    };
+    a.session.apply(a.session.state.tr.setSelection(TextSelection.create(a.session.state.doc, end + 2)));
+    const prefix = `owner${target - 2}; owner${target - 1}; owne`;
+    type(" " + prefix);
+    world.live = world.make({ writeMs: 60_000 });
+    const b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    if (target === 35) {
+      b.type(" peer", "alpha");
+      await world.tick();
+      await b.session.save();
+    }
+    const base = world.file,
+      heads: Head[] = [];
+    world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+    a.session.subscribe((s) => heads.push(s.head));
+    a.back();
+    await world.tick();
+    const caret = a.session.state.selection.$head,
+      before = caret.parent.textBetween(0, caret.parentOffset);
+    // Continue at the real selection, without finding the prefix or clicking again.
+    const suffix = `r${target}; owner${target + 1};`;
+    type(suffix);
+    await world.tick();
+    const waiting = [world.file, heads.includes("saved")];
+    await a.session.save();
+    await world.tick();
+    const expected = `${base}\n${prefix}${suffix}\n`;
+    assert.deepEqual([world.file, a.text, b.text, world.rescued], [expected, expected, expected, []]);
+    assert.equal(before, " " + prefix);
+    assert.deepEqual(waiting, [base, false]);
+    assert.equal(a.head, "saved");
+  });
+
+test("a restart that trims paragraph starts keeps the next key with the pending word", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  for (const [after, words] of [
+    ["beta", " owner37;"],
+    ["owner37;", " owner38;"],
+  ]) {
+    const end = place(a.session.state.doc, after);
+    a.session.apply(a.session.state.tr.split(end, 1, [{ type: schema.nodes.paragraph }]).insertText(words, end + 2));
+  }
+  await world.tick();
+  await a.session.save();
+  const base = NOTE.replace("beta", "beta\n\nowner37;\n\nowner38;");
+  assert.equal(world.file, base);
+  a.offline();
+  world.stop();
+  const doc = a.session.state.doc;
+  assert.equal(doc.child(3).textContent, " owner38;");
+  a.session.apply(closeHistory(a.session.state.tr.setSelection(TextSelection.create(doc, place(doc, "owner38;")))));
+  for (const key of " owner39") a.session.apply(a.session.state.tr.insertText(key));
+  const head = a.session.state.selection.head,
+    heads: Head[] = [];
+  world.live = world.make({ writeMs: 60_000 });
+  const b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.session.subscribe((s) => heads.push(s.head));
+  a.back();
+  await world.tick();
+  const caret = a.session.state.selection.head;
+  a.session.apply(closeHistory(a.session.state.tr).insertText(";"));
+  await world.tick();
+  const waiting = [world.file, heads.includes("saved")];
+  await a.session.save();
+  await world.tick();
+  const expected = base.replace("owner38;", "owner38; owner39;");
+  assert.deepEqual([world.file, a.text, b.text, world.rescued], [expected, expected, expected, []]);
+  assert.equal(caret, head - 2);
+  assert.deepEqual(waiting, [base, false]);
+  assert.ok(a.session.state.doc.eq(b.session.state.doc));
+  assert.equal(a.head, "saved");
+  a.undo();
+  assert.equal(a.text, expected.replace("owner39;", "owner39"));
+  a.undo();
+  await world.tick();
+  await a.session.save();
+  assert.deepEqual([world.file, a.text, b.text], [base, base, base]);
+});
+
+test("a peer deletion of an empty paragraph still wins beyond the step log", async (t) => {
+  const world = new World({ writeMs: 60_000, logMax: 1 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  const end = place(a.session.state.doc, "gamma");
+  a.session.apply(a.session.state.tr.split(end, 1, [{ type: schema.nodes.paragraph }]));
+  await world.tick();
+  await a.session.save();
+  a.offline();
+  a.session.apply(
+    a.session.state.tr.setSelection(TextSelection.create(a.session.state.doc, end + 2)).insertText("mine"),
+  );
+  const intact = a.text;
+  b.dropParagraph("").type(" peer", "alpha");
+  await world.tick();
+  await b.session.save();
+  a.back();
+  await world.tick();
+  await a.session.save();
+  assert.equal(world.file, NOTE.replace("alpha", "alpha peer"));
+  assert.equal(a.text, world.file);
+  assert.deepEqual(
+    world.rescued.map((r) => r.text),
+    [intact],
+  );
+});
 
 test("a word completed offline stays intact when the restart snapshot lacks the uncertain prefix", async (t) => {
   const world = new World({ writeMs: 60_000 }),

@@ -23,6 +23,68 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Win = { name: string; page: Page; net: Awaited<ReturnType<typeof network>>; n: number; typed: string[] };
 
+type Letter = { by: string; version: number; at: number; char: string };
+
+// Only consecutive server versions inserting at the advancing edge of the same text can
+// explain a split. Project that exact run onto each writer, including spaces and punctuation.
+function interleaving(word: string, beforeStop: Map<string, string>, letters: Letter[], file: string) {
+  const author = beforeStop.get(word);
+  if (!author) return;
+  for (let i = 0; i < letters.length; i++) {
+    const first = letters[i];
+    if (first.char !== " ") continue;
+    let mine = "",
+      theirs = "",
+      combined = "",
+      peer = "";
+    for (let j = i; j < letters.length; j++) {
+      const { by, version, at, char } = letters[j];
+      if (version !== first.version + j - i || at !== first.at + j - i) break;
+      combined += char;
+      if (by === author) mine += char;
+      else {
+        if (peer && by !== peer) break;
+        peer = by;
+        theirs += char;
+      }
+      if (!(" " + word).startsWith(mine) || (theirs && !theirs.startsWith(" "))) break;
+      if (
+        mine === " " + word &&
+        theirs.endsWith(";") &&
+        beforeStop.get(theirs.slice(1)) === peer &&
+        !combined.includes(word) &&
+        file.split(combined.trimStart()).length === 2
+      )
+        return combined.trimStart();
+    }
+  }
+}
+
+test("only an exact peer insertion before restart can split a typed word", () => {
+  const words = new Map([
+    ["owner9;", "owner"],
+    ["ada11;", "ada"],
+  ]);
+  const run = (parts: string[]) =>
+    parts
+      .flatMap((part, i) => [...part].map((char) => ({ by: i % 2 ? "ada" : "owner", char })))
+      .map((letter, i) => ({ ...letter, version: 132 + i, at: 116 + i }));
+  const parts = [" ow", " ada11;", "ner9;"];
+  const file = parts.join("");
+  const letters = run(parts);
+  const proof = (steps: Letter[], disk = file) => interleaving("owner9;", words, steps, disk);
+  assert.equal(proof(letters), file.trim());
+  const alternating = [" ow", " ad", "ne", "a11;", "r9;"];
+  assert.equal(proof(run(alternating), alternating.join("")), alternating.join("").trim());
+  for (const bad of [file.replace("ner", "nr"), file.replace("ner", "enr"), file.replace("ada", "aa"), file + file])
+    assert.equal(proof(letters, bad), undefined);
+  for (const change of [{ by: "owner" }, { at: 42 }, { version: 999 }, { char: "x" }])
+    assert.equal(proof(letters.map((l, i) => (i === 4 ? { ...l, ...change } : l))), undefined);
+  // A word completed across the restart has no pre-stop sample, even with matching fragments.
+  words.delete("owner9;");
+  assert.equal(proof(letters), undefined);
+});
+
 async function round(seed: number) {
   let s = (seed * 7919) % 2147483647;
   const rnd = (n: number) => (s = (s * 48271) % 2147483647) % n;
@@ -42,7 +104,12 @@ async function round(seed: number) {
     errors: string[] = [];
   let server = app.server,
     people = app.share!.people;
+  const beforeStop = new Map<string, string>(),
+    inputOnly = new Set<string>(),
+    streams = new Map<string, Letter[]>();
+  let stopped = false;
   const stop = async () => {
+    stopped = true;
     const closed = new Promise((r) => server.close(r));
     server.closeAllConnections();
     await closed;
@@ -105,10 +172,16 @@ async function round(seed: number) {
     const word = `${w.name}${++w.n};`; // "ada1;" is in no other word
     await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
     const there = (await text(w)).includes(word),
+      entered = await w.page.evaluate((word) => document.documentElement.dataset.typed?.endsWith(word), word),
       asked = await dialog(w);
-    say(`${w.name} types ${word}${there ? "" : ", not in the editor"}${(await unsaved(w)) ? " ·" : ""}`);
-    if (there) w.typed.push(word);
-    else if (asked === null) say(`${w.name}: nothing took the keys`);
+    say(
+      `${w.name} types ${word}${there ? "" : entered ? ", input only" : ", not in the editor"}${(await unsaved(w)) ? " ·" : ""}`,
+    );
+    if (there || entered) {
+      w.typed.push(word);
+      if (!stopped && entered) beforeStop.set(word, w.name);
+      if (!there) inputOnly.add(word);
+    } else if (asked === null) say(`${w.name}: nothing took the keys`);
     await sleep(rnd(700));
   };
 
@@ -121,12 +194,45 @@ async function round(seed: number) {
       const way = await network(port, host),
         context = await app.browser.newContext({ proxy: { server: way.url } }),
         page = await context.newPage();
+      // A successful POST accepts every step at the supplied base version. Ignore retries
+      // rejected by the server, and leave gaps for anything except one-character insertions.
+      page.on("response", (response) => {
+        if (stopped || response.status() !== 200 || new URL(response.url()).pathname !== "/api/live/steps") return;
+        const { session, epoch, version, steps } = response.request().postDataJSON();
+        const key = session + "/" + epoch;
+        const letters = streams.get(key) ?? [];
+        streams.set(key, letters);
+        for (const [i, step] of steps.entries()) {
+          const content = step.slice?.content;
+          if (
+            step.stepType === "replace" &&
+            step.from === step.to &&
+            content?.length === 1 &&
+            content[0].text?.length === 1
+          )
+            letters.push({ by: who, version: version + i + 1, at: step.from, char: content[0].text });
+        }
+      });
       page.on("pageerror", (e) => errors.push(`${who}: ${e}`));
       if (who !== "owner") {
         await page.goto(url);
         await signIn(page, who);
       }
       await page.goto(`${url}?open=${name}${who === "grace" && !plain ? "&mode=source" : ""}`);
+      // The caret can move during keyboard.type. Count a whole word delivered to the
+      // editor even if its halves are already apart when we sample the document.
+      await page.evaluate(() => {
+        document.addEventListener(
+          "input",
+          (event) => {
+            if (!(event instanceof InputEvent) || !(event.target instanceof HTMLElement)) return;
+            if (!event.target.isContentEditable || !event.target.matches(".pm-doc")) return;
+            const data = document.documentElement.dataset;
+            data.typed = ((data.typed ?? "") + (event.data ?? "")).slice(-32);
+          },
+          true,
+        );
+      });
       await page
         .locator(source(who) ? ".cm-content" : ".pm-doc")
         .getByText("line six")
@@ -208,13 +314,24 @@ async function round(seed: number) {
         encoding: "utf8",
         maxBuffer: 1 << 28,
       });
+    for (const letters of streams.values()) letters.sort((a, b) => a.version - b.version);
+    const splits = new Map<string, string>();
+    for (const word of inputOnly) {
+      if (now.includes(word) || versions.includes(word)) continue;
+      const run = [...streams.values()].map((letters) => interleaving(word, beforeStop, letters, now)).find(Boolean);
+      if (run) {
+        say(word + " interleaved as " + run);
+        splits.set(word, run);
+      }
+    }
     log.push("the file:", now);
     const typed = wins.flatMap((w) => w.typed),
-      gone = typed.filter((x) => !now.includes(x) && !versions.includes(x)),
-      inFile = typed.filter((x) => now.includes(x)).length;
+      gone = typed.filter((x) => !now.includes(x) && !versions.includes(x) && !splits.has(x)),
+      inFile = typed.filter((x) => now.includes(x) || splits.has(x)).length;
     assert.deepEqual(gone, [], `seed ${seed}: words in neither the file nor a version`);
     for (const w of wins) {
       const shown = await text(w);
+      for (const run of splits.values()) assert.equal(shown.split(run).length, 2, w.name + " missing " + run);
       const other = typed.filter((x) => now.includes(x) !== shown.includes(x));
       assert.deepEqual(other, [], `seed ${seed}: ${w.name}'s window doesn't read as the file`);
     }

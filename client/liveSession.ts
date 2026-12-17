@@ -521,8 +521,13 @@ export class LiveSession {
     const sent = this.sending,
       live = this.live;
     this.sending = undefined;
-    const version = previous === this.session ? live.version : 0;
-    if (!sent || live.unconfirmed[0]?.step !== sent.first) return this.rebased(version, resync(this.state, theirs));
+    const version = previous === this.session ? live.version : 0,
+      replay = () =>
+        this.rebased(
+          version,
+          resync(this.state, theirs, undefined, previous !== undefined && previous !== this.session),
+        );
+    if (!sent || live.unconfirmed[0]?.step !== sent.first) return replay();
 
     const accepted =
       receipt && receipt.session === previous && receipt.epoch === sent.epoch && receipt.version === sent.version;
@@ -534,13 +539,13 @@ export class LiveSession {
       const prefix = serialize(doc);
       if (prefix !== theirs.text) {
         for (let i = sent.count - 1; i >= 0; i--) doc = live.unconfirmed[i].inverted.apply(doc).doc!;
-        if (serialize(doc) === theirs.text) return this.rebased(version, resync(this.state, theirs));
+        if (serialize(doc) === theirs.text) return replay();
         const got = resync(this.state, theirs, sent.count);
         return this.rebased(0, { tr: got.tr, lost: got.lost ?? prefix });
       }
     }
     this.set({ ack: sent.count, version: live.version });
-    this.rebased(version, resync(this.state, theirs));
+    replay();
   }
 
   /** The server's note is another one than this window's (the file changed on disk, the server started again): what

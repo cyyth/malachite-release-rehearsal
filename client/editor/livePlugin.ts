@@ -2,7 +2,7 @@
 // yet waits here as steps. The others' steps come in on top of them, and they go on top again, each where it still
 // fits, so that Ctrl Z takes back only what was typed here (ownUndo.ts). While the window has no connection, blocks
 // (tables, equations, cells, diagrams, pictures) can't be changed: text goes on, and is sent when the server is back.
-import type { Node, NodeType, Slice } from "prosemirror-model";
+import { type Node, type NodeType, Slice } from "prosemirror-model";
 import { isHistoryTransaction } from "prosemirror-history";
 import { EditorState, Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import {
@@ -57,10 +57,34 @@ function snapshot(theirs: Theirs) {
   return doc.type.create({ ...doc.attrs, orig: file.attrs.orig }, doc.content);
 }
 
+// Markdown drops leading spaces after Enter. Remove just those characters before comparing
+// attributes, or several adjacent paragraphs can be replaced together, losing every position inside.
+function trimParagraphs(tr: Transaction, doc: Node) {
+  const before = tr.doc;
+  if (before.childCount !== doc.childCount || before.content.size <= doc.content.size) return;
+  let pos = before.content.size;
+  for (let i = before.childCount - 1; i >= 0; i--) {
+    const old = before.child(i),
+      next = doc.child(i),
+      extra = old.nodeSize - next.nodeSize;
+    pos -= old.nodeSize;
+    if (
+      old.type === schema.nodes.paragraph &&
+      next.type === old.type &&
+      extra > 0 &&
+      /^[ \t]+$/.test(old.textBetween(0, extra, "", "\ufffc")) &&
+      old.content.cut(extra).eq(next.content)
+    )
+      tr.delete(pos + 1, pos + 1 + extra);
+  }
+}
+
 function snapshotChange(state: EditorState, theirs: Theirs) {
-  const tr = mergeStep(state, serialize(state.doc), theirs.text, false) ?? state.tr,
+  const text = serialize(state.doc),
+    tr = mergeStep(state, text, theirs.text, false) ?? state.tr,
     doc = snapshot(theirs);
   if (!tr.doc.eq(doc)) {
+    if (text === theirs.text) trimParagraphs(tr, doc);
     // A paragraph created by Enter acquires a gap and line ending when read back. Changing those
     // attributes must not replace the paragraph and invalidate the positions in its undo history.
     if (tr.doc.content.size === doc.content.size)
@@ -166,7 +190,12 @@ function wordBefore(doc: Node, pos: number) {
  * here have no place any more (somebody else deleted the paragraph they stood in: liveSession.ts keeps them as a
  * version).
  */
-function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], source: "steps" | "snapshot" | "kept") {
+function again(
+  state: EditorState,
+  tr: Transaction,
+  mine: Unconfirmed[],
+  source: "steps" | "snapshot" | "kept" | "reopened",
+) {
   const n = mine.length,
     server = tr.doc,
     maps = tr.mapping.maps,
@@ -214,6 +243,9 @@ function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], source:
       rebased.push({ step, inverted: step.invert(tr.docs[tr.steps.length - 1]), undoText });
     }
   }
+  // Follow the caret through the text that went out and back in, even between two pending letters.
+  if (source === "reopened" || (source === "snapshot" && !lost))
+    tr.setSelection(state.selection.map(tr.doc, new Mapping(maps, pairs)));
   if (source === "kept") resetHistory(state, tr, server, rebased);
   else settle(state, tr, mine, pairs, starts);
   return { rebased, lost: lost ? serialize(state.doc) : null };
@@ -324,7 +356,12 @@ export function receive(state: EditorState, steps: Step[]): { tr: Transaction; l
  * in, and they go on top again where they still fit; `lost` is the note's text before this when some of them have no
  * place any more. After a successful keep, only the typing after that prefix belongs to the new note.
  */
-export function resync(state: EditorState, theirs: Theirs, kept?: number): { tr: Transaction; lost: string | null } {
+export function resync(
+  state: EditorState,
+  theirs: Theirs,
+  kept?: number,
+  reopened = false,
+): { tr: Transaction; lost: string | null } {
   const live = liveKey.getState(state);
   if (!live) throw new Error("live editing: the note has no live state");
   const mine = live.unconfirmed.slice(kept),
@@ -344,13 +381,32 @@ export function resync(state: EditorState, theirs: Theirs, kept?: number): { tr:
   const out = state.tr;
   if (!back(out, mine)) return { tr: whole(state, theirs), lost: serialize(state.doc) };
   // what the server has that this window's base hasn't: its changes, as steps on the note without what was typed here
-  const base = EditorState.create({ doc: out.doc }),
-    came = snapshotChange(base, theirs);
+  let came = snapshotChange(EditorState.create({ doc: out.doc }), theirs);
+  // Enter can be saved in the live tree but have no Markdown on disk. If a new session
+  // lost that empty paragraph, send it ahead of the typing that depends on it. A deletion
+  // in the same session (even beyond its step log) still wins.
+  let restore = false;
+  if (reopened && came && state.selection.empty && state.selection.$head.parent.textContent) {
+    const at = out.doc.resolve(out.mapping.map(state.selection.head));
+    if (
+      at.depth === 1 &&
+      at.parent.type === schema.nodes.paragraph &&
+      !at.parent.content.size &&
+      out.doc.childCount > 1 &&
+      came.mapping.mapResult(at.pos).deletedAcross
+    ) {
+      const inverted = new ReplaceStep(at.before(), at.after(), Slice.empty);
+      mine.unshift({ step: inverted.invert(out.doc), inverted });
+      out.step(inverted);
+      came = snapshotChange(EditorState.create({ doc: out.doc }), theirs);
+      restore = true;
+    }
+  }
   // the server has what this window had before it typed: the words typed here are still to be sent
   if (!came && kept === undefined)
     return { tr: state.tr.setMeta("addToHistory", false).setMeta(liveKey, joined(mine)), lost: null };
   for (const s of came?.steps ?? []) out.step(s);
-  const { rebased, lost } = again(state, out, mine, kept === undefined ? "snapshot" : "kept");
+  const { rebased, lost } = again(state, out, mine, restore ? "reopened" : kept === undefined ? "snapshot" : "kept");
   out.setMeta("addToHistory", false).setMeta(liveKey, joined(rebased));
   return { tr: out, lost };
 }
