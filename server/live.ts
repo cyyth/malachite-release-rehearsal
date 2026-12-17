@@ -77,8 +77,9 @@ type Session = {
   held: string | undefined;
 };
 /** Someone in the hub, as a window is told: one for each person in each note. Filled for the note the window shows
- *  (`here`), outlined for another (`away`), dashed without a connection (`lost`); `note`: the one they have open. */
-export type Presence = { name: string; color: number; state: "here" | "away" | "lost"; note?: string };
+ *  (`here`), outlined for another (`away`), dashed without a connection (`lost`); `note`: the one they have open;
+ *  `since`: when a lost person's connection went. */
+export type Presence = { name: string; color: number; state: "here" | "away" | "lost"; note?: string; since?: number };
 
 export type LiveOf = {
   /** The shared hub, while it is the one open. */
@@ -222,12 +223,13 @@ export class Live {
    *  notes two. A window without a connection keeps the note it had. */
   private people(w: Window): Presence[] {
     const hub = this.o.hub();
-    const all = new Map<string, { name: string; note: string | null; on: boolean }>();
+    const all = new Map<string, { name: string; note: string | null; on: boolean; since: number }>();
     for (const x of this.windows.values()) {
       if (same(x.who, w.who)) continue;
       const k = JSON.stringify([x.who?.guest ?? "", x.note]),
-        p = all.get(k) ?? { name: x.who?.name ?? hub?.author ?? "", note: x.note, on: false };
+        p = all.get(k) ?? { name: x.who?.name ?? hub?.author ?? "", note: x.note, on: false, since: 0 };
       p.on = p.on || !!x.res;
+      if (!x.res) p.since = Math.max(p.since, x.lostAt); // the last of their windows in this note went then
       all.set(k, p);
     }
     return [...all.values()].map((p) => ({
@@ -235,6 +237,7 @@ export class Live {
       color: this.color(p.name),
       state: !p.on ? "lost" : !!w.note && p.note === w.note ? "here" : "away",
       ...(p.note ? { note: p.note } : {}),
+      ...(!p.on && p.since ? { since: p.since } : {}),
     }));
   }
   /** A name's colour, kept in the hub so that it is the same in every window and in the history to come: the order

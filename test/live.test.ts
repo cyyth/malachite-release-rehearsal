@@ -875,14 +875,26 @@ test("a person who loses the connection is shown dashed for two minutes; one who
     // Bo's connection goes without a word: still shown, without a connection, in the note he had open
     bo.close();
     await until(() => ada.who().find((p) => p.name === "Bo")?.state === "lost");
-    assert.deepEqual(
-      ada.who().find((p) => p.name === "Bo"),
-      { name: "Bo", color: 1, state: "lost", note: "a.md" },
-    );
-    assert.deepEqual(
-      cy.who().find((p) => p.name === "Bo"),
-      { name: "Bo", color: 1, state: "lost", note: "a.md" },
-    );
+    // …and when it went, for the list's "No connection since 19:20"
+    const said = (p?: Presence) => ({ ...p, since: 0 });
+    assert.deepEqual(said(ada.who().find((p) => p.name === "Bo")), {
+      name: "Bo",
+      color: 1,
+      state: "lost",
+      note: "a.md",
+      since: 0,
+    });
+    assert.deepEqual(said(cy.who().find((p) => p.name === "Bo")), {
+      name: "Bo",
+      color: 1,
+      state: "lost",
+      note: "a.md",
+      since: 0,
+    });
+    for (const w of [ada, cy]) {
+      const since = w.who().find((p) => p.name === "Bo")?.since ?? 0;
+      assert.ok(since > 0 && Date.now() - since < 5000, `the time the connection went (${since})`);
+    }
     // for two minutes (here: goneMs), then not at all
     await sleep(400);
     assert.equal(ada.who().find((p) => p.name === "Bo")?.state, "lost");
