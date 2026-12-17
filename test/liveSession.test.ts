@@ -1138,6 +1138,64 @@ test("a word completed offline stays intact when the restart snapshot lacks the 
   assert.equal(world.file, NOTE.replace("alpha", "alpha peer"));
 });
 
+for (const acknowledged of [false, true])
+  test(`restart without the ${acknowledged ? "acknowledged" : "uncertain"} word keeps its offline punctuation with it`, async (t) => {
+    const world = new World({ writeMs: 60_000 }),
+      a = world.open("Ada", "win-ada-0001"),
+      delay = gate();
+    t.after(() => world.stop());
+    await world.tick();
+    a.unreachable = !acknowledged;
+    a.type(" owner41", "gamma");
+    await world.tick();
+    assert.deepEqual([a.live.version, a.live.written], [acknowledged ? 1 : 0, 0]);
+    assert.equal(world.file, NOTE);
+    a.offline();
+    a.type(";", "owner41");
+    const intact = a.text,
+      file = acknowledged ? NOTE : NOTE.replace("gamma", "gamma peer41");
+    world.stop();
+    world.live = world.make({ writeMs: 60_000 });
+    world.outside(file);
+    world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+    const heads: Head[] = [];
+    a.session.subscribe((s) => heads.push(s.head));
+    a.delay = { route: "keep", until: delay.promise };
+    a.back();
+    await world.tick();
+    const waiting = [a.head, a.session.pending, (await a.session.save()).saved, heads.includes("saved")];
+    delay.resolve();
+    await world.tick();
+    await a.session.save();
+    assert.deepEqual([world.file, a.text, world.rescued.map((r) => r.text)], [file, file, [intact]]);
+    assert.deepEqual(waiting, ["not saved", true, false, false]);
+    assert.equal(a.head, "saved");
+    assert.equal(a.session.pending, false);
+  });
+
+test("a restart that still has the full word prefix replays its offline ending once", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type(" owner41", "gamma");
+  await world.tick();
+  await a.session.save();
+  a.offline();
+  a.type("2", "owner41").type(";", "owner412");
+  world.stop();
+  world.live = world.make({ writeMs: 60_000 });
+  world.outside(NOTE.replace("gamma", "gamma peer41 owner41"));
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.back();
+  await world.tick();
+  await a.session.save();
+  assert.equal(world.file, NOTE.replace("gamma", "gamma peer41 owner412;"));
+  assert.equal(a.text, world.file);
+  assert.equal(a.head, "saved");
+  assert.equal(world.rescued.length, 0);
+});
+
 test("when a request never reached the old server, a changed file leaves the uncertain prefix in Versions", async (t) => {
   const world = new World({ writeMs: 60_000 }),
     a = world.open("Ada", "win-ada-0001");

@@ -154,13 +154,19 @@ function back(tr: Transaction, mine: Unconfirmed[]): boolean {
   return true;
 }
 
+// A change of marks can split a single word across several text nodes.
+function wordBefore(doc: Node, pos: number) {
+  const { parent, parentOffset } = doc.resolve(pos);
+  return parent.textBetween(0, parentOffset, " ", " ").match(/(?:^|\s)(\S+)$/)?.[1];
+}
+
 /**
  * Puts `mine` on `tr` again, each step where it still fits, and makes the history follow (settle). `tr` has taken
  * what was typed here back, and has the others' steps on it. `lost`: the note's text before this, when words typed
  * here have no place any more (somebody else deleted the paragraph they stood in: liveSession.ts keeps them as a
  * version).
  */
-function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], reset = false) {
+function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], source: "steps" | "snapshot" | "kept") {
   const n = mine.length,
     server = tr.doc,
     maps = tr.mapping.maps,
@@ -184,14 +190,20 @@ function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], reset =
       /^\S/.test(original.slice.content.firstChild?.text ?? "") &&
       /\S$/.test(tr.docs[n - 1 - k].resolve(original.from).nodeBefore?.text ?? "")
     ) {
-      const left = mapping.mapResult(original.from, -1);
-      // The restarted note can lack the whole prefix. Keep the completed word together
-      // in Versions instead of attaching just its ending to an unrelated word.
-      if (reset && left.deleted) {
+      const left = mapping.mapResult(original.from, -1),
+        right = mapping.map(original.from, 1);
+      // Even an acknowledged prefix may never have reached disk. A snapshot diff can
+      // match just its last letters, leaving the insertion point in a different word.
+      if (
+        source !== "steps" &&
+        (left.deleted ||
+          left.pos !== right ||
+          wordBefore(tr.docs[n - 1 - k], original.from) !== wordBefore(tr.doc, right))
+      ) {
         lost = true;
         continue;
       }
-      if (left.pos !== mapping.map(original.from, 1)) lost = true;
+      if (left.pos !== right) lost = true;
     }
     for (const step of steps) {
       if (!step || !put(tr, step)) {
@@ -202,7 +214,7 @@ function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], reset =
       rebased.push({ step, inverted: step.invert(tr.docs[tr.steps.length - 1]), undoText });
     }
   }
-  if (reset) resetHistory(state, tr, server, rebased);
+  if (source === "kept") resetHistory(state, tr, server, rebased);
   else settle(state, tr, mine, pairs, starts);
   return { rebased, lost: lost ? serialize(state.doc) : null };
 }
@@ -299,7 +311,7 @@ export function receive(state: EditorState, steps: Step[]): { tr: Transaction; l
   const tr = state.tr;
   if (!back(tr, live.unconfirmed)) return null;
   for (const s of steps) if (!put(tr, s)) return null;
-  const { rebased, lost } = again(state, tr, live.unconfirmed);
+  const { rebased, lost } = again(state, tr, live.unconfirmed, "steps");
   tr.setMeta("addToHistory", false).setMeta(liveKey, {
     remote: { version: live.version + steps.length, rebased },
   } satisfies LiveMeta);
@@ -338,7 +350,7 @@ export function resync(state: EditorState, theirs: Theirs, kept?: number): { tr:
   if (!came && kept === undefined)
     return { tr: state.tr.setMeta("addToHistory", false).setMeta(liveKey, joined(mine)), lost: null };
   for (const s of came?.steps ?? []) out.step(s);
-  const { rebased, lost } = again(state, out, mine, kept !== undefined);
+  const { rebased, lost } = again(state, out, mine, kept === undefined ? "snapshot" : "kept");
   out.setMeta("addToHistory", false).setMeta(liveKey, joined(rebased));
   return { tr: out, lost };
 }
