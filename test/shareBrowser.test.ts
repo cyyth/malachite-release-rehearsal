@@ -547,9 +547,16 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
 }, async () => {
   const t = await setup();
   try {
-    // a page whose event stream isn't there to tell it hears it by its next save
+    // Without an event stream Grace learns of the sign-out on joining the note.
+    // Hold that request until she has typed so the dialog can't interrupt her keystrokes.
     const deaf = await t.person("Grace");
     await deaf.route("**/events?*", (r) => r.fulfill({ status: 401, json: { error: "sign in first" } }));
+    let allowJoin = () => {};
+    const join = new Promise<void>((done) => (allowJoin = done));
+    await deaf.route("**/api/live/join", async (r) => {
+      await join;
+      await r.continue();
+    });
     await deaf.reload();
     await shows(deaf, "alpha line");
     const a = await t.person("Ada");
@@ -567,6 +574,7 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
     const again = { name: "Sign in again" };
     await at(deaf, "middle line");
     await type(deaf, " unheard");
+    allowJoin();
     await deaf.getByRole("dialog", again).waitFor({ timeout: 10_000 });
     await shows(deaf, "middle line unheard");
     const gone = a.getByRole("dialog", again);
