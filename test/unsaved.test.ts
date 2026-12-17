@@ -57,6 +57,9 @@ async function show(page: Page, n: string) {
 }
 const failed = (page: Page, n: string) =>
   page.locator(".toast", { hasText: `${n}.md` }).filter({ hasText: /permission|EACCES/i });
+/** What the note's head says of it: "saved", "saving…" or "not saved". */
+const head = (page: Page, says: string) =>
+  page.locator(".crumb .row-end > span").getByText(says, { exact: true }).waitFor({ timeout: 5000 });
 const menu = async (page: Page, item: RegExp) => {
   await page.getByRole("menubar").getByRole("menuitem", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: item }).click();
@@ -366,6 +369,85 @@ test("a kept text shown again after its file was written: its save merges, a tex
     await page.waitForTimeout(500);
     await page.keyboard.press("ControlOrMeta+s");
     await waitForFile(text, "alpha kept\n\nbeta, pulled\n");
+  } finally {
+    await close();
+  }
+});
+
+test("after a save that failed the note's head says it isn't saved, until a later save works", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const { page, readOnly, file, close } = await rig();
+  try {
+    await show(page, "two");
+    await show(page, "one");
+    readOnly("one", true);
+    await typeIn(page, "one", " Kept words.");
+    await failed(page, "one").first().waitFor();
+    await head(page, "not saved");
+    await page.keyboard.type(" More.");
+    await page.waitForTimeout(300); // typed on, the next save not yet due
+    await head(page, "not saved");
+    await page.waitForTimeout(900);
+    await head(page, "not saved");
+    // of this note only
+    await tab(page, "two").click();
+    await head(page, "saved");
+    await tab(page, "one").click();
+    await head(page, "not saved");
+
+    readOnly("one", false);
+    await doc(page).click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await waitForFile(file("one"), (t) => t.includes("Kept words. More."));
+    await head(page, "saved");
+
+    // text dropped takes the word with it
+    readOnly("one", true);
+    await page.keyboard.type(" Gone.");
+    await head(page, "not saved");
+    await menu(page, /^Close file/);
+    await question(page)
+      .getByRole("button", { name: /^Don.t save/ })
+      .click();
+    readOnly("one", false);
+    await show(page, "one");
+    await head(page, "saved");
+  } finally {
+    await close();
+  }
+});
+
+test("two windows on one note: the one whose save failed says it isn't saved, until a save of it works", {
+  skip: cannot,
+  timeout: 90_000,
+}, async () => {
+  const { page, read, readOnly, file, close } = await rig();
+  try {
+    const other = await (await page.context().browser()!.newContext()).newPage();
+    await other.goto(page.url());
+    await show(page, "one");
+    await show(other, "one");
+    readOnly("one", true);
+    await typeIn(page, "one", " From here.");
+    await failed(page, "one").first().waitFor();
+    await head(page, "not saved");
+    await head(other, "saved");
+
+    readOnly("one", false);
+    await other.locator(".livecol .pm-doc h1").first().click();
+    await other.keyboard.press("End");
+    await other.keyboard.type(" and two");
+    await waitForFile(file("one"), (t) => t.includes("# one and two"));
+    await head(other, "saved");
+    await head(page, "not saved"); // the other window's save wrote nothing of this one's
+    assert.doesNotMatch(read("one"), /From here/);
+
+    await doc(page).click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await waitForFile(file("one"), (t) => t.includes("From here.") && t.includes("# one and two"));
+    await head(page, "saved");
   } finally {
     await close();
   }

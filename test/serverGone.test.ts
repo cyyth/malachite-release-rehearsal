@@ -154,6 +154,9 @@ test("its server stopped and started again: what was typed is there to read and 
     await lost(page).waitFor({ timeout: 10_000 });
     assert.equal(fs.readFileSync(t.file, "utf8"), NOTE);
     assert.match((await lost(page).textContent()) ?? "", /Not saved yet/);
+    // the note's head behind it says the same
+    const head = page.locator(".crumb .row-end > span");
+    await head.getByText("not saved", { exact: true }).waitFor({ timeout: 5000 });
     const typed = NOTE.replace("The rack.", "The rack. Typed late");
     assert.equal(await unsaved(page).inputValue(), typed);
     await lost(page).getByRole("button", { name: "Copy" }).click();
@@ -173,6 +176,7 @@ test("its server stopped and started again: what was typed is there to read and 
     await lost(page).waitFor({ state: "detached", timeout: 10_000 });
     const both = typed.replace("The pinion.", "The pinion turns.");
     await waitForFile(t.file, both);
+    await head.getByText("saved", { exact: true }).waitFor({ timeout: 5000 });
     await page.keyboard.type(" on"); // without a click
     await waitForFile(t.file, (s) => s.includes("Typed late on"));
     // and the window is as before: it hears the files, saves, and its undo is there

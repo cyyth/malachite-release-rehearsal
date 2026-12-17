@@ -263,6 +263,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     clash,
     refused,
     clashed,
+    unsent,
     resolve: answer,
     later,
   } = useDraft({
@@ -1031,7 +1032,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     t,
                     tabItems,
                     typed,
-                    notSaved: !!current && clashed(current),
+                    notSaved: !!current && (clashed(current) || unsent.has(current)),
                     unsaved,
                   }}
                 />

@@ -46,6 +46,19 @@ export function useDraft(o: {
       ),
     [],
   );
+  /** The files whose last save didn't work, or got no answer, their text still held: the note's head says so. */
+  const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
+  const markUnsent = useCallback(
+    (p: string, is: boolean) =>
+      setUnsent((was) => {
+        if (was.has(p) === is) return was;
+        const next = new Set(was);
+        if (is) next.add(p);
+        else next.delete(p);
+        return next;
+      }),
+    [],
+  );
   const on = useRef(o);
   on.current = o;
   /** Each file's text as this page last had it from disk or wrote it: what its typing is made on. */
@@ -87,6 +100,7 @@ export function useDraft(o: {
         held.current.delete(path);
         unsure.current.delete(path);
         refused.current.delete(path);
+        markUnsent(path, false);
         setClash((c) => (c === path ? null : c));
         if (kept.current.delete(path)) mark();
         if (draft.current && draft.current.path !== path) return;
@@ -95,7 +109,7 @@ export function useDraft(o: {
       draft.current = null;
       setDirty(false);
     },
-    [mark],
+    [mark, markUnsent],
   );
   /** Every text dropped: Don't save before the hub goes, or another hub is here. */
   const dropAll = useCallback(() => {
@@ -105,6 +119,7 @@ export function useDraft(o: {
     refused.current.clear();
     disk.current.clear();
     setClash(null);
+    setUnsent(new Set());
     mark();
     dropDraft();
   }, [mark, dropDraft]);
@@ -160,6 +175,7 @@ export function useDraft(o: {
           }
         }
         disk.current.set(p, text);
+        markUnsent(p, false);
         if (kept.current.get(p) === text) {
           kept.current.delete(p);
           mark();
@@ -170,6 +186,7 @@ export function useDraft(o: {
         if (said) show({ id: said, ...toast("malachite.msg.saved-again", { path: p }) });
         failures.current.delete(p);
       } catch (e) {
+        markUnsent(p, textOf(p) !== undefined); // not: dropped while it was on its way
         if (e instanceof NoAnswer && e.again) return; // held: the window says so, and saves it once the server is back
         const error = (e as Error).message ?? String(e);
         failures.current.set(
@@ -180,7 +197,7 @@ export function useDraft(o: {
         saving.current = null;
       }
     },
-    [show, mark, dropDraft, take, textOf],
+    [show, mark, markUnsent, dropDraft, take, textOf],
   );
   /** Saves `p` when its turn comes; a file that waits for an answer is asked about again instead. */
   const send = useCallback(
@@ -332,6 +349,7 @@ export function useDraft(o: {
     clash,
     refused: clash === null ? undefined : refused.current.get(clash),
     clashed,
+    unsent,
     resolve,
     later: useCallback(() => setClash(null), []),
   };
