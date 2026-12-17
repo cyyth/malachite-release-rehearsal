@@ -1,4 +1,4 @@
-// Live editing's part in the note (client/live.ts, server/live.ts). What this window typed and the server hasn't taken
+// Live editing's part in the note (client/liveSession.ts, server/live.ts). What this window typed and the server hasn't taken
 // yet waits here as steps. The others' steps come in on top of them, and they go on top again, each where it still
 // fits, so that Ctrl Z takes back only what was typed here (ownUndo.ts). While the window has no connection, blocks
 // (tables, equations, cells, diagrams, pictures) can't be changed: text goes on, and is sent when the server is back.
@@ -52,10 +52,14 @@ export const liveKey = new PluginKey<LiveState>("live");
  *  (an embed), a picture in a line, and a block Malachite keeps as written. */
 const BLOCKS: NodeType[] = ["code_block", "math_block", "table", "embed", "image", "raw"].map((n) => schema.nodes[n]);
 
+const block = (n: Node) =>
+  BLOCKS.includes(n.type) ||
+  (n.type === schema.nodes.lit && n.attrs.kind === "wiki" && String(n.attrs.src).startsWith("![["));
+
 const inSlice = (slice: Slice) => {
   let hit = false;
   slice.content.descendants((n) => {
-    if (BLOCKS.includes(n.type)) hit = true;
+    if (block(n)) hit = true;
     return !hit;
   });
   return hit;
@@ -63,8 +67,8 @@ const inSlice = (slice: Slice) => {
 /** Whether the node at `pos` is a block or stands in one. */
 const inBlock = (doc: Node, pos: number) => {
   const $pos = doc.resolve(pos);
-  if ($pos.nodeAfter && BLOCKS.includes($pos.nodeAfter.type)) return true;
-  for (let d = $pos.depth; d > 0; d--) if (BLOCKS.includes($pos.node(d).type)) return true;
+  if ($pos.nodeAfter && block($pos.nodeAfter)) return true;
+  for (let d = $pos.depth; d > 0; d--) if (block($pos.node(d))) return true;
   return false;
 };
 
@@ -78,7 +82,7 @@ export function touchesBlock(tr: Transaction): boolean {
     } else if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
       let hit = false;
       doc.nodesBetween(step.from, step.to, (n) => {
-        if (BLOCKS.includes(n.type)) hit = true;
+        if (block(n)) hit = true;
         return !hit;
       });
       if (hit) return true;
@@ -89,7 +93,7 @@ export function touchesBlock(tr: Transaction): boolean {
         gapTo = step instanceof ReplaceAroundStep ? step.gapTo : -1;
       let hit = false;
       doc.nodesBetween(step.from, step.to, (n, pos) => {
-        if (BLOCKS.includes(n.type) && !(pos >= gapFrom && pos + n.nodeSize <= gapTo)) hit = true;
+        if (block(n) && !(pos >= gapFrom && pos + n.nodeSize <= gapTo)) hit = true;
         return !hit;
       });
       if (hit) return true;
@@ -301,8 +305,8 @@ function closedBlocks(state: EditorState) {
   if (!live?.closed) return DecorationSet.empty;
   const out: Decoration[] = [];
   state.doc.descendants((n, pos) => {
-    if (!BLOCKS.includes(n.type)) return true;
-    out.push(Decoration.node(pos, pos + n.nodeSize, { class: "pm-closed" }, { closed: true }));
+    if (!block(n)) return true;
+    out.push(Decoration.node(pos, pos + n.nodeSize, { class: "pm-closed", inert: "" }, { closed: true }));
     return false;
   });
   return DecorationSet.create(state.doc, out);

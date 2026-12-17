@@ -212,7 +212,7 @@ export function checkPath(hub: Hub, p: string, how: "read" | "write" | "move" | 
   }
 }
 
-const canRead = (hub: Hub, p: string) => {
+export const canRead = (hub: Hub, p: string) => {
   try {
     checkPath(hub, p, "read");
     return true;

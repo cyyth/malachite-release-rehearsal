@@ -8,6 +8,7 @@ import { Plugin, TextSelection, type Command, type EditorState } from "prosemirr
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 import { registerBlock } from "./blocks.ts";
 import { GapCursor, gapValid } from "./gap.ts";
+import { isClosed } from "./livePlugin.ts";
 import { schema } from "../../shared/noteDocument.ts";
 
 const M = schema.nodes.math_block;
@@ -36,9 +37,11 @@ export class EquationView implements NodeView {
   contentDOM: HTMLElement;
   preview: HTMLElement;
   node: Node;
+  closed = false;
   constructor(node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[] = []) {
     this.node = node;
     this.view = view;
+    this.closed = isClosed(decorations);
     this.dom = document.createElement("div");
     this.dom.className = "pm-math";
     const src = document.createElement("div");
@@ -51,11 +54,11 @@ export class EquationView implements NodeView {
     this.preview.contentEditable = "false";
     this.dom.append(src, this.preview);
     drawMath(this.preview, node.textContent, true);
-    this.dom.classList.toggle("pm-editing", view.editable && editing(decorations)); // made with the caret in it ('/' Equation)
+    this.dom.classList.toggle("pm-editing", view.editable && !this.closed && editing(decorations)); // made with the caret in it ('/' Equation)
     // a click on the drawn equation opens it: the caret into its TeX, at the end
     this.preview.addEventListener("mousedown", (e) => {
       const at = getPos();
-      if (at === undefined || !view.editable || this.dom.classList.contains("pm-editing")) return; // read-only: drawn only
+      if (at === undefined || !view.editable || this.closed || this.dom.classList.contains("pm-editing")) return; // read-only or closed: drawn only
       e.preventDefault();
       this.dom.classList.add("pm-editing");
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at + 1 + this.node.content.size)));
@@ -66,7 +69,8 @@ export class EquationView implements NodeView {
     if (node.type !== M) return false;
     if (node.textContent !== this.node.textContent) drawMath(this.preview, node.textContent, true);
     this.node = node;
-    this.dom.classList.toggle("pm-editing", this.view.editable && editing(decorations));
+    this.closed = isClosed(decorations);
+    this.dom.classList.toggle("pm-editing", this.view.editable && !this.closed && editing(decorations));
     return true;
   }
   /** A press on the drawn equation is ours (it opens it), not ProseMirror's (which would select the node). */

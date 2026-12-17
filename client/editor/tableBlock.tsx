@@ -12,8 +12,11 @@ import { createRoot, type Root } from "react-dom/client";
 import * as T from "../../shared/pipeTable.ts";
 import { TableBar, type TableOptions } from "../SourceTableBar.tsx";
 import { schema, tableNode, tableOf } from "../../shared/noteDocument.ts";
+import { isClosed, liveKey } from "./livePlugin.ts";
 
 const S = schema.nodes;
+/** Whether the live note has no connection: its blocks are closed. */
+const liveClosed = (state: EditorState) => !!liveKey.getState(state)?.closed;
 /** The table the caret is in: [its position, the node], or null. */
 function tableAt(state: EditorState): [number, Node] | null {
   const $f = state.selection.$from;
@@ -23,6 +26,7 @@ function tableAt(state: EditorState): [number, Node] | null {
 /** Enter in a cell: the cell below; on the last row, a new row first. */
 const down: Command = (state, dispatch) => {
   if (!isInTable(state)) return false;
+  if (liveClosed(state)) return true; // closed: no new row
   const rect = selectedRect(state);
   let st = state,
     tr = state.tr;
@@ -73,7 +77,7 @@ function curOf(state: EditorState): { r: number; c: number } {
  *  undo step, the caret then in the cell `cur` names. */
 function commitTable(view: EditorView, at: number, t: T.Table, cur?: { r: number; c: number }) {
   const old = view.state.doc.nodeAt(at);
-  if (!old || !view.editable) return;
+  if (!old || !view.editable || liveClosed(view.state)) return;
   const node = tableNode(t, old.attrs),
     tr = view.state.tr.replaceWith(at, at + old.nodeSize, node);
   const ri = Math.min(Math.max((cur?.r ?? -1) + 1, 0), node.childCount - 1),
@@ -93,7 +97,7 @@ export const gridPaste = new Plugin({
     handlePaste(view, e) {
       const at = tableAt(view.state),
         grid = at && T.tsv(e.clipboardData?.getData("text/plain") ?? "");
-      if (!at || !grid || !view.editable) return false;
+      if (!at || !grid || !view.editable || liveClosed(view.state)) return false;
       const { r, c } = curOf(view.state),
         p = T.paste(tableOf(at[1]), r, c, grid),
         wide = Math.max(...grid.map((g) => g.length));
@@ -121,6 +125,7 @@ export class GridView implements NodeView {
   getPos: () => number | undefined;
   root: Root;
   on = false;
+  closed = false;
   constructor(node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[] = []) {
     this.node = node;
     this.view = view;
@@ -154,11 +159,13 @@ export class GridView implements NodeView {
     return tableOf(this.node);
   }
   commit = (t: T.Table, cur?: { r: number; c: number }) => {
+    if (this.closed) return;
     const at = this.getPos();
     if (at !== undefined) commitTable(this.view, at, t, cur);
   };
   draw(decorations: readonly Decoration[]) {
     const t = this.model();
+    this.closed = isClosed(decorations);
     // the columns' widths; a table without a header (all its header cells blank, as GFM writes it) shows none
     this.cols.replaceChildren(
       ...t.width.map((w) => {
@@ -168,7 +175,7 @@ export class GridView implements NodeView {
       }),
     );
     this.table.classList.toggle("pm-nohead", !t.header);
-    this.on = this.view.editable && decorations.some((d) => (d.spec as { gridOn?: boolean }).gridOn);
+    this.on = this.view.editable && !this.closed && decorations.some((d) => (d.spec as { gridOn?: boolean }).gridOn);
     this.wrap.classList.toggle("on", this.on);
     if (!this.on) {
       this.root.render(null);
@@ -185,7 +192,7 @@ export class GridView implements NodeView {
         hint="Tab · Shift Tab · Enter"
         commit={this.commit}
         remove={() => {
-          if (at === undefined) return;
+          if (at === undefined || this.closed) return;
           const tr = this.view.state.tr.delete(at, at + this.node.nodeSize);
           this.view.dispatch(tr);
           this.view.focus();
@@ -196,7 +203,7 @@ export class GridView implements NodeView {
   }
   /** A grip on each column's right edge, from the first row's cells. */
   placeGrips() {
-    if (!this.on || !this.dom.isConnected) return;
+    if (!this.on || this.closed || !this.dom.isConnected) return;
     const first = this.contentDOM.querySelector("tr"),
       box = this.grips.parentElement!.getBoundingClientRect();
     if (!first) return;
@@ -213,6 +220,7 @@ export class GridView implements NodeView {
     );
   }
   resize(e: PointerEvent, c: number, cell: HTMLElement) {
+    if (this.closed) return;
     e.preventDefault();
     e.stopPropagation();
     const cs = getComputedStyle(cell),
@@ -230,7 +238,7 @@ export class GridView implements NodeView {
       moved = false;
     // a press that doesn't move (4 px, as a handle's drag) is a click: nothing changes
     const mv = (ev: PointerEvent) => {
-      if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+      if (this.closed || (!moved && Math.abs(ev.clientX - x0) < 4)) return;
       moved = true;
       w = Math.max(3, Math.round((w0 + ev.clientX - x0) / ch));
       col.style.width = `${w}ch`;
@@ -238,7 +246,7 @@ export class GridView implements NodeView {
     const up = () => {
       removeEventListener("pointermove", mv);
       removeEventListener("pointerup", up);
-      if (moved && w !== t.width[c]) this.commit(T.setWidth(t, c, w), curOf(this.view.state));
+      if (!this.closed && moved && w !== t.width[c]) this.commit(T.setWidth(t, c, w), curOf(this.view.state));
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", up);

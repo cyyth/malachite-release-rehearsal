@@ -339,14 +339,14 @@ export class Edits {
   /** The file `rel` as several people wrote it in a row, each part written by `write` in its turn and kept as that
    *  person's: what a live note's windows typed since its last write (live.ts). A part that takes another's words away
    *  has a version of them first, and is not written when none can be made. The last part's version is made here. */
-  saves(rel: string, parts: Part[], commit: () => unknown, write: (text: string) => void): void {
+  saves(rel: string, parts: Part[], commit: () => unknown, write: (text: string, by: Who | null) => void): void {
     for (const part of parts)
       this.save(
         rel,
         { file: rel, text: () => part.text },
         part.by,
         commit,
-        () => (write(part.text), Promise.resolve()), // a failure to write is thrown here, as a save's own
+        () => (write(part.text, part.by), Promise.resolve()), // a failure to write is thrown here, as a save's own
       );
     commit();
   }

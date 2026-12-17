@@ -89,6 +89,9 @@ export class LiveSession {
   private readonly keepMs: number;
   private view: EditorView | undefined;
   private joined = false;
+  private session?: string;
+  // Only the last request in flight could have reached disk without an answer.
+  private sending?: { first: Step; count: number };
   private sealed = false;
   private ended = false;
   private gone = false;
@@ -191,6 +194,7 @@ export class LiveSession {
   }
   detach() {
     this.view = undefined;
+    this.state = this.state.reconfigure({ plugins: this.plugins });
   }
 
   /** A change of the note: from the view that shows it, or made here. `outside`: it is not this window's typing, and
@@ -369,7 +373,8 @@ export class LiveSession {
     if (!this.connected()) return this.away();
     let j: Answer;
     try {
-      j = await this.ask("join", { window: this.window, path: this.path });
+      // a note that no longer shows is joined only to send what waits in it: the window still shows its own note
+      j = await this.ask("join", { window: this.window, path: this.path, shown: !this.parked });
     } catch {
       return this.away();
     }
@@ -383,7 +388,19 @@ export class LiveSession {
       return;
     }
     const live = this.live;
-    if (first) {
+    const reopened = !first && b.session !== this.session;
+    this.session = b.session;
+    if (first || reopened) {
+      // After the last stream closed the server may have written a request whose answer never arrived.
+      // Keep later typing, but do not send a prefix already present on disk a second time.
+      const sent = this.sending;
+      if (reopened && sent && live.unconfirmed[0]?.step === sent.first) {
+        let doc = this.state.doc;
+        for (let i = live.unconfirmed.length - 1; i >= sent.count; i--)
+          doc = live.unconfirmed[i].inverted.apply(doc).doc!;
+        if (serialize(doc) === b.text) this.set({ ack: sent.count, version: live.version });
+      }
+      this.sending = undefined;
       // the note as the server has it; what was typed here while it was being joined goes on top, where it still fits
       const got = resync(this.state, b);
       this.put(got.tr);
@@ -397,6 +414,7 @@ export class LiveSession {
         r = await this.ask("steps", {
           window: this.window,
           path: this.path,
+          session: this.session,
           epoch: live.epoch,
           version: live.version,
           steps: [],
@@ -411,6 +429,10 @@ export class LiveSession {
         if (!(await this.given(s))) return;
       } else if (r.status === 409 && s.busy) this.later(() => void this.settle(), this.busyMs);
       else if (r.status !== 200) this.refused(r);
+    }
+    if (this.live.epoch === b.epoch && this.live.version === b.version) {
+      if (b.saved) this.held = undefined;
+      this.set({ written: b.saved ? b.version : Math.min(b.version - 1, this.live.written) });
     }
   }
 
@@ -549,6 +571,7 @@ export class LiveSession {
   private wanted(): boolean {
     return (
       this.here &&
+      !this.live.closed &&
       !this.sealed &&
       !this.ended &&
       !this.settling &&
@@ -607,8 +630,11 @@ export class LiveSession {
     const live = this.live,
       mine = live.unconfirmed.slice(0, STEPS).map((u) => u.step.toJSON());
     let r: Answer;
+    const session = this.session;
+    this.sending = { first: live.unconfirmed[0].step, count: mine.length };
     try {
       r = await this.ask("steps", {
+        session,
         window: this.window,
         path: this.path,
         epoch: live.epoch,
@@ -619,9 +645,13 @@ export class LiveSession {
       this.away();
       return false;
     }
+    if (session !== this.session) return false;
+    this.sending = undefined;
     const b = r.body ?? {};
     if (r.status === 200) {
-      this.set({ ack: mine.length, version: typeof b.version === "number" ? b.version : live.version + mine.length });
+      // A reconnect may already have confirmed these steps from the log.
+      if (this.live.version === live.version && this.live.epoch === live.epoch)
+        this.set({ ack: mine.length, version: typeof b.version === "number" ? b.version : live.version + mine.length });
       return true;
     }
     // a route is writing the hub's files, or this window has sent more than a person could type: wait, then go on

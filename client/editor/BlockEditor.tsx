@@ -14,6 +14,7 @@ import {
   type MenuEntry,
   type SearchItem,
 } from "@paperboatlab/ui";
+import type { LiveSession } from "../liveSession.ts";
 import { DOMSerializer, type Node } from "prosemirror-model";
 import { closeHistory, redoDepth, undoDepth } from "prosemirror-history";
 import {
@@ -518,17 +519,18 @@ const views = (
   code_block: (node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[]) =>
     isToc(node)
       ? new TocView(node, view, getPos, decorations, toc ?? (() => undefined), (t, part) => act?.follow(t, part, true))
-      : new SnippetView(node, view, getPos, cells),
+      : new SnippetView(node, view, getPos, cells, decorations),
   table: (node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[]) =>
     new GridView(node, view, getPos, decorations),
-  embed: (node: Node, view: EditorView, getPos: () => number | undefined) =>
-    new EmbedView(node, view, getPos, embeds, acts),
+  embed: (node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[]) =>
+    new EmbedView(node, view, getPos, embeds, acts, decorations),
 });
 
 /** The note's text, edited in one mode. `onChange` gets the whole text again after every change. */
 /** `cells`: the languages the hub runs, and how a snippet in one draws its cell (Run, output) under its code. */
 export function BlockEditor({
   text,
+  session,
   readOnly,
   ariaLabel,
   onChange,
@@ -544,6 +546,7 @@ export function BlockEditor({
   states,
 }: {
   text: string;
+  session?: LiveSession;
   readOnly: boolean;
   ariaLabel: string;
   onChange: (text: string) => void;
@@ -679,7 +682,7 @@ export function BlockEditor({
     return true;
   };
   useEffect(() => {
-    const kept = path && states ? states.take<KeptBlocks>(`${path}#blocks`, text) : undefined;
+    const kept = !session && path && states ? states.take<KeptBlocks>(`${path}#blocks`, text) : undefined;
     const runAllKeys = {
       "Mod-Shift-Enter": () => {
         runAllRef.current?.();
@@ -708,7 +711,7 @@ export function BlockEditor({
       tocKeys,
       tocPlugin,
       blockEscape,
-      ...plugins(),
+      ...plugins(!!session),
     ];
     // the history kept for this note: this mount's plugins over the kept state (prosemirror-history's field carries
     // over by its key); a note changed on disk meanwhile comes in as one more step
@@ -719,9 +722,11 @@ export function BlockEditor({
       unmount: (el) => setLinkSlots((l) => l.filter((x) => x.el !== el)),
       open: (get, point, title, embed) => setCtx({ get, point, title, embed }),
     };
-    let state = kept
-      ? kept.data.state.reconfigure({ plugins: mounted })
-      : EditorState.create({ doc: parse(text), plugins: mounted });
+    let state = session
+      ? session.mounted(mounted)
+      : kept
+        ? kept.data.state.reconfigure({ plugins: mounted })
+        : EditorState.create({ doc: parse(text), plugins: mounted });
     if (kept && !kept.same) {
       const tr = reloadStep(state, text);
       if (tr) state = state.apply(tr);
@@ -904,12 +909,14 @@ export function BlockEditor({
         ),
       dispatchTransaction(tr) {
         if (tr.selectionSet) ticks.current = 0; // the caret moved: a run of backticks ends
-        const was = view.state.doc,
-          next = view.state.apply(tr);
-        view.updateState(next);
+        const was = view.state.doc;
+        if (session) session.apply(tr);
+        else view.updateState(view.state.apply(tr));
+        const next = view.state;
         if (next.doc !== was && !tr.getMeta("reload")) change.current(serialize(next.doc)); // a plugin's appended change counts too; the disk's own text isn't typing
       },
     });
+    session?.attach(view);
     viewRef.current = view;
     setView(view);
     onReady?.({
@@ -982,13 +989,14 @@ export function BlockEditor({
     if (kept) view.dispatch(view.state.tr.scrollIntoView()); // the caret where it was, in sight
     // live in the window's store while it shows: a rename moves it, a trash means it keeps nothing as its tab closes
     const detach =
-      path && states
+      !session && path && states
         ? states.attach(`${path}#blocks`, () => ({
             text: serialize(view.state.doc),
             data: { state: view.state } satisfies KeptBlocks,
           }))
         : undefined;
     return () => {
+      session?.detach();
       detach?.();
       viewRef.current = null;
       view.destroy();

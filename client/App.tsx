@@ -91,6 +91,8 @@ import { PageProvider, useDialogs, useLayout, useTabs } from "./state/context.ts
 import { useTabActions } from "./tabActions.ts";
 import type { TemplateShelf } from "./templateWords.ts";
 import { TopBar } from "./TopBar.tsx";
+import { People, discs } from "./People.tsx";
+import { useLive } from "./useLive.ts";
 import { useDraft } from "./useDraft.ts";
 import { FILES_W, LINKS_W, NOTE_MIN, ROW_FIXED } from "./widths.ts";
 import { useViewFiles } from "./useViewFiles.ts";
@@ -245,6 +247,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const typedIn = useRef(new Set<string>()); // the files typed in since their last version
   // what is typed and not yet saved (useDraft.ts): saved 700 ms after the last key, on Ctrl S, and before what needs it
   const {
+    liveText,
     draft,
     dirty,
     others,
@@ -267,6 +270,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     resolve: answer,
     later,
   } = useDraft({
+    session: (p) => sessions.get(p),
     locked: () => lockedRef.current,
     onSaved: (p) => {
       if (extOf(p) === "md")
@@ -326,6 +330,23 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const ro = !!locked;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  const { session, sessions, people } = useLive({
+    hub: wsId,
+    note: !ro && note?.path === current ? note : null,
+    changed: (p, text) => {
+      liveText(p, text);
+      if (currentRef.current !== p) return;
+      if (modeRef.current === "source" && liveView.current) mergeView(liveView.current, text, false);
+      setFront({ path: p, text: text.slice(0, text.length - split(text).body.length) });
+    },
+    saved: (p) => {
+      if (textOf(p) !== undefined) {
+        dropDraft(p);
+        if (currentRef.current === p) load(p, true);
+      }
+    },
+    reload: (p) => load(p, true),
+  });
   const changeTheme = (t: Theme) => set("theme", t);
   useEffect(() => writeStored("malachite.rail.wide", wide), [wide]);
   useEffect(() => {
@@ -408,6 +429,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     if (current && ownerOf(current)) readApps(false); // the server keeps what it read for 10 s
   }, [current, readApps]);
   const { load, pending } = useHubLoad({
+    live: (p) => sessions.has(p),
     blocksApi: () => blocksApi.current,
     currentRef,
     docStates,
@@ -552,6 +574,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const shownPath = revealed?.path ?? current;
   const entries = useMemo(() => {
     const out: FileEntry[] = [];
+    const present = discs(people);
     const conflict = new Set(hub?.conflicts ?? []); // a sync client's copy: marked so it gets looked at
     const walk = (es: Entry[], depth: number) => {
       for (const e of es) {
@@ -564,6 +587,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
           name: e.name,
           depth,
           kind: e.kind === "dir" ? "folder" : "file",
+          people: present.filter((p) => p.note === e.path).map((p) => p.disc),
           ...(badge ? { badge } : {}),
           ...(e.icon ? { icon: e.icon } : {}),
         });
@@ -573,7 +597,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     };
     walk(tree, 0);
     return out;
-  }, [tree, hub?.conflicts, allFiles, shownPath]);
+  }, [tree, hub?.conflicts, allFiles, shownPath, people]);
   // Rename…'s prompt for a note a toctree lists (tocFixes, set once the fixes are made below)
   const renamedRef = useRef<(from: string, to: string) => void>(() => {});
   const shownItems = useMemo(() => (allFiles ? items : items.filter((i) => !i.minor)), [items, allFiles]);
@@ -910,6 +934,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
       <div className={`win frame${ws ? "" : " start"}`}>
         <Morph app="malachite" label="Malachite" before={settle} />
         <TopBar
+          people={<People people={people} open={open} />}
           {...{
             bar,
             closeHub,
@@ -997,6 +1022,11 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     linkLook,
                     links,
                     toc,
+                    session,
+                    editing: people
+                      .filter((p) => p.note === current && p.state !== "lost")
+                      .map((p) => p.name)
+                      .join(", "),
                     liveProps,
                     liveView,
                     locked,
@@ -1126,7 +1156,10 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         <AboutDialog />
         {shot.element}
         <Toasts toasts={toasts} onDismiss={dismiss} />
-        <Disconnected unsaved={() => unsavedFiles().map((path) => ({ path, text: textOf(path) ?? "" }))} />
+        <Disconnected
+          live={!!session}
+          unsaved={() => unsavedFiles().map((path) => ({ path, text: textOf(path) ?? "" }))}
+        />
       </div>
     </DocsScope>
   );

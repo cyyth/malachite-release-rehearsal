@@ -11,7 +11,7 @@ import {
   SERVER_HEADER,
   serverReplaced,
 } from "@paperboatlab/ui/workspace";
-import { GONE, type Gone, guest, goneBy } from "./guest.ts";
+import { GONE, type Gone, guest, goneBy, sharedHub } from "./guest.ts";
 import { toast } from "./help.ts";
 
 /** "lost": nothing answers; "other": something else does, or another hub; a guest's: signed out, the hub closed. */
@@ -48,11 +48,20 @@ let turn = 0,
   heard = 0, // when anything last came on it: the server says it is there every ten seconds
   later: ReturnType<typeof setTimeout> | undefined,
   stop: (() => void) | undefined;
-const stream = () => (turn ? `/events?again=${turn}` : "/events");
+// Plain HTTP pages have getRandomValues, even when randomUUID isn't available.
+export const windowId = sharedHub
+  ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("")
+  : "";
+const stream = () => {
+  const q = new URLSearchParams();
+  if (windowId) q.set("window", windowId);
+  if (turn) q.set("again", String(turn));
+  return q.size ? "/events?" + q : "/events";
+};
 /** An event to the page as if the server had sent it. */
 export const tell = (e: Record<string, unknown>) => {
   heard = Date.now();
-  if (e.type === "alive") return;
+  if (e.type === "alive" && !sharedHub) return;
   if (e.type === "joined") {
     // the browser opens a broken stream again by itself, and what was said between the two is lost
     if (joined) {
@@ -60,6 +69,7 @@ export const tell = (e: Record<string, unknown>) => {
       void look();
     }
     joined = true;
+    if (sharedHub) for (const h of [...hearing]) h(e);
     return;
   }
   if (e.type === "signed-out" || e.type === "hub-closed") return refusedAs(e.type);
@@ -196,7 +206,13 @@ export async function ask(input: string, init: RequestInit = {}): Promise<Respon
       ctl.abort();
       void look();
     }, 2000);
-  if (read || init.method === "PUT" || /^\/api\/versions\/(keep|checkpoint)$/.test(input)) pending.add(ctl);
+  if (
+    read ||
+    init.method === "PUT" ||
+    input.startsWith("/api/live/") ||
+    /^\/api\/versions\/(keep|checkpoint)$/.test(input)
+  )
+    pending.add(ctl);
   let r: Response;
   try {
     r = await fetch(input, { ...init, headers, signal: ctl.signal });

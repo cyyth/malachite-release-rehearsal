@@ -12,6 +12,8 @@ export type Check = (rel: string, how: "write" | "move") => void;
 
 const now = new AsyncLocalStorage<{ who: Who; check: Check }>();
 export const actAs = <T>(who: Who, check: Check, run: () => T): T => now.run({ who, check }, run);
+/** A delayed save by the hub's author may run inside another person's request. */
+export const asAuthor = <T>(run: () => T): T => now.exit(run);
 /** Who acts now; undefined: the hub's author. */
 export const whoActs = (): Who | undefined => now.getStore()?.who;
 /** Refuses a change of `rel` that who acts now may not make. The hub's author may make every one. */

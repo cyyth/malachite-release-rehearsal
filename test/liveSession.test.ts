@@ -20,6 +20,7 @@ import type { Who } from "../server/who.ts";
 import { schema } from "../shared/noteDocument.ts";
 
 const NOTE = "alpha\n\nbeta\n\ngamma\n";
+const OTHER = "# B\n\nsecond\n";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mlc-live-session-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
 let worlds = 0;
@@ -74,6 +75,7 @@ class World {
     this.root = path.join(tmp, "hub" + ++worlds);
     fs.mkdirSync(path.join(this.root, ".malachite"), { recursive: true });
     fs.writeFileSync(path.join(this.root, "a.md"), NOTE);
+    fs.writeFileSync(path.join(this.root, "b.md"), OTHER);
     this.live = this.make(times);
   }
   /** A server for this hub: the same one, or one that started again. */
@@ -114,6 +116,9 @@ class World {
   get file() {
     return fs.readFileSync(path.join(this.root, "a.md"), "utf8");
   }
+  get other() {
+    return fs.readFileSync(path.join(this.root, "b.md"), "utf8");
+  }
   /** Another program writes the file. */
   outside(text: string) {
     fs.writeFileSync(path.join(this.root, "a.md"), text);
@@ -140,9 +145,11 @@ class World {
   }
 }
 
-/** A window: its stream, and its session on a.md. */
+/** A window: its stream, and its session on a.md; with `show()`, one on b.md under the same window. */
 class Win {
   session: LiveSession;
+  /** The session on b.md, when the window shows that note too. */
+  second: LiveSession | undefined;
   stream = new Stream();
   /** The server doesn't answer. */
   online = true;
@@ -158,11 +165,16 @@ class Win {
   constructor(world: World, name: string, id: string) {
     this.world = world;
     this.id = id;
-    const who: Who = (this.who = { name, guest: "guest-" + name });
-    this.session = new LiveSession({
-      window: id,
-      path: "a.md",
-      text: world.file,
+    this.who = { name, guest: "guest-" + name };
+    this.session = this.make("a.md", world.file);
+  }
+  private make(path: string, text: string) {
+    const world = this.world,
+      who = this.who;
+    return new LiveSession({
+      window: this.id,
+      path,
+      text,
       ask: async (route, body) => {
         this.asks.push(route);
         if (!this.online) throw new Error("nothing answers");
@@ -189,6 +201,12 @@ class Win {
       later: (fn) => void world.timers.push(fn),
     });
   }
+  /** The window shows b.md as well: a session of its own, under the same window. */
+  show() {
+    this.second = this.make("b.md", this.world.other);
+    this.second.start();
+    return this.second;
+  }
   get text() {
     return this.session.text;
   }
@@ -207,6 +225,7 @@ class Win {
     for (const e of this.stream.events.splice(0)) {
       this.heard.push(e);
       this.session.event(e);
+      this.second?.event(e);
     }
   }
   /** The caret after `word` (or `into` it), and `words` typed there. */
@@ -235,10 +254,12 @@ class Win {
   offline() {
     this.online = false;
     this.session.away();
+    this.second?.away();
   }
   back() {
     this.online = true;
     this.session.again();
+    this.second?.again();
   }
 }
 
@@ -501,7 +522,7 @@ test("the file changes on disk: what was typed is a version of its own, and the 
   world.stop();
 });
 
-test("the server started again: the note is what the file says, and what was typed here is a version of its own", async () => {
+test("when the server starts again with the same file, unsent words go onto the saved text", async () => {
   const world = new World(),
     a = world.open("Ada", "win-ada-0001");
   await world.tick();
@@ -514,9 +535,13 @@ test("the server started again: the note is what the file says, and what was typ
   world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
   a.back();
   await world.tick();
-  assert.equal(a.text, "alpha saved\n\nbeta\n\ngamma\n");
-  assert.equal(world.rescued.length, 1);
-  assert.equal(world.rescued[0].text, "alpha saved\n\nbeta unsent\n\ngamma\n");
+  assert.equal(a.text, "alpha saved\n\nbeta unsent\n\ngamma\n");
+  await eventually(
+    world,
+    () => world.file === a.text && a.head === "saved",
+    "the unsent words to reach the new server",
+  );
+  assert.equal(world.rescued.length, 0);
   world.stop();
 });
 
@@ -696,6 +721,41 @@ test("words typed without a connection in a note that no longer shows: sent when
   world.stop();
 });
 
+test("a window that shows another note sends what waits in the one before, and stays in the note it shows", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  // Bo's window shows b.md
+  b.session.part();
+  const second = b.show();
+  await world.tick();
+  a.offline();
+  a.type(" mine", "alpha");
+  // Ada's window shows b.md too, with words still to send in a.md
+  await a.session.part();
+  const shown = a.show();
+  await world.tick();
+  a.back();
+  await world.tick();
+  assert.equal(a.text, "alpha mine\n\nbeta\n\ngamma\n");
+  assert.equal(world.file, "alpha mine\n\nbeta\n\ngamma\n");
+  // Both notes rejoin, a.md only to send the pending words and leave.
+  assert.deepEqual(a.asks, ["join", "join", "join", "steps", "leave"]);
+  // b.md was joined once, and stayed joined: the window never left the note it shows
+  assert.deepEqual(b.asks, ["join", "leave", "join"]);
+  assert.equal(second.status().joined, true);
+  assert.equal(shown.status().joined, true);
+  assert.deepEqual(
+    b.heard
+      .filter((e) => e.type === "who")
+      .at(-1)
+      ?.people.map((p: { name: string; state: string; note?: string }) => [p.name, p.state, p.note]),
+    [["Ada", "here", "b.md"]],
+  );
+  world.stop();
+});
+
 test("the note shows again while the window is leaving it: it stays, and is joined once", async () => {
   const world = new World(),
     a = world.open("Ada", "win-ada-0001"),
@@ -746,5 +806,37 @@ test("what was typed without a connection is given up: the note is what the serv
   // nothing of it is left to take back
   a.undo();
   assert.equal(a.text, NOTE);
+  world.stop();
+});
+
+test("the last window loses an answer and the stream, then types more before rejoining", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  a.drop.add("steps");
+  a.type(" arrived", "alpha");
+  await world.tick();
+  world.live.closed(a.stream as unknown as http.ServerResponse);
+  assert.match(world.file, /alpha arrived/);
+  a.type(" offline", "beta");
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.back();
+  await world.tick();
+  assert.equal(a.text, "alpha arrived\n\nbeta offline\n\ngamma\n");
+  await eventually(world, () => world.file === a.text && a.head === "saved", "a single copy on disk");
+  world.stop();
+});
+
+test("a write refused when the last window leaves is retried", async () => {
+  const world = new World(),
+    a = world.open("Ada", "win-ada-0001");
+  await world.tick();
+  world.failWrite = true;
+  a.type(" retained", "alpha");
+  await world.tick();
+  await a.session.part();
+  assert.equal(world.file, NOTE);
+  world.failWrite = false;
+  await eventually(world, () => world.file === a.text, "the pending server write after the last window left");
   world.stop();
 });

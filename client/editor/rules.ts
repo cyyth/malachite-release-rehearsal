@@ -499,12 +499,12 @@ export const lineRules = inputRules({
 });
 
 /** The editor's plugins: the shortcuts, history, and the keys (Enter continues a list, Tab nests an item). */
-export function plugins(): Plugin[] {
+export function plugins(live = false): Plugin[] {
   return [
     lineRules,
     typing,
     separators,
-    ...ownHistory(200), // kept per note across switches
+    ...(live ? [] : ownHistory(200)), // kept per note across switches
     keymap({
       "Mod-z": undo,
       "Mod-Shift-z": redo,

@@ -233,7 +233,11 @@ test("two windows in one note: each change is taken once, in the order the serve
       cy = await t.window("Cy", "cy-window-1");
     const a = await ada.join("a.md"),
       b = await bo.join("a.md");
-    assert.deepEqual(a, { status: 200, json: { epoch: 1, version: 0, text: NOTE, sealed: false } });
+    assert.ok(a.json.session);
+    assert.deepEqual(a, {
+      status: 200,
+      json: { session: a.json.session, saved: true, epoch: 1, version: 0, text: NOTE, sealed: false },
+    });
     assert.deepEqual(b, a);
     const s1 = type(NOTE, "one", " by Ada");
     assert.deepEqual(await ada.steps("a.md", 1, 0, [s1]), { status: 200, json: { version: 1 } });
@@ -493,7 +497,7 @@ test("the file is written once, after the last change; when the last window leav
   try {
     const ada = await t.window("Ada", "ada-window-1"),
       bo = await t.window("Bo", "bo-window-1");
-    await ada.join("a.md");
+    const before = await ada.join("a.md");
     await bo.join("a.md");
     const s1 = type(NOTE, "one", " 1"),
       once = withSteps(NOTE, [s1]),
@@ -515,7 +519,21 @@ test("the file is written once, after the last change; when the last window leav
     // Ada leaves too: written at once, and the note is let go
     await ada.post("leave", { path: "a.md" });
     assert.equal(t.text(), thrice);
-    assert.deepEqual((await ada.join("a.md")).json, { epoch: 1, version: 0, text: thrice, sealed: false });
+    const after = await ada.join("a.md");
+    assert.notEqual(after.json.session, before.json.session);
+    assert.deepEqual(after.json, {
+      session: after.json.session,
+      saved: true,
+      epoch: 1,
+      version: 0,
+      text: thrice,
+      sealed: false,
+    });
+    assert.equal(
+      (await ada.post("steps", { path: "a.md", session: before.json.session, epoch: 1, version: 0, steps: [s1] }))
+        .status,
+      409,
+    );
     // the hub is closed (another one opens): what was typed is written
     const s4 = type(thrice, "one", " 4"),
       four = withSteps(thrice, [s4]);
@@ -797,6 +815,8 @@ test("who is here: this note, another note, and never one's own; a colour to eac
     await until(() => di().length === 1 && di()[0].note === "a.md");
     assert.deepEqual(di(), [{ name: "Di", color: 5, state: "here", note: "a.md" }]);
     await di2.join("b.md");
+    // (a window stays in a note until it says it leaves it: Di's second window leaves a.md)
+    await di2.post("leave", { path: "a.md" });
     await until(() => di().length === 2 && di()[1].note === "b.md");
     assert.deepEqual(di(), [
       { name: "Di", color: 5, state: "here", note: "a.md" },
@@ -831,6 +851,52 @@ test("who is here: this note, another note, and never one's own; a colour to eac
         ["Iz", 5],
       ],
     );
+  } finally {
+    await t.close();
+  }
+});
+
+test("a window that still has words to send in a note stays in it while it shows another", { skip }, async () => {
+  const t = await shared();
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1"),
+      own = await t.window("Owner", "own-window-1", { own: true });
+    await ada.join("a.md");
+    await own.join("a.md");
+    await bo.join("b.md");
+    // Ada's window shows b.md now
+    await ada.join("b.md");
+    await until(() => ada.who().some((p) => p.name === "Bo" && p.state === "here"));
+    // it has words to send in a.md: it joins that note again without showing it
+    assert.equal((await ada.post("join", { path: "a.md", shown: false })).status, 200);
+    // who is here is told from where each window shows it: Ada is in a.md and in b.md
+    await until(() => own.who().filter((p) => p.name === "Ada").length === 2);
+    assert.deepEqual(ada.who(), [
+      { name: "Bo", color: 1, state: "here", note: "b.md" },
+      { name: "Owner", color: 3, state: "away", note: "a.md" },
+    ]);
+    assert.deepEqual(own.who(), [
+      { name: "Ada", color: 2, state: "here", note: "a.md" },
+      { name: "Ada", color: 2, state: "away", note: "b.md" },
+      { name: "Bo", color: 1, state: "away", note: "b.md" },
+    ]);
+    assert.deepEqual(bo.who(), [
+      { name: "Ada", color: 2, state: "away", note: "a.md" },
+      { name: "Ada", color: 2, state: "here", note: "b.md" },
+      { name: "Owner", color: 3, state: "away", note: "a.md" },
+    ]);
+    // her words in a.md go all the same, and the window that shows it hears them
+    const s1 = type(NOTE, "one", " by Ada");
+    assert.deepEqual((await ada.steps("a.md", 1, 0, [s1])).json, { version: 1 });
+    await until(() => own.of("live-steps").length === 1);
+    // once they are sent she leaves a.md: she is in b.md only
+    await ada.post("leave", { path: "a.md" });
+    await until(() => !own.who().some((p) => p.name === "Ada" && p.note === "a.md"));
+    assert.deepEqual(own.who(), [
+      { name: "Ada", color: 2, state: "away", note: "b.md" },
+      { name: "Bo", color: 1, state: "away", note: "b.md" },
+    ]);
   } finally {
     await t.close();
   }
@@ -1123,5 +1189,20 @@ test("a note that can't be written: nothing is lost, the windows are told, and i
   } finally {
     live.close();
     live.stop();
+  }
+});
+
+test("a guest sees the author without a path for a hidden note", { skip }, async () => {
+  const t = await shared();
+  try {
+    const guest = await t.window("Ada", "ada-window-1"),
+      owner = await t.window("Owner", "own-window-1", { own: true });
+    fs.writeFileSync(path.join(t.root, ".hidden.md"), NOTE);
+    assert.equal((await owner.join(".hidden.md")).status, 200);
+    await owner.join("a.md");
+    await until(() => guest.who().some((p) => p.note === "a.md"));
+    assert.ok(!JSON.stringify(guest.of("who")).includes(".hidden.md"));
+  } finally {
+    await t.close();
   }
 });

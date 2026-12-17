@@ -340,7 +340,7 @@ const BLOCKS = [
   "",
   "<div>raw</div>",
   "",
-  "a ![pic](p.png) b",
+  "a ![pic](p.png) b ![[p.png]]",
   "",
   "![whole](p.png)",
   "",
@@ -359,10 +359,11 @@ test("without a connection blocks are closed: text goes on, a block can't be cha
     return pos;
   };
   const node = (type: string) => w.state.doc.nodeAt(at(type))!;
-  const kinds = ["table", "code_block", "math_block", "raw", "embed", "image"].map((t) => [t, at(t)] as const);
+  const kinds = ["table", "code_block", "math_block", "raw", "embed", "image", "lit"];
   const changes: [string, (s: EditorState) => Transaction][] = [
     ["typing in a table cell", (s) => s.tr.insertText("x", place(s.doc, "1"))],
     ["typing in a code block", (s) => s.tr.insertText("x", place(s.doc, "x = 1"))],
+    ["deleting an inline wiki picture", (s) => s.tr.delete(at("lit"), at("lit") + node("lit").nodeSize)],
     ["deleting a block", (s) => s.tr.delete(at("table"), at("table") + node("table").nodeSize)],
     ["putting a block in", (s) => s.tr.replaceWith(0, 0, schema.nodes.code_block.createAndFill()!)],
     [
@@ -405,7 +406,10 @@ test("without a connection blocks are closed: text goes on, a block can't be cha
   // each block is marked, and told so
   const plugin = livePlugin(),
     marked = plugin.props.decorations!.call(plugin, w.state) as DecorationSet;
-  for (const [type, pos] of kinds) assert.equal(isClosed(marked.find(pos, pos + node(type).nodeSize)), true, type);
+  for (const type of kinds) {
+    const pos = at(type);
+    assert.equal(isClosed(marked.find(pos, pos + node(type).nodeSize).filter((d) => d.from === pos)), true, type);
+  }
   // the words between the blocks are not
   assert.equal(isClosed(marked.find(1, w.state.doc.child(0).nodeSize - 1)), false);
   w.apply(w.state.tr.setMeta(liveKey, { closed: false } satisfies LiveMeta));

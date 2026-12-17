@@ -23,6 +23,7 @@ async function setup(cells = false) {
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_shared", name: "lab" });
   const file = path.join(hub, "a.md");
   fs.writeFileSync(file, NOTE);
+  fs.writeFileSync(path.join(hub, "Lab notes.md"), "# Lab notes\n\n- first sample\n- second sample\n");
   fs.writeFileSync(path.join(hub, "fit.jl"), "fit = 2\n");
   fs.writeFileSync(path.join(hub, "page.html"), "<p>hi</p>\n");
   const app = await startApp(hub, {
@@ -61,7 +62,7 @@ const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
 
-test("two people on one note: the other's edit shows in two seconds, the caret and undo stay one's own", {
+test("two people on one note: the other's edit shows as they type, the caret and undo stay one's own", {
   skip: here,
   timeout: 120_000,
 }, async () => {
@@ -83,7 +84,7 @@ test("two people on one note: the other's edit shows in two seconds, the caret a
     const stopped = Date.now();
     await shows(b, "alpha line from A");
     const took = Date.now() - stopped;
-    assert.ok(took < 2500, `A's words showed to B ${took} ms after the last key`);
+    assert.ok(took < 1500, `A's words showed to B ${took} ms after the last key`);
     await type(b, " on"); // B never clicked again
     await waitForFile(t.file, (s) => s.includes("alpha line from A\n") && s.includes("beta line from B on\n"), 10_000);
     await shows(a, "beta line from B on");
@@ -127,8 +128,8 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
     // B types without a pause, B's saves held: Ada's paragraph is saved first, and comes in between
     let go = () => {};
     const held = new Promise<void>((r) => (go = r));
-    await b.route(/\/api\/note\?/, async (r) => {
-      if (r.request().method() === "PUT") await held;
+    await b.route("**/api/live/steps", async (r) => {
+      if (r.request().method() === "POST") await held;
       await r.continue();
     });
     await at(b, "middle line");
@@ -142,7 +143,7 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
     await type(a, "Ada's paragraph");
     await has("Ada's paragraph");
     go();
-    await has("Ada's paragraph", "Grace's paragraph", "alpha line two", "middle line one");
+    await has("Ada's paragraph", "Grace's paragraph", " two", "middle line one");
     await shows(b, "Ada's paragraph");
     const all = fs.readFileSync(t.file, "utf8");
     const keys = async (key: string, until: (s: string) => boolean) => {
@@ -185,29 +186,96 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
   }
 });
 
-test("two people on one line: nobody's words go until one of them says which stay", {
-  skip: here,
-  timeout: 90_000,
-}, async () => {
+test("two people on one line see both insertions, then undo their own", { skip: here, timeout: 60000 }, async () => {
   const t = await setup();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
     await at(a, "middle line");
     await at(b, "middle line");
-    await Promise.all([type(a, " from A"), type(b, " from B")]);
-    const asked = await Promise.any(
-      [a, b].map((p) =>
-        question(p)
-          .waitFor({ timeout: 10_000 })
-          .then(() => p),
-      ),
-    );
-    const [mine, theirs] = asked === a ? ["from A", "from B"] : ["from B", "from A"];
-    await waitForFile(t.file, (s) => s.includes(`middle line ${theirs}`), 10_000);
-    await shows(asked, `middle line ${mine}`);
-    await question(asked).getByRole("button", { name: "Keep mine" }).click();
-    for (const p of [a, b]) await shows(p, `middle line ${mine}`);
+    await Promise.all([a.keyboard.insertText(" from A"), b.keyboard.insertText(" from B")]);
+    for (const p of [a, b]) {
+      await shows(p, "from A");
+      await shows(p, "from B");
+      assert.equal(await question(p).count(), 0);
+    }
+    await b.keyboard.press(MOD + "+z");
+    for (const p of [a, b]) await shows(p, "middle line from A");
+    await waitForFile(t.file, (s) => s.includes("middle line from A\n"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("people in the bar and Files, Edit source alone and together, follow to another note", {
+  skip: here,
+  timeout: 75000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await a.locator(".bar .pb-person.here", { hasText: "G" }).waitFor();
+    await a.locator('[data-path="a.md"] .file-people .here', { hasText: "G" }).waitFor();
+    await a.keyboard.press("ControlOrMeta+k");
+    await a.keyboard.type("Edit source");
+    await a.keyboard.press("Enter");
+    await a.locator(".crumb").getByText(/Grace/).waitFor();
+    await a.locator('.note .cm-content[aria-readonly="true"]').waitFor();
+    await at(b, "alpha line");
+    await type(b, " together");
+    await a.locator(".note .cm-content").getByText("alpha line together").waitFor();
+    await b.locator('.file-row[data-path="Lab notes.md"]').click();
+    await shows(b, "first sample");
+    await a.locator(".bar .pb-person.away", { hasText: "G" }).waitFor();
+    await a.locator('[data-path="Lab notes.md"] .file-people .away').waitFor();
+    await a.locator('.note .cm-content:not([aria-readonly="true"])').click();
+    await a.keyboard.press("ControlOrMeta+End");
+    await a.keyboard.insertText("\nAlone\n");
+    await waitForFile(t.file, (s) => s.includes("Alone"));
+    await a.getByRole("button", { name: "People" }).click();
+    assert.equal(await a.getByRole("menu", { name: "People" }).locator(".menu-head").count(), 0);
+    await a.getByRole("menuitem", { name: /Grace/ }).click();
+    await shows(a, "first sample");
+    await at(a, "first sample");
+    await type(a, " A");
+    await shows(b, "first sample A");
+    await at(b, "Lab notes");
+    await type(b, " B");
+    await shows(a, "Lab notes B");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("offline typing stays in the note while blocks are closed, then rejoins the other window", {
+  skip: here,
+  timeout: 60000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await a.locator(".bar .pb-person.here", { hasText: "G" }).waitFor();
+    await at(b, "beta line");
+    await b.context().setOffline(true);
+    await b.locator(".pm-code.pm-closed .pm-lang[readonly]").waitFor();
+    await b.locator(".live-offline").waitFor();
+    await type(b, " offline");
+    await b.locator(".crumb").getByText("not sent").waitFor();
+    await shows(b, "beta line offline");
+    await at(a, "alpha line");
+    await type(a, " online");
+    await b.context().setOffline(false);
+    for (const p of [a, b]) {
+      await shows(p, "beta line offline");
+      await shows(p, "alpha line online");
+    }
+    await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(await b.locator(".pm-closed").count(), 0);
+    await waitForFile(t.file, (s) => s.includes("offline") && s.includes("online"));
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
@@ -364,9 +432,9 @@ test("a restore that can't be done says why, and what is typed stays: a full dis
     await at(a, "alpha line");
     await type(a, " one");
     await waitForFile(t.file, (s) => s.includes("alpha line one"), 10_000);
-    const checkpoint = () =>
-      a.evaluate(async () => (await fetch("/api/versions/checkpoint", { method: "POST", body: "{}" })).json());
-    assert.ok((await checkpoint()).id);
+    // The live write already made its version.
+    const first = await a.evaluate(async () => (await fetch("/api/versions?path=a.md")).json());
+    assert.equal(first.versions[0].author, "Ada");
     await a.reload();
     const restore = async () => {
       await a.locator(".panel .ver").getByRole("button", { name: "Restore" }).first().click();
@@ -435,11 +503,11 @@ test("Malachite started again on the computer that shares the hub: sign in again
     const a = await t.person("Ada"),
       port = Number(new URL(t.url).port);
     await at(a, "alpha line");
-    await type(a, " typed late");
+    await a.keyboard.insertText(" typed late");
     const closed = new Promise((r) => t.server.close(r));
     t.server.closeAllConnections();
     await closed;
-    await a.getByRole("dialog", { name: "Malachite isn't answering" }).waitFor({ timeout: 10_000 });
+    await a.locator(".live-offline").waitFor({ timeout: 10_000 });
     assert.ok(!fs.readFileSync(t.file, "utf8").includes("typed late"));
     next = serve(t.hub, port, new Control(path.join(path.dirname(t.hub), "none.sock"), false), undefined, {
       share: t.share!.to,
@@ -481,15 +549,15 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
   try {
     // a page whose event stream isn't there to tell it hears it by its next save
     const deaf = await t.person("Grace");
-    await deaf.route("**/events", (r) => r.fulfill({ status: 401, json: { error: "sign in first" } }));
+    await deaf.route("**/events?*", (r) => r.fulfill({ status: 401, json: { error: "sign in first" } }));
     await deaf.reload();
     await shows(deaf, "alpha line");
     const a = await t.person("Ada");
     // Ada's save is on its way when the new code comes
     let coded = () => {};
     const code = new Promise<void>((done) => (coded = done));
-    await a.route(/\/api\/note\?/, async (r) => {
-      if (r.request().method() === "PUT") await code;
+    await a.route("**/api/live/steps", async (r) => {
+      if (r.request().method() === "POST") await code;
       await r.continue();
     });
     await at(a, "alpha line");
