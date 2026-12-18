@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-settings/1",
   "app": "malachite",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "settings": [
     {
       "key": "theme",
