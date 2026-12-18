@@ -23,56 +23,99 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Win = { name: string; page: Page; net: Awaited<ReturnType<typeof network>>; n: number; typed: string[] };
 
-type Letter = { by: string; version: number; at: number; char: string };
+type Letter = { by: string; base: number; version: number; at: number; char: string };
+
+type Sample = { by: string; start: number; end: number };
 
 // Only consecutive server versions inserting at the advancing edge of the same text can
 // explain a split. Project that exact run onto each writer, including spaces and punctuation.
-function interleaving(word: string, beforeStop: Map<string, string>, letters: Letter[], file: string) {
-  const author = beforeStop.get(word);
-  if (!author) return;
-  for (let i = 0; i < letters.length; i++) {
-    const first = letters[i];
-    if (first.char !== " ") continue;
-    let mine = "",
-      theirs = "",
-      combined = "",
-      peer = "";
-    for (let j = i; j < letters.length; j++) {
-      const { by, version, at, char } = letters[j];
-      if (version !== first.version + j - i || at !== first.at + j - i) break;
-      combined += char;
-      if (by === author) mine += char;
-      else {
-        if (peer && by !== peer) break;
-        peer = by;
-        theirs += char;
+function interleaving(word: string, beforeStop: Map<string, Sample>, streams: Iterable<Letter[]>, file: string) {
+  const input = beforeStop.get(word);
+  if (!input) return;
+  let match: string | undefined;
+  for (const letters of streams) {
+    // A repeated version makes even an otherwise matching run ambiguous.
+    if (new Set(letters.map((l) => l.version)).size !== letters.length) return;
+    for (let i = 0; i < letters.length; i++) {
+      const first = letters[i];
+      if (first.char !== " ") continue;
+      let mine = "",
+        theirs = "",
+        combined = "",
+        peer = "";
+      let previous: Sample | undefined;
+      let separator = i;
+      for (let j = i; j < letters.length; j++) {
+        const { by, version, at, char } = letters[j];
+        if (!char || version !== first.version + j - i || at !== first.at + j - i) break;
+        combined += char;
+        if (by === input.by) mine += char;
+        else {
+          if (peer && by !== peer) break;
+          peer = by;
+          if (!theirs) {
+            if (char !== " ") break;
+            if (previous && (mine === " " + word || letters[j - 1].by !== peer || letters[j - 1].char !== ";")) break;
+            separator = j;
+          }
+          theirs += char;
+          if (char === ";") {
+            const other = beforeStop.get(theirs.slice(1));
+            if (!other || other.by !== peer || (previous && previous.end >= other.start)) break;
+            if (input.start >= other.end) break;
+            if (other.start >= input.end) {
+              // The next space and the previous semicolon were accepted in one POST.
+              // The space came after our last key but before our final accepted step,
+              // so our edit was still outstanding when the peer started this word.
+              const space = letters[separator];
+              if (
+                !previous ||
+                other.start === input.end ||
+                !Number.isSafeInteger(space.base) ||
+                space.base !== letters[separator - 1].base ||
+                space.base >= space.version - 1
+              )
+                break;
+            }
+            previous = other;
+            theirs = "";
+          }
+        }
+        if (!(" " + word).startsWith(mine)) break;
+        // Never extend a complete run with unrelated words, or start with a whole peer word.
+        if (previous && !mine) break;
+        if (mine !== " " + word || !previous || theirs) continue;
+        if (combined.includes(word)) break;
+        if (match) return;
+        match = combined;
+        break;
       }
-      if (!(" " + word).startsWith(mine) || (theirs && !theirs.startsWith(" "))) break;
-      if (
-        mine === " " + word &&
-        theirs.endsWith(";") &&
-        beforeStop.get(theirs.slice(1)) === peer &&
-        !combined.includes(word) &&
-        file.split(combined.trimStart()).length === 2
-      )
-        return combined.trimStart();
     }
   }
+  if (!match) return;
+  // Markdown may remove indentation at a paragraph start. Inside a line the
+  // leading separator is part of the proof.
+  const run = match.trimStart();
+  const at = file.indexOf(run);
+  if (at < 0 || file.lastIndexOf(run) !== at) return;
+  const left = file.slice(0, at);
+  if (left && !left.endsWith("\n\n") && !file.includes(match)) return;
+  return run;
 }
 
 test("only an exact peer insertion before restart can split a typed word", () => {
-  const words = new Map([
-    ["owner9;", "owner"],
-    ["ada11;", "ada"],
+  const words = new Map<string, Sample>([
+    ["owner9;", { by: "owner", start: 1, end: 4 }],
+    ["ada11;", { by: "ada", start: 2, end: 3 }],
   ]);
   const run = (parts: string[]) =>
     parts
       .flatMap((part, i) => [...part].map((char) => ({ by: i % 2 ? "ada" : "owner", char })))
-      .map((letter, i) => ({ ...letter, version: 132 + i, at: 116 + i }));
+      .map((letter, i) => ({ ...letter, base: 131 + i, version: 132 + i, at: 116 + i }));
   const parts = [" ow", " ada11;", "ner9;"];
   const file = parts.join("");
   const letters = run(parts);
-  const proof = (steps: Letter[], disk = file) => interleaving("owner9;", words, steps, disk);
+  const proof = (steps: Letter[], disk = file) => interleaving("owner9;", words, [steps], disk);
   assert.equal(proof(letters), file.trim());
   const alternating = [" ow", " ad", "ne", "a11;", "r9;"];
   assert.equal(proof(run(alternating), alternating.join("")), alternating.join("").trim());
@@ -80,8 +123,66 @@ test("only an exact peer insertion before restart can split a typed word", () =>
     assert.equal(proof(letters, bad), undefined);
   for (const change of [{ by: "owner" }, { at: 42 }, { version: 999 }, { char: "x" }])
     assert.equal(proof(letters.map((l, i) => (i === 4 ? { ...l, ...change } : l))), undefined);
+  assert.equal(proof(letters, "word" + file), file.trim());
+  assert.equal(proof(letters, "word\n\n" + file.trim()), file.trim());
+  assert.equal(proof(letters, "word" + file.trim()), undefined);
+  assert.equal(proof(letters, "word\n" + file.trim()), undefined);
+  const duplicate = letters.map((l) => ({ ...l, version: l.version + 40, at: l.at + 20 }));
+  assert.equal(proof(letters.concat(duplicate)), undefined);
+  assert.equal(interleaving("owner9;", words, [letters, duplicate], file), undefined);
+  assert.equal(proof([letters[0], ...letters]), undefined);
+  assert.equal(proof([{ ...letters[0], by: "ada" }, ...letters]), undefined);
+  const peer = words.get("ada11;")!;
+  words.set("ada11;", { ...peer, start: 5, end: 6 });
+  assert.equal(proof(letters), undefined);
+  words.delete("ada11;");
+  assert.equal(proof(letters), undefined);
+  words.set("ada11;", peer);
   // A word completed across the restart has no pre-stop sample, even with matching fragments.
   words.delete("owner9;");
+  assert.equal(proof(letters), undefined);
+});
+
+test("an accepted batch can join two peer words while the first writer still has pending edits", () => {
+  const words = new Map<string, Sample>([
+    ["owner14;", { by: "owner", start: 10631.4, end: 11156.1 }],
+    ["ada16;", { by: "ada", start: 10702.6, end: 10961.9 }],
+    ["ada17;", { by: "ada", start: 11201.3, end: 11477.6 }],
+  ]);
+  const batches: [string, number, string][] = [
+    ["owner", 209, " ow"],
+    ["ada", 212, " ada"],
+    ["owner", 216, "ner1"],
+    ["ada", 220, "16; "],
+    ["owner", 224, "4;"],
+    ["ada", 226, "ada1"],
+    ["ada", 230, "7;"],
+  ];
+  const letters = batches.flatMap(([by, base, text]) =>
+    [...text].map((char, i) => ({ by, base, char, version: base + i + 1, at: 138 + base - 209 + i })),
+  );
+  const file = " ow adaner116; 4;ada17;";
+  const proof = (steps: Letter[], disk = file) => interleaving("owner14;", words, [steps], disk);
+  assert.equal(proof(letters), file.trim());
+  // A separate POST for the space cannot establish that the earlier peer edits were pending.
+  assert.equal(proof(letters.map((l) => (l.version === 224 ? { ...l, base: 223 } : l))), undefined);
+  // If the owner finished before the second space was accepted, that space
+  // cannot account for the split on disk.
+  const finished = letters
+    .toSpliced(14, 3, letters[15], letters[16], letters[14])
+    .map((l, i) => ({ ...l, version: 210 + i, at: 138 + i, base: 209 + i }));
+  assert.equal(proof(finished), undefined);
+  const sequential = new Map(words);
+  sequential.set("ada16;", { by: "ada", start: 11160, end: 11200 });
+  assert.equal(interleaving("owner14;", sequential, [letters], file), undefined);
+  assert.equal(proof([...letters, ...letters]), undefined);
+  assert.equal(proof([...letters, { ...letters[14], char: "x" }]), undefined);
+  assert.equal(proof(letters.filter((l) => l.version !== 225)), undefined);
+  assert.equal(proof(letters.toSpliced(14, 2, letters[15], letters[14])), undefined);
+  assert.equal(proof(letters, file.replace("; ", ";")), undefined);
+  assert.equal(proof(letters, file + file), undefined);
+  assert.equal(interleaving("owner14;", words, [letters.slice(0, 15), letters.slice(15)], file), undefined);
+  words.delete("ada17;");
   assert.equal(proof(letters), undefined);
 });
 
@@ -104,7 +205,7 @@ async function round(seed: number) {
     errors: string[] = [];
   let server = app.server,
     people = app.share!.people;
-  const beforeStop = new Map<string, string>(),
+  const beforeStop = new Map<string, Sample>(),
     inputOnly = new Set<string>(),
     streams = new Map<string, Letter[]>();
   let stopped = false;
@@ -172,14 +273,19 @@ async function round(seed: number) {
     const word = `${w.name}${++w.n};`; // "ada1;" is in no other word
     await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
     const there = (await text(w)).includes(word),
-      entered = await w.page.evaluate((word) => document.documentElement.dataset.typed?.endsWith(word), word),
+      input = await w.page.evaluate(() => {
+        const { typed, start, end } = document.documentElement.dataset;
+        return { typed, start: Number(start), end: Number(end) };
+      }),
+      entered = input.typed?.endsWith(word),
       asked = await dialog(w);
     say(
       `${w.name} types ${word}${there ? "" : entered ? ", input only" : ", not in the editor"}${(await unsaved(w)) ? " ·" : ""}`,
     );
     if (there || entered) {
       w.typed.push(word);
-      if (!stopped && entered) beforeStop.set(word, w.name);
+      if (!stopped && input.typed?.endsWith(" " + word) && input.start < input.end)
+        beforeStop.set(word, { by: w.name, start: input.start, end: input.end });
       if (!there) inputOnly.add(word);
     } else if (asked === null) say(`${w.name}: nothing took the keys`);
     await sleep(rnd(700));
@@ -199,6 +305,7 @@ async function round(seed: number) {
       page.on("response", (response) => {
         if (stopped || response.status() !== 200 || new URL(response.url()).pathname !== "/api/live/steps") return;
         const { session, epoch, version, steps } = response.request().postDataJSON();
+        if (!session || !Number.isSafeInteger(epoch) || !Number.isSafeInteger(version)) return;
         const key = session + "/" + epoch;
         const letters = streams.get(key) ?? [];
         streams.set(key, letters);
@@ -210,7 +317,8 @@ async function round(seed: number) {
             content?.length === 1 &&
             content[0].text?.length === 1
           )
-            letters.push({ by: who, version: version + i + 1, at: step.from, char: content[0].text });
+            letters.push({ by: who, base: version, version: version + i + 1, at: step.from, char: content[0].text });
+          else letters.push({ by: who, base: version, version: version + i + 1, at: -1, char: "" });
         }
       });
       page.on("pageerror", (e) => errors.push(`${who}: ${e}`));
@@ -228,6 +336,8 @@ async function round(seed: number) {
             if (!(event instanceof InputEvent) || !(event.target instanceof HTMLElement)) return;
             if (!event.target.isContentEditable || !event.target.matches(".pm-doc")) return;
             const data = document.documentElement.dataset;
+            data.end = String(performance.timeOrigin + event.timeStamp);
+            if (event.data === " ") data.start = data.end;
             data.typed = ((data.typed ?? "") + (event.data ?? "")).slice(-32);
           },
           true,
@@ -300,7 +410,14 @@ async function round(seed: number) {
       quiet = busy ? 0 : quiet + 1;
       await sleep(600);
     }
-    for (const w of wins) say(`${w.name}: ${(await unsaved(w)) ? "unsaved" : "all saved"}`);
+    for (const w of wins) {
+      const dirty = await unsaved(w);
+      say(`${w.name}: ${dirty ? "unsaved" : "all saved"}`);
+      assert.equal(dirty, 0, w.name + " is still saving");
+      assert.equal(await dialog(w), null, w.name + " is still waiting for an answer");
+      const status = await w.page.locator(".crumb .row-end > span").first().innerText();
+      assert.match(status, source(w.name) ? /^(saved|[Rr]ead-only\b.*)$/ : /^saved$/, w.name);
+    }
     await wins[0].page.evaluate(() =>
       fetch("/api/versions/checkpoint", {
         method: "POST",
@@ -318,7 +435,7 @@ async function round(seed: number) {
     const splits = new Map<string, string>();
     for (const word of inputOnly) {
       if (now.includes(word) || versions.includes(word)) continue;
-      const run = [...streams.values()].map((letters) => interleaving(word, beforeStop, letters, now)).find(Boolean);
+      const run = interleaving(word, beforeStop, streams.values(), now);
       if (run) {
         say(word + " interleaved as " + run);
         splits.set(word, run);
@@ -328,12 +445,33 @@ async function round(seed: number) {
     const typed = wins.flatMap((w) => w.typed),
       gone = typed.filter((x) => !now.includes(x) && !versions.includes(x) && !splits.has(x)),
       inFile = typed.filter((x) => now.includes(x) || splits.has(x)).length;
+    const repeated = typed.filter((word) => now.split(word).length > 2);
+    assert.deepEqual(repeated, [], `seed ${seed}: repeated typing on disk`);
     assert.deepEqual(gone, [], `seed ${seed}: words in neither the file nor a version`);
     for (const w of wins) {
       const shown = await text(w);
       for (const run of splits.values()) assert.equal(shown.split(run).length, 2, w.name + " missing " + run);
+      for (const word of typed)
+        assert.equal(shown.split(word).length, now.split(word).length, w.name + " count of " + word);
       const other = typed.filter((x) => now.includes(x) !== shown.includes(x));
       assert.deepEqual(other, [], `seed ${seed}: ${w.name}'s window doesn't read as the file`);
+      // Check the whole note too. A set of words misses stray suffixes and reordered
+      // paragraphs. The fixture contains one heading and otherwise only plain text.
+      if (source(w.name)) {
+        const lines = await w.page.locator(".cm-content .cm-line").allTextContents();
+        assert.equal(lines.join("\n"), now, w.name);
+      } else {
+        const blocks = await w.page.locator(".pm-doc > h1, .pm-doc > p").allTextContents();
+        assert.deepEqual(
+          blocks.map((s) => s.trimStart()).filter(Boolean),
+          now
+            .replace(/^# /, "")
+            .split(/\n\n/)
+            .map((s) => s.replace(/\n$/, ""))
+            .filter(Boolean),
+          w.name,
+        );
+      }
     }
     assert.deepEqual(errors, []);
     return { words: typed.length, inFile, log };

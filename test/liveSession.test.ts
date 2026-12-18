@@ -714,6 +714,67 @@ test("a window the server has no stream of yet joins when it has one; without on
   world.stop();
 });
 
+test("repeated stream refusals after joining keep live edits out of the whole-file merge", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  const shared = Array.from({ length: 22 }, (_, i) => " word" + i + ";").join("");
+  b.type(shared, "alpha");
+  await world.tick();
+  const heads: Head[] = [];
+  a.session.subscribe((s) => heads.push(s.head));
+  world.live.closed(a.stream as unknown as http.ServerResponse);
+  a.type(" again", "beta");
+  await world.tick(60);
+  assert.ok(a.asks.filter((route) => route === "join").length > 9);
+  assert.equal(a.status.off, false);
+  assert.equal(a.session.pending, true);
+  assert.equal(heads.includes("saved"), false);
+  b.type(" peer", "gamma");
+  await world.tick();
+  a.type(" again", "beta again");
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  a.back();
+  await world.tick();
+  await a.session.save();
+  await world.tick();
+  const expected = "alpha" + shared + "\n\nbeta again again\n\ngamma peer\n";
+  assert.deepEqual([a.text, b.text, world.file, a.head], [expected, expected, expected, "saved"]);
+});
+
+for (const delayed of [true, false])
+  test(`an intentional repeat survives a ${delayed ? "delayed" : "lost"} acknowledgement and rejoin`, async (t) => {
+    const world = new World({ writeMs: 60_000 }),
+      a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002"),
+      reply = gate();
+    t.after(() => world.stop());
+    await world.tick();
+    if (delayed) a.delay = { route: "steps", until: reply.promise };
+    else a.drop.add("steps");
+    const heads: Head[] = [];
+    a.session.subscribe((s) => heads.push(s.head));
+    a.type(" again", "beta");
+    await world.tick();
+    assert.equal(b.text, NOTE.replace("beta", "beta again"));
+    a.offline();
+    b.type(" peer", "alpha");
+    a.type(" again", "beta again");
+    await world.tick();
+    a.back();
+    await world.tick();
+    reply.resolve();
+    await world.tick();
+    assert.equal(heads.includes("saved"), false);
+    await a.session.save();
+    await world.tick();
+    const expected = "alpha peer\n\nbeta again again\n\ngamma\n";
+    assert.deepEqual([a.text, b.text, world.file, a.live.version, a.head], [expected, expected, expected, 3, "saved"]);
+    assert.deepEqual(world.rescued, []);
+  });
+
 test("a hub that isn't shared: the session says so and does nothing", async () => {
   const world = new World();
   world.liveOff = true;
@@ -1164,55 +1225,151 @@ for (const target of [22, 35])
     assert.equal(a.head, "saved");
   });
 
-test("a restart that trims paragraph starts keeps the next key with the pending word", async (t) => {
+for (const peer of ["", " peer"])
+  test(`a restart that trims paragraph starts keeps the next key with the pending word${peer ? " after a peer edit" : ""}`, async (t) => {
+    const world = new World({ writeMs: 60_000 }),
+      a = world.open("Ada", "win-ada-0001");
+    t.after(() => world.stop());
+    await world.tick();
+    for (const [after, words] of [
+      ["beta", " owner37;"],
+      ["owner37;", " owner38;"],
+    ]) {
+      const end = place(a.session.state.doc, after);
+      a.session.apply(a.session.state.tr.split(end, 1, [{ type: schema.nodes.paragraph }]).insertText(words, end + 2));
+    }
+    await world.tick();
+    await a.session.save();
+    const base = NOTE.replace("beta", "beta\n\nowner37;\n\nowner38;");
+    assert.equal(world.file, base);
+    a.offline();
+    world.stop();
+    const doc = a.session.state.doc;
+    assert.equal(doc.child(3).textContent, " owner38;");
+    a.session.apply(closeHistory(a.session.state.tr.setSelection(TextSelection.create(doc, place(doc, "owner38;")))));
+    for (const key of " owner39") a.session.apply(a.session.state.tr.insertText(key));
+    const head = a.session.state.selection.head,
+      heads: Head[] = [];
+    world.live = world.make({ writeMs: 60_000 });
+    const b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    if (peer) {
+      b.type(peer, "alpha");
+      await world.tick();
+      await b.session.save();
+    }
+    const saved = base.replace("alpha", "alpha" + peer);
+    world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+    a.session.subscribe((s) => heads.push(s.head));
+    a.back();
+    await world.tick();
+    const caret = a.session.state.selection.head;
+    a.session.apply(closeHistory(a.session.state.tr).insertText(";"));
+    await world.tick();
+    const waiting = [world.file, heads.includes("saved")];
+    await a.session.save();
+    await world.tick();
+    const expected = saved.replace("owner38;", "owner38; owner39;");
+    assert.deepEqual([world.file, a.text, b.text, world.rescued], [expected, expected, expected, []]);
+    assert.equal(caret, head - 2 + peer.length);
+    assert.deepEqual(waiting, [saved, false]);
+    assert.ok(a.session.state.doc.eq(b.session.state.doc));
+    assert.equal(a.head, "saved");
+    a.undo();
+    assert.equal(a.text, expected.replace("owner39;", "owner39"));
+    a.undo();
+    await world.tick();
+    await a.session.save();
+    assert.deepEqual([world.file, a.text, b.text], [saved, saved, saved]);
+  });
+
+test("a restart mid-word follows the new paragraph even when an earlier edit needs recovery", async (t) => {
   const world = new World({ writeMs: 60_000 }),
-    a = world.open("Ada", "win-ada-0001");
+    a = world.open("Ada", "win-ada-0001"),
+    delay = gate();
   t.after(() => world.stop());
   await world.tick();
-  for (const [after, words] of [
-    ["beta", " owner37;"],
-    ["owner37;", " owner38;"],
-  ]) {
-    const end = place(a.session.state.doc, after);
-    a.session.apply(a.session.state.tr.split(end, 1, [{ type: schema.nodes.paragraph }]).insertText(words, end + 2));
-  }
+  const after = (word: string) => {
+    const doc = a.session.state.doc;
+    a.session.apply(a.session.state.tr.setSelection(TextSelection.create(doc, place(doc, word))));
+  };
+  const enter = () => {
+    const pos = a.session.state.selection.head;
+    a.session.apply(a.session.state.tr.split(pos, 1, [{ type: schema.nodes.paragraph }]));
+    a.session.apply(a.session.state.tr.setSelection(TextSelection.create(a.session.state.doc, pos + 2)));
+  };
+  const type = (keys: string) => {
+    for (const key of keys) a.session.apply(a.session.state.tr.insertText(key));
+  };
+  after("beta");
+  enter();
+  type(" ad owner");
+  enter();
+  type(" ada19;");
   await world.tick();
   await a.session.save();
-  const base = NOTE.replace("beta", "beta\n\nowner37;\n\nowner38;");
-  assert.equal(world.file, base);
   a.offline();
   world.stop();
-  const doc = a.session.state.doc;
-  assert.equal(doc.child(3).textContent, " owner38;");
-  a.session.apply(closeHistory(a.session.state.tr.setSelection(TextSelection.create(doc, place(doc, "owner38;")))));
-  for (const key of " owner39") a.session.apply(a.session.state.tr.insertText(key));
-  const head = a.session.state.selection.head,
-    heads: Head[] = [];
+  after("owner");
+  type("a30; ada31;");
+  after("ada19;");
+  type(" ada32;");
+  after("ada31;");
+  enter();
+  type(" ada33; a");
+  const intact = a.text;
+  assert.equal(a.live.unconfirmed.length, 28);
   world.live = world.make({ writeMs: 60_000 });
   const b = world.open("Bo", "win-bo-0002");
   await world.tick();
+  b.type("30; owner31; owner32;", "owner");
+  await world.tick();
+  await b.session.save();
+  const saved = world.file,
+    heads: Head[] = [];
   world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
   a.session.subscribe((s) => heads.push(s.head));
+  a.delay = { route: "keep", until: delay.promise };
   a.back();
   await world.tick();
-  const caret = a.session.state.selection.head;
-  a.session.apply(closeHistory(a.session.state.tr).insertText(";"));
+  const caret = a.session.state.selection.$head;
+  type("da34;");
   await world.tick();
-  const waiting = [world.file, heads.includes("saved")];
+  const waiting = [world.file, a.head, heads.includes("saved"), (await a.session.save()).saved];
+  delay.resolve();
+  await world.tick();
   await a.session.save();
   await world.tick();
-  const expected = base.replace("owner38;", "owner38; owner39;");
+  const expected = saved.replace("owner32;", "owner32; ada31;\n\nada33; ada34;").replace("ada19;", "ada19; ada32;");
+  assert.deepEqual([caret.parent.textContent, caret.parentOffset], [" ada33; a", 9]);
+  assert.deepEqual(waiting, [saved, "not saved", false, false]);
+  assert.deepEqual(
+    world.rescued.map((r) => r.text),
+    [intact],
+  );
+  assert.deepEqual([world.file, a.text, b.text, a.head], [expected, expected, expected, "saved"]);
+});
+
+test("a peer edit preserves an interior caret between pending letters", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  a.offline();
+  a.type(" ", "beta");
+  for (const key of "ada34;") a.session.apply(a.session.state.tr.insertText(key));
+  const doc = a.session.state.doc;
+  a.session.apply(a.session.state.tr.setSelection(TextSelection.create(doc, place(doc, "ada34;", 1))));
+  b.type(" peer", "alpha");
+  await world.tick();
+  a.back();
+  await world.tick();
+  a.session.apply(a.session.state.tr.insertText("X"));
+  await world.tick();
+  await a.session.save();
+  const expected = "alpha peer\n\nbeta aXda34;\n\ngamma\n";
   assert.deepEqual([world.file, a.text, b.text, world.rescued], [expected, expected, expected, []]);
-  assert.equal(caret, head - 2);
-  assert.deepEqual(waiting, [base, false]);
-  assert.ok(a.session.state.doc.eq(b.session.state.doc));
-  assert.equal(a.head, "saved");
-  a.undo();
-  assert.equal(a.text, expected.replace("owner39;", "owner39"));
-  a.undo();
-  await world.tick();
-  await a.session.save();
-  assert.deepEqual([world.file, a.text, b.text], [base, base, base]);
 });
 
 test("a peer deletion of an empty paragraph still wins beyond the step log", async (t) => {

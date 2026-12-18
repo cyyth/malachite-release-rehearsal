@@ -61,7 +61,7 @@ function snapshot(theirs: Theirs) {
 // attributes, or several adjacent paragraphs can be replaced together, losing every position inside.
 function trimParagraphs(tr: Transaction, doc: Node) {
   const before = tr.doc;
-  if (before.childCount !== doc.childCount || before.content.size <= doc.content.size) return;
+  if (before.childCount !== doc.childCount) return;
   let pos = before.content.size;
   for (let i = before.childCount - 1; i >= 0; i--) {
     const old = before.child(i),
@@ -84,7 +84,9 @@ function snapshotChange(state: EditorState, theirs: Theirs) {
     tr = mergeStep(state, text, theirs.text, false) ?? state.tr,
     doc = snapshot(theirs);
   if (!tr.doc.eq(doc)) {
-    if (text === theirs.text) trimParagraphs(tr, doc);
+    // mergeStep has already applied the peer's Markdown changes. Even when the files
+    // differed, each remaining indentation change can be checked against its own paragraph.
+    trimParagraphs(tr, doc);
     // A paragraph created by Enter acquires a gap and line ending when read back. Changing those
     // attributes must not replace the paragraph and invalidate the positions in its undo history.
     if (tr.doc.content.size === doc.content.size)
@@ -190,12 +192,7 @@ function wordBefore(doc: Node, pos: number) {
  * here have no place any more (somebody else deleted the paragraph they stood in: liveSession.ts keeps them as a
  * version).
  */
-function again(
-  state: EditorState,
-  tr: Transaction,
-  mine: Unconfirmed[],
-  source: "steps" | "snapshot" | "kept" | "reopened",
-) {
+function again(state: EditorState, tr: Transaction, mine: Unconfirmed[], source: "steps" | "snapshot" | "kept") {
   const n = mine.length,
     server = tr.doc,
     maps = tr.mapping.maps,
@@ -243,9 +240,12 @@ function again(
       rebased.push({ step, inverted: step.invert(tr.docs[tr.steps.length - 1]), undoText });
     }
   }
-  // Follow the caret through the text that went out and back in, even between two pending letters.
-  if (source === "reopened" || (source === "snapshot" && !lost))
-    tr.setSelection(state.selection.map(tr.doc, new Mapping(maps, pairs)));
+  // Follow the caret through each step that went out and back in, even if a different
+  // step needs recovery. Without the pairs, a whole pending run maps to its end.
+  const mapping = new Mapping(maps, pairs);
+  tr.setSelection(state.selection.map(tr.doc, mapping));
+  if (lost && state.selection.empty && mapping.mapResult(state.selection.head, -1).deleted)
+    tr.setMeta("liveLostCaret", true);
   if (source === "kept") resetHistory(state, tr, server, rebased);
   else settle(state, tr, mine, pairs, starts);
   return { rebased, lost: lost ? serialize(state.doc) : null };
@@ -385,7 +385,6 @@ export function resync(
   // Enter can be saved in the live tree but have no Markdown on disk. If a new session
   // lost that empty paragraph, send it ahead of the typing that depends on it. A deletion
   // in the same session (even beyond its step log) still wins.
-  let restore = false;
   if (reopened && came && state.selection.empty && state.selection.$head.parent.textContent) {
     const at = out.doc.resolve(out.mapping.map(state.selection.head));
     if (
@@ -399,14 +398,13 @@ export function resync(
       mine.unshift({ step: inverted.invert(out.doc), inverted });
       out.step(inverted);
       came = snapshotChange(EditorState.create({ doc: out.doc }), theirs);
-      restore = true;
     }
   }
   // the server has what this window had before it typed: the words typed here are still to be sent
   if (!came && kept === undefined)
     return { tr: state.tr.setMeta("addToHistory", false).setMeta(liveKey, joined(mine)), lost: null };
   for (const s of came?.steps ?? []) out.step(s);
-  const { rebased, lost } = again(state, out, mine, restore ? "reopened" : kept === undefined ? "snapshot" : "kept");
+  const { rebased, lost } = again(state, out, mine, kept === undefined ? "snapshot" : "kept");
   out.setMeta("addToHistory", false).setMeta(liveKey, joined(rebased));
   return { tr: out, lost };
 }

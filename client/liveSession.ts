@@ -71,7 +71,7 @@ export type LiveOptions = {
 const DEBOUNCE_MS = 100;
 /** The server takes 5000 steps in one request at most (live.ts STEPS_MAX); fewer at a time keeps an answer small. */
 const STEPS = 1000;
-/** How often the server may refuse this window (it has no stream of it) before the note is saved the way it always was. */
+/** How often an initial join may fail before the note is saved without live editing. */
 const REFUSALS = 8;
 
 export class LiveSession {
@@ -415,6 +415,7 @@ export class LiveSession {
     }
     if (j.status !== 200) return this.refused(j);
     this.refusals = 0;
+    if (this.live.closed && this.connected()) this.set({ closed: false });
     const b = j.body ?? {},
       first = !this.joined;
     this.joined = this.here = true;
@@ -465,7 +466,13 @@ export class LiveSession {
     if (id === "malachite.msg.live-off" || r.status === 413) return this.stop("off");
     if (id === "malachite.msg.file-not-found") return this.stop("gone");
     if (this.ended) return;
-    if (++this.refusals > REFUSALS) return this.stop("off");
+    // A stream can take longer to reopen than the first join. Once live, this draft
+    // includes peer steps absent from the original disk base. Falling back to a
+    // whole-file merge would insert those changes a second time.
+    if (this.joined) {
+      this.here = false;
+      this.away();
+    } else if (++this.refusals > REFUSALS) return this.stop("off");
     this.later(() => void this.settle(), r.status >= 500 || r.status === 429 ? this.keepMs : this.slowMs);
   }
   private stop(how: "gone" | "off") {
@@ -604,6 +611,9 @@ export class LiveSession {
   /** Register the recovery before the transaction can announce Saved or let a parked window leave. */
   private rebased(version: number, got: { tr: Transaction; lost: string | null }) {
     if (got.lost) this.keeping.push({ version, text: got.lost });
+    // The target was removed. Wait for the writer to choose a place instead of
+    // letting the next key go to the nearest surviving paragraph.
+    if (got.tr.getMeta("liveLostCaret")) this.view?.dom.blur();
     this.put(got.tr);
     if (got.lost) void this.keepAgain();
   }
