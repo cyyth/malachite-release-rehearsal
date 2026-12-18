@@ -444,6 +444,27 @@ export function replayTyping(
     }
   }
 
+  // Each window types serially. Its next word bounds what it could have
+  // seen, even outside the split or across a restart. Counts exclude the
+  // call at that index, which may arrive before the next word's first key.
+  const lastKey = new Map<string, Key>();
+  const nextWord = new Map<string, Key>();
+  for (const key of keys) {
+    const prev = lastKey.get(key.by);
+    assert.ok(
+      Number.isSafeInteger(key.after) && key.after >= (prev?.after ?? 0),
+      "inconsistent submission order for " + key.word,
+    );
+    if (prev && prev.word !== key.word) nextWord.set(prev.word, key);
+    lastKey.set(key.by, key);
+  }
+  function checkDelivery(key: Key, peer: Letter) {
+    const next = nextWord.get(key.word);
+    if (!next || peer.by === key.by) return;
+    const call = index.get(peer)!;
+    assert.ok(call < next.after, key.word + " saw call " + call + " before " + next.word + " count " + next.after);
+  }
+
   const input = identify(letters, keys, index);
   const used = new Map<string, Letter[]>();
   function checkPositions(run: Letter[]) {
@@ -472,10 +493,6 @@ export function replayTyping(
     }
     for (const [word, text] of projected) {
       const raw = keys.filter((k) => k.word === word);
-      assert.ok(
-        raw.every((k, i) => !i || k.after >= raw[i - 1].after),
-        "inconsistent submission order for " + word,
-      );
       assert.equal(raw.map((k) => k.char).join(""), " " + word, "incomplete input " + word);
       assert.equal(text, " " + word, "incomplete acceptance " + word);
       used.set(word, run);
@@ -517,6 +534,7 @@ export function replayTyping(
           .join("");
         if (context.left + own === key.left) break;
       }
+      for (const p of run.slice(views[prior ?? 0].start, views[cut].start)) checkDelivery(key, p);
       visible.set(l.by, cut);
     }
   }
@@ -604,6 +622,7 @@ export function replayTyping(
           (p.char === ";" ? peer.end : peer.start) < (l.char === " " ? sample.start : sample.end),
           where + " saw future typing",
         );
+        checkDelivery(key, p);
         // Require an observed change between two of the missing word's
         // input carets that contains a newly delivered peer insertion.
         if (

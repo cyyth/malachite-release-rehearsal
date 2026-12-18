@@ -1873,7 +1873,8 @@ for (const when of ["mid-word", "after restart"]) {
     // A later retained draft cannot supply Ada's earlier semicolon.
     const extra = { ...keys[n - 1], word: "ada37;", after: capture.count() };
     assert.deepEqual(prove(phases, [...keys, extra]), [run, run]);
-    assert.throws(() => prove(phases, [...keys, { ...extra, after: 0 }]), /ambiguous key/);
+    assert.throws(() => prove(phases, [...keys, { ...extra, after: keys[n - 1].after }]), /ambiguous key/);
+    assert.throws(() => prove(phases, [...keys, { ...extra, after: 0 }]), /inconsistent submission order/);
     for (const input of [
       keys.toSpliced(first, 1),
       keys.toSpliced(n, 1),
@@ -1968,8 +1969,8 @@ test("an edit-free rejoin preserves a completed split and a live space stays vis
     ["owner2;", { by: "owner", start: 2, end: 4 }],
   ]);
   const run = "ad owa2;ner2;";
-  const prove = (last: typeof first) => {
-    const check = replayTyping(world.root, initial, [first, last], keys, windows, () => {});
+  const prove = (last: typeof first, input = keys) => {
+    const check = replayTyping(world.root, initial, [first, last], input, windows, () => {});
     assert.deepEqual(
       [...samples.keys()].map((word) => check(word, samples)),
       [run, run],
@@ -1992,6 +1993,11 @@ test("an edit-free rejoin preserves a completed split and a live space stays vis
   world.live.close();
   const live = capture.cut(world.file);
   const doc = prove(live);
+  // The next word is outside the split and accepted in a new session.
+  // The owner already saw Ada's call 6 while typing owner2.
+  const nextWord = (after: number) => prove(live, keys.with(-1, { ...keys.at(-1)!, after }));
+  assert.throws(() => nextWord(6), /owner2; saw call 6/);
+  assert.ok(nextWord(7).eq(doc));
   assert.equal(doc.child(2).textContent, "line two ");
   const shown = doc.content.content.map((n) => ({ type: n.type.name, text: n.textContent }));
   checkTypingNote(doc, live.disk, shown);
@@ -2192,10 +2198,24 @@ test("a pending suffix crosses complete peer words and a batch that splits anoth
   );
   const prove = (input = keys, history = phase, spans = samples) =>
     replayTyping(world.root, initial, [history], input, windows, () => {})("ada3;", spans);
-  assert.equal(prove(), "ad owner3; owner4; ownera3; ada4;5; owner6;");
+  const run = "ad owner3; owner4; ownera3; ada4;5; owner6;";
+  assert.equal(prove(), run);
+  // Ada saw call 9 inside ada3. Call 10 can arrive between the count
+  // at the start of ada4 and its first recorded input.
+  const count = (word: string, after: number) => keys.map((k) => (k.word === word ? { ...k, after } : k));
+  assert.throws(() => prove(count("ada4;", 9)), /ada3; saw call 9/);
+  assert.equal(prove(count("ada4;", 10)), run);
+  assert.throws(() => prove(count("ada5;", 12)), /inconsistent submission order/);
   // Keep the final bytes identical. The space and 'o' arrive together.
   const n = keys.findIndex((k) => k.word === "ada3;" && k.char === "3");
   assert.equal(keys[n].left, base + " ad oa");
+  // Move both peer batches to the semicolon without changing any accepted text.
+  const jump = (after: number) =>
+    count("ada4;", after)
+      .with(n, { ...keys[n], left: base + " ada" })
+      .with(n + 1, { ...keys[n + 1], left: base + " ad ownea3" });
+  assert.throws(() => prove(jump(10)), /ada3; saw call 10/);
+  assert.equal(prove(jump(11)), run);
   assert.throws(() => prove(keys.with(n, { ...keys[n], left: base + " ad owner3; owner4; ownera" })), /future typing/);
   assert.throws(() => prove(keys.with(n, { ...keys[n], left: base + " ad a" })), /caret left/);
   assert.throws(
