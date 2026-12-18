@@ -582,6 +582,45 @@ test("when the server starts again with the same file, unsent words go onto the 
   world.stop();
 });
 
+test("after a failed write and restart, a peer's queued change cannot mask a failed recovery", async (t) => {
+  const world = new World({ writeMs: 60_000, retryMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type(" owner35;", "beta");
+  await world.tick();
+  world.failWrite = true;
+  assert.equal((await a.session.save()).saved, false);
+  assert.deepEqual([a.live.version, a.live.written, a.live.unconfirmed.length], [1, 0, 0]);
+  const draft = a.text;
+  a.offline();
+  world.stop();
+  world.live = world.make({ writeMs: 60_000 });
+  world.failWrite = false;
+  const b = world.open("Bo", "win-bo-0002");
+  await world.tick();
+  b.type(" peer", "gamma");
+  await world.tick();
+  world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+  world.failKeep = true;
+  const heads: Head[] = [];
+  a.session.subscribe((s) => heads.push(s.head));
+  a.back();
+  await world.tick();
+  assert.equal(a.text, NOTE.replace("gamma", "gamma peer"));
+  assert.deepEqual([a.head, a.session.pending, world.file], ["not saved", true, NOTE]);
+  assert.equal((await a.session.save()).saved, false);
+  assert.ok(!heads.includes("saved"));
+  world.failKeep = false;
+  await world.tick();
+  assert.deepEqual(world.rescued, [{ text: draft, by: a.who }]);
+  assert.deepEqual([world.file, a.head], [NOTE, "saving"]);
+  await b.session.save();
+  await world.tick();
+  assert.deepEqual([world.file, a.text, a.head], [b.text, b.text, "saved"]);
+  assert.equal(a.asks.filter((route) => route === "steps").length, 1);
+});
+
 test("the server can't write the file: nothing is lost, the status says so, and it is saved when it can", async () => {
   const world = new World(),
     a = world.open("Ada", "win-ada-0001");

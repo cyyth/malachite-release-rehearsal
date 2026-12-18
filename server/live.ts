@@ -569,14 +569,15 @@ export class Live {
     this.limit(w);
     const s = this.session(w, body.path),
       text = typeof body.text === "string" ? body.text : "",
-      version = Number.isInteger(body.version) ? (body.version as number) : Number.MAX_SAFE_INTEGER;
+      version = Number.isInteger(body.version) ? (body.version as number) : undefined;
     if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
       return new Reply(409, { join: true });
     if (text.length > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
-    // before the first part made on that version or later: the one that deleted what the words were typed in
-    const at = s.pending.findIndex((p) => p.from >= version);
+    // A previous session's draft has no position here. Confirm it in Versions before replying.
+    // Otherwise keep it before the part that deleted what the words were typed in.
+    const at = version === undefined ? -1 : s.pending.findIndex((p) => p.from >= version);
     // Adjacent saves by the same person coalesce. Keep a separate version now in that case.
-    if (at >= 0 && !same(s.pending[at].by, who) && !(at && same(s.pending[at - 1].by, who))) {
+    if (version !== undefined && at >= 0 && !same(s.pending[at].by, who) && !(at && same(s.pending[at - 1].by, who))) {
       s.pending.splice(at, 0, { by: who, text, from: version });
       clearTimeout(s.timer);
       s.timer = setTimeout(() => this.write(s.rel), this.writeMs).unref();
@@ -585,7 +586,7 @@ export class Live {
     const edits = this.o.edits();
     if (!edits) return { kept: false, why: say("malachite.msg.share-hub-closed") };
     try {
-      edits.rescue(s.rel, text, who, this.o.commit);
+      edits.rescue(s.rel, text, who, this.o.commit, version === undefined);
       return { kept: true };
     } catch (e) {
       return { kept: false, why: who ? withoutPlaces(this.need().root, words(e)) : words(e) };

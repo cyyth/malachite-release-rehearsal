@@ -386,7 +386,13 @@ export class Edits {
   /** The words `by` typed where somebody else deleted, kept as a version of their own (live.ts). What was written to
    *  the file since the last version is a version too: after the words when that is one other person's (their lines can
    *  be told from the words), else before them. Nothing is written. */
-  rescue(rel: string, text: string, by: Who | null, commit: () => unknown): void {
+  rescue(rel: string, text: string, by: Who | null, commit: () => unknown, verify = false): void {
+    // A checkpoint can commit a failed recovery before the window retries it.
+    if (verify && this.history.hasVersion(rel, text)) return;
+    this.keepText(rel, text, by, commit);
+    if (verify && !this.history.hasVersion(rel, text)) throw notKept(rel, this.history);
+  }
+  private keepText(rel: string, text: string, by: Who | null, commit: () => unknown) {
     const f = this.files.get(rel);
     if (f?.now.equals(Buffer.from(text, "utf8"))) {
       if (f.versionOnly) this.commitVersions(rel, commit);

@@ -29,6 +29,7 @@ export const TEXT_MAX = 16 << 20;
  *  and a big hub's files never all in memory at once. */
 const BATCH_FILES = 200,
   BATCH_BYTES = 32 << 20;
+const VERSION_LIMIT = 200;
 
 /** One of several versions made at once (edits.ts): whose it is (none: the hub's author), and the text it has of these
  *  files in place of what is on disk (null: not there yet). */
@@ -210,6 +211,26 @@ export class History {
     }
   }
 
+  /** Does a version in this file's Versions list contain these exact bytes? Compare
+   *  blob ids so a retry doesn't have to read every copy of a large note. */
+  hasVersion(rel: string, text: string): boolean {
+    if (!this.ok || !this.hasHead()) return false;
+    const blob = this.run(["hash-object", "--stdin"], undefined, text).toString().trim();
+    return this.git(
+      "log",
+      `-n${VERSION_LIMIT}`,
+      "--full-history",
+      "--format=",
+      "--raw",
+      "--no-abbrev",
+      "--no-renames",
+      "--",
+      rel,
+    )
+      .split("\n")
+      .some((line) => line.startsWith(":") && line.split(" ", 4)[3] === blob);
+  }
+
   /** Several versions of whatever changed, in order, each under its own name. The first has what no step names too.
    *  `made`: told of each that is done, as a later one may fail. */
   saveSteps(steps: Step[], made: (i: number) => void = () => {}): string | null {
@@ -289,7 +310,7 @@ export class History {
   }
 
   /** The versions, newest first: the whole hub, or one file or folder (then in its own words: Edited, Added…). */
-  versions(rel = "", limit = 200): Version[] {
+  versions(rel = "", limit = VERSION_LIMIT): Version[] {
     if (!this.ok || !this.hasHead()) return [];
     const one =
       rel &&

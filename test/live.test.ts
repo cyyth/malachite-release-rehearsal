@@ -443,6 +443,39 @@ test("retrying the owner's keep after Git failed commits the recovery before the
   }
 });
 
+test("a draft from another session is retrievable before a pending peer write", { skip }, async () => {
+  const disk = fullGit(tmp),
+    t = await shared({ writeMs: 60_000 });
+  try {
+    const owner = await t.window("Owner", "owner-window-1", { own: true }),
+      peer = await t.window("Ada", "ada-window-1"),
+      path = "a.md",
+      { session } = (await owner.post("join", { path, scoped: true })).json,
+      text = NOTE.replace("two", "two owner35;"),
+      keep = async () => (await owner.post("keep", { path, session, text })).json.kept;
+    await peer.join(path);
+    await peer.steps(path, 1, 0, [type(NOTE, "one", " peer")]);
+    disk.fill();
+    assert.equal(await keep(), false);
+    disk.room();
+    // Ctrl S checkpoints even while the window waits to retry the failed recovery.
+    await t.own("POST", "/api/versions/checkpoint", {});
+    assert.ok((await t.versions()).some((v) => t.at(v) === text));
+    assert.equal(await keep(), true);
+    assert.equal(t.text(), NOTE);
+    const recovered = (await t.versions()).filter((v) => t.at(v) === text);
+    assert.equal(recovered.length, 1);
+    const diff = await t.own("GET", `/api/version-diff?path=a.md&id=${recovered[0].id}`);
+    assert.equal((await diff.json()).before, text);
+    assert.equal((await peer.post("save", { path })).json.saved, true);
+    assert.equal(t.text(), NOTE.replace("one", "one peer"));
+    assert.equal((await t.versions()).filter((v) => t.at(v) === text).length, 1);
+  } finally {
+    disk.close();
+    await t.close();
+  }
+});
+
 test("the owner's recovered text stays separate from the owner's pending save", { skip }, async () => {
   const t = await shared({ writeMs: 60_000 });
   try {
