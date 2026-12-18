@@ -28,7 +28,7 @@ const WORDS: Record<Exclude<Way, "here">, string> = {
 };
 
 /** `unsaved`: what is typed and not yet in its file, the shown one's first. */
-export function Disconnected({ unsaved }: { unsaved: () => { path: string; text: string }[] }) {
+export function Disconnected({ unsaved, live }: { live?: boolean; unsaved: () => { path: string; text: string }[] }) {
   const way = useSyncExternalStore(onWay, wayNow);
   const [closed, setClosed] = useState<Way | null>(null); // by who reads it: it isn't opened again for each save
   const [, redraw] = useState(0);
@@ -45,6 +45,15 @@ export function Disconnected({ unsaved }: { unsaved: () => { path: string; text:
   }, [way]);
   const lasted = Date.now() - lostSince();
   if (way === "here" || way === closed || (way === "lost" && lasted < SAY_MS)) return null;
+  if (live && way === "lost")
+    return (
+      <div className="live-offline" role="status">
+        No connection · You can keep typing{" "}
+        <Key size="sm" onClick={() => void look()}>
+          Try now
+        </Key>
+      </div>
+    );
   const ended = way === "signed-out" || way === "hub-closed",
     stopped = way === "lost" && lasted >= STOPPED_MS,
     texts = unsaved(),

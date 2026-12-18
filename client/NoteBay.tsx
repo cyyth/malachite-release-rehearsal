@@ -1,4 +1,5 @@
 // The notes page's middle: the tabs, the open file's path, the note in Blocks or its source (or another kind of file), and the note's foot.
+import type { LiveSession } from "./liveSession.ts";
 import type { Extension } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { AppMark, describe, Key, Menu, type MenuEntry, type useToasts } from "@paperboatlab/ui";
@@ -62,6 +63,8 @@ export type NoteBayProps = {
   linkLook: (t: string, wiki: boolean) => string | undefined;
   links: Links | null;
   toc: TocLook;
+  session?: LiveSession;
+  editing: string;
   liveProps: Props;
   liveView: RefObject<EditorView | null>;
   locked: string | undefined;
@@ -157,6 +160,8 @@ export function NoteBay(o: NoteBayProps) {
     linkLook,
     links,
     toc,
+    session,
+    editing,
     liveProps,
     liveView,
     locked,
@@ -195,6 +200,8 @@ export function NoteBay(o: NoteBayProps) {
     typed,
   } = o;
   const { current, preview, pinned, setPinned } = useTabs();
+  const status = session?.status();
+  const sourceLock = session && (editing || status?.away || !status?.joined);
   const { unsaved, setAsk } = useDialogs();
   return (
     <div className="bay">
@@ -234,16 +241,26 @@ export function NoteBay(o: NoteBayProps) {
             </span>
             <span className="row-end">
               {(note || plain !== null) && (
-                <span title={locked}>
+                <span title={locked ?? status?.why}>
                   {ro
                     ? "read-only"
-                    : unsaved || notSaved
-                      ? "not saved"
-                      : dirty
-                        ? "saving…"
-                        : note?.sealed
-                          ? "sealed"
-                          : "saved"}
+                    : mode === "source" && sourceLock
+                      ? editing
+                        ? "Read-only · " + editing + " editing"
+                        : "read-only"
+                      : status && !note?.sealed
+                        ? status.away
+                          ? "not sent"
+                          : status.head === "saving"
+                            ? "saving…"
+                            : status.head
+                        : unsaved || notSaved
+                          ? "not saved"
+                          : dirty
+                            ? "saving…"
+                            : note?.sealed
+                              ? "sealed"
+                              : "saved"}
                 </span>
               )}
               {note && !note.sealed && !ro && (
@@ -317,7 +334,8 @@ export function NoteBay(o: NoteBayProps) {
                   }
                 />
                 <BlockEditor
-                  key={`${note.path}:${note.sealed}:${restored}`}
+                  key={`${note.path}:${note.sealed}:${restored}:${!!session}`}
+                  session={session}
                   path={note.path}
                   states={docStates}
                   onReady={(a) => {
@@ -386,14 +404,21 @@ export function NoteBay(o: NoteBayProps) {
                   key={`${note.path}:${note.sealed}:${mode}:${restored}`}
                   path={`${note.path}#source`}
                   states={docStates}
-                  value={draft.current?.path === note.path ? draft.current.text : note.text}
+                  value={session?.text ?? (draft.current?.path === note.path ? draft.current.text : note.text)}
                   language={markdown}
                   settings={prose}
                   appTheme={look.appTheme}
-                  readOnly={note.sealed || ro}
+                  readOnly={note.sealed || ro || !!sourceLock}
                   ariaLabel={`${note.title}, Markdown`}
                   keys={noteKeys}
-                  onChange={(text) => typed(note.path, text)}
+                  onChange={(text) => {
+                    if (session) {
+                      if (sourceLock || session.text === text) return;
+                      session.source(text);
+                      if (!session.pending) return;
+                    }
+                    typed(note.path, text);
+                  }}
                   extra={noteExt}
                   onView={(v) => {
                     liveView.current = v;

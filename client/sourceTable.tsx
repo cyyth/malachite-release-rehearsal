@@ -4,7 +4,7 @@
 import { Prec, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 import { createRoot, type Root } from "react-dom/client";
-import * as T from "./pipeTable.ts";
+import * as T from "../shared/pipeTable.ts";
 import { TableBar, write, type TableOptions } from "./SourceTableBar.tsx";
 
 type At = { from: number; to: number; first: number; text: string; r: number; c: number };

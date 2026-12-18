@@ -27,6 +27,7 @@ const LAYOUT = { l: [4, 4, 14, 36], m: [20, 4, 26, 36], r: [48, 4, 12, 36] } as 
 >;
 
 export type TopBarProps = {
+  people: React.ReactNode;
   bar: (bar: HTMLElement | null) => void;
   closeHub: () => void;
   commands: Command[];
@@ -122,6 +123,7 @@ export function TopBar(o: TopBarProps) {
             <span className="bar-label">New note</span>
           </SplitKey>
         )}
+        {ws && o.people}
         {!NO_CELLS && <Runtimes running={nRunning} version={peekVersion} />}
         <Notifications {...notes} />
         {ws && page === "notes" && (

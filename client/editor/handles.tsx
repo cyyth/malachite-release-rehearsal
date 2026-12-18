@@ -19,7 +19,7 @@ import {
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { blockKinds, type BlockKind } from "./blocks.ts";
-import { COPY_NONCE, blocksText, schema } from "./noteDocument.ts";
+import { COPY_NONCE, blocksText, schema } from "../../shared/noteDocument.ts";
 
 /** Selected blocks: from the start of the first to the end of the last, always whole top-level blocks. */
 export type Range = { from: number; to: number };
@@ -213,7 +213,7 @@ function kindOf(n: Node): { label: string; icon?: IconName; glyph?: string; kind
   return { label: "Kept as written", glyph: "<>" };
 }
 
-type Shown = { pos: number; top: number; left: number };
+type Shown = { pos: number; node: Node; top: number; left: number };
 /** The handle in front of the block under the pointer, its menu, and the drag that moves blocks. */
 export function Handles({
   view,
@@ -229,7 +229,7 @@ export function Handles({
   turn: (pos: number, k: BlockKind) => void;
 }) {
   const [shown, setShown] = useState<Shown | null>(null),
-    [menu, setMenu] = useState<Shown | null>(null);
+    [opened, setMenu] = useState<Shown | null>(null);
   const [drop, setDrop] = useState<number | null>(null);
   const host = view.dom.parentElement!;
   // where block `pos`'s handle sits: on its first line, in the margin before it
@@ -245,7 +245,7 @@ export function Handles({
       const c = view.coordsAtPos(first.from);
       mid = (c.top + c.bottom) / 2;
     }
-    return { pos, top: mid - h.top - 11, left: r.left - h.left - 34 };
+    return { pos, node: n, top: mid - h.top - 11, left: r.left - h.left - 34 };
   };
   // the block at a height: a binary search over the blocks (in order down the page), a few rects read, not every one
   const rectOf = (pos: number) => (view.nodeDOM(pos) as HTMLElement | null)?.getBoundingClientRect?.();
@@ -447,15 +447,17 @@ export function Handles({
     ];
   };
 
-  const glyph = (pos: number) => {
-    const n = view.state.doc.nodeAt(pos);
-    if (!n) return null;
+  const glyph = (n: Node) => {
     const k = kindOf(n);
     return { k, body: k.icon ? <Icon name={k.icon} /> : <span className="pm-glyph">{k.glyph}</span> };
   };
-  const sel = selectedBlocks(view.state);
-  const at = menu ?? shown ?? (sel ? place(sel.from) : null),
-    g = at && glyph(at.pos);
+  // A live replacement can remove the block under a stationary pointer or an open menu.
+  const { doc } = view.state,
+    current = (v: Shown | null) => (v && v.pos < doc.content.size && doc.nodeAt(v.pos) === v.node ? v : null),
+    menu = current(opened),
+    sel = selectedBlocks(view.state),
+    at = menu ?? current(shown) ?? (sel ? place(sel.from) : null),
+    g = at && glyph(at.node);
   return (
     <>
       {at && g && !readOnly && (

@@ -5,9 +5,11 @@ import type { MenuEntry } from "@paperboatlab/ui";
 import type { Node } from "prosemirror-model";
 import { closeHistory } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
-import type { EditorView, NodeView } from "prosemirror-view";
+import type { Decoration, EditorView, NodeView } from "prosemirror-view";
 import { linkMenu } from "../blockLinks.ts";
-import { asEmbed, schema } from "./noteDocument.ts";
+import { asEmbed, schema } from "../../shared/noteDocument.ts";
+import { wikiLink } from "../../shared/wikilink.ts";
+import { isClosed, liveKey } from "./livePlugin.ts";
 
 /** Where a link's or embed's ⋯ and its right-click menu are drawn (the editor's React tree: BlockEditor), and what
  *  they offer (the page's `linkMenu`). A note that can't change has neither. */
@@ -68,11 +70,20 @@ export class EmbedView implements NodeView {
   slots?: EmbedSlots;
   /** Takes the ⋯ out again (the editor's React tree drew it). */
   private unkey?: () => void;
-  constructor(node: Node, view: EditorView, getPos: () => number | undefined, slots?: EmbedSlots, acts?: LinkActs) {
+  closed = false;
+  constructor(
+    node: Node,
+    view: EditorView,
+    getPos: () => number | undefined,
+    slots?: EmbedSlots,
+    acts?: LinkActs,
+    decorations: readonly Decoration[] = [],
+  ) {
     this.node = node;
     this.view = view;
     this.getPos = getPos;
     this.slots = slots;
+    this.closed = isClosed(decorations) || !!liveKey.getState(view.state)?.closed;
     this.dom = document.createElement("div");
     this.dom.className = "pm-embed";
     this.dom.contentEditable = "false";
@@ -83,17 +94,21 @@ export class EmbedView implements NodeView {
       acts,
       () => {
         const a = this.node.attrs as EmbedAttrs;
-        if (!this.view.editable || !a.wiki || a.draft || !a.target.trim()) return [];
+        if (!this.view.editable || this.closed || !a.wiki || a.draft || !a.target.trim()) return [];
         return linkMenu({ target: a.target, embed: true, edit: () => this.slots?.pick?.(this.dom, this.slot()) });
       },
       (node.attrs.target as string).trim(),
     );
-    if (this.picking()) setTimeout(() => this.slots?.pick?.(this.dom, this.slot()));
+    if (this.picking() && !this.closed)
+      setTimeout(() => {
+        if (!this.closed) this.slots?.pick?.(this.dom, this.slot());
+      });
     // a click on an embed (not on what is in it: a button, a link, a player, the caption, a diagram) picks another
     this.dom.addEventListener("click", (e) => {
       const a = this.node.attrs as EmbedAttrs;
       if (
         !this.view.editable ||
+        this.closed ||
         a.draft ||
         (e.target as Element).closest(
           "button, a, input, textarea, select, video, audio, iframe, .dg-fig, .dg-surf, .media:not(.img)",
@@ -119,7 +134,7 @@ export class EmbedView implements NodeView {
       // pick for one drawn is a step (Ctrl Z brings back what it embedded)
       set: (attrs) => {
         const p = at();
-        if (p !== undefined)
+        if (p !== undefined && !this.closed)
           this.view.dispatch(
             this.view.state.tr
               .setNodeMarkup(p, undefined, { ...this.node.attrs, ...attrs })
@@ -129,19 +144,21 @@ export class EmbedView implements NodeView {
       // a draft taken away (nothing drawn or picked) isn't a step either: the undo of its '/' pick leaves the '/'
       remove: () => {
         const p = at();
-        if (p !== undefined)
+        if (p !== undefined && !this.closed)
           this.view.dispatch(
             this.view.state.tr.delete(p, p + this.node.nodeSize).setMeta("addToHistory", !this.node.attrs.draft),
           );
-        this.view.focus();
+        if (!this.closed) this.view.focus();
       },
     };
   }
-  update(node: Node) {
+  update(node: Node, decorations: readonly Decoration[]) {
     if (node.type !== schema.nodes.embed) return false;
+    const wasClosed = this.closed;
+    this.closed = isClosed(decorations);
     const changed = JSON.stringify(node.attrs) !== JSON.stringify(this.node.attrs);
     this.node = node;
-    if (changed) this.mount();
+    if (changed || wasClosed !== this.closed) this.mount();
     return true;
   }
   /** What is in it is the app's (a player, a drawing surface, its keys): ProseMirror leaves its events alone. */
@@ -203,14 +220,10 @@ export function inlineMedia(
   const dom = document.createElement("span");
   dom.className = "pm-inline-embed";
   dom.contentEditable = "false";
-  // a picture, a video or a sound written as `![[pic.png]]`: its ⋯ offers Open, Rename…, Copy link, Move to trash
-  const unkey = embedActs(
-    dom,
-    acts,
-    () => (e.wiki && editable ? linkMenu({ target: e.target, embed: true }) : []),
-    e.target,
-  );
-  slots?.mount(dom, {
+  let closed = false;
+  // the view may be built without its decorations: ProseMirror's pm-closed class is there when they come
+  const shut = () => closed || dom.classList.contains("pm-closed");
+  const slot = (): EmbedSlot => ({
     wiki: e.wiki,
     target: e.target,
     part: "",
@@ -222,8 +235,32 @@ export function inlineMedia(
     remove: () => {},
     inline: true,
   });
+  // a picture, a video or a sound written as `![[pic.png]]`: its ⋯ offers Open, Rename…, Copy link, Move to trash
+  const unkey = embedActs(
+    dom,
+    acts,
+    () => (e.wiki && editable && !shut() ? linkMenu({ target: e.target, embed: true }) : []),
+    e.target,
+  );
+  slots?.mount(dom, slot());
   return {
     dom,
+    update(node, decorations) {
+      const wasClosed = closed;
+      closed = isClosed(decorations);
+      const media =
+        node.type.name === "image"
+          ? node.attrs.src === e.target && ((node.attrs.alt as string) ?? "") === e.alt
+          : node.type.name === "lit" &&
+            node.attrs.kind === "wiki" &&
+            (() => {
+              const m = wikiLink("", { empty: true, start: true, end: true }).exec(node.attrs.src as string);
+              return !!m?.[1] && m[2].trim() === e.target && (m[4] ?? "").trim() === e.alt;
+            })();
+      if (!media) return false;
+      if (closed !== wasClosed) slots?.mount(dom, slot()); // the app and the ⋯ draw again: closed offers nothing to change
+      return true;
+    },
     stopEvent: () => true,
     ignoreMutation: () => true,
     destroy: () => {

@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { Control } from "../server/control.ts";
+import type { LiveTimes } from "../server/live.ts";
 import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
 import type { Share, ShareTo } from "../server/share.ts";
@@ -80,6 +81,7 @@ export async function startApp(
     sock?: string;
     ask?: string;
     share?: ShareTo;
+    live?: LiveTimes;
     args?: string[];
   },
 ): Promise<App> {
@@ -93,6 +95,7 @@ export async function startApp(
   Object.assign(process.env, set);
   const { server, share } = serve(hub, 0, new Control(o.sock ?? path.join(o.tmp, "none.sock"), false), o.ask, {
     share: o.share,
+    live: o.live,
   });
   await new Promise((r) => server.once("listening", r));
   await share?.listen((server.address() as { port: number }).port);

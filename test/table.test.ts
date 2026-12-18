@@ -20,7 +20,7 @@ import {
   toggleHeader,
   toTsv,
   tsv,
-} from "../client/pipeTable.ts";
+} from "../shared/pipeTable.ts";
 
 const T = `| Step | Valve | Level (cm) |
 | ---- | :---: | ---------: |
@@ -118,7 +118,7 @@ test("tables are found outside code fences, with their widths comment", () => {
 });
 
 test("the source's table text: the cell a position is in, and where its text is", async () => {
-  const { cellAt, cellSpan } = await import("../client/pipeTable.ts");
+  const { cellAt, cellSpan } = await import("../shared/pipeTable.ts");
   const row = "| Fill | open  |         42 |";
   assert.deepEqual(
     [0, 3, 8, 11, 27].map((ch) => cellAt(row, ch)),
@@ -213,7 +213,7 @@ test("a lone quote in a paste is text, not the start of a cell that swallows the
 });
 
 test("a row longer than the head keeps every word in its last cell (#567), and so does the grid's", async () => {
-  const { parse, schema, serialize, tableNode, tableOf } = await import("../client/editor/noteDocument.ts");
+  const { parse, schema, serialize, tableNode, tableOf } = await import("../shared/noteDocument.ts");
   const long = (row: string) => `| a | b |\n| - | - |\n${row}`;
   const last = (row: string) => parseTable(lines(long(row))).rows[0][1];
   assert.equal(last("| 1 | 2 | precious words"), "2 precious words");

@@ -5,7 +5,7 @@ import test from "node:test";
 import { history, undo } from "prosemirror-history";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import { mergeStep } from "../client/editor/mergeDoc.ts";
-import { parse, serialize } from "../client/editor/noteDocument.ts";
+import { parse, serialize } from "../shared/noteDocument.ts";
 import { merge3 } from "../client/merge.ts";
 import { mergeView } from "../client/mergeView.ts";
 import { EditorState as Source } from "@codemirror/state";

@@ -35,7 +35,7 @@ import {
 } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { wrapIn } from "prosemirror-commands";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
 import { registerBlock } from "./blocks.ts";
 import { ownHistory, undo, redo } from "./ownUndo.ts";
 
@@ -499,12 +499,12 @@ export const lineRules = inputRules({
 });
 
 /** The editor's plugins: the shortcuts, history, and the keys (Enter continues a list, Tab nests an item). */
-export function plugins(): Plugin[] {
+export function plugins(live = false): Plugin[] {
   return [
     lineRules,
     typing,
     separators,
-    ...ownHistory(200), // kept per note across switches
+    ...(live ? [] : ownHistory(200)), // kept per note across switches
     keymap({
       "Mod-z": undo,
       "Mod-Shift-z": redo,

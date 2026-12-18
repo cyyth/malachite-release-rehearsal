@@ -7,6 +7,7 @@
 // it (malachite#523): the two are merged in their lines and saved again, and where both changed the same lines the
 // window asks which stays (`clash`), writing nothing until it is told. A text whose save failed keeps the text it was
 // typed on, so this holds for it too, shown or not.
+import type { LiveSession } from "./liveSession.ts";
 import type { Toast } from "@paperboatlab/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { baseName } from "@paperboatlab/ui/workspace";
@@ -20,6 +21,7 @@ export type Draft = { path: string; text: string };
 export type Pick = "mine" | "theirs";
 
 export function useDraft(o: {
+  session?: (path: string) => LiveSession | undefined;
   /** Why nothing here may be saved (an example), read as a save starts. */
   locked: () => string | undefined;
   /** A file saved by this page. */
@@ -83,7 +85,7 @@ export function useDraft(o: {
   }, [unwritten]);
 
   const saved = useRef(""); // "<path>:<mtime>" of this page's last save: its watcher event is not news
-  const failures = useRef(new Map<string, number>()); // each file's failed save's toast; its next save that works ends it
+  const failures = useRef(new Map<string, { id: number; detail?: string }>());
   const timer = useRef<number | undefined>(undefined);
   /** Saves go one at a time, so none is taken for another's change. */
   const chain = useRef(Promise.resolve());
@@ -118,12 +120,49 @@ export function useDraft(o: {
     unsure.current.clear();
     refused.current.clear();
     disk.current.clear();
+    failures.current.clear();
     setClash(null);
     setUnsent(new Set());
     mark();
     dropDraft();
   }, [mark, dropDraft]);
   const { show } = o;
+  // One notification per file, whether the server's timer, a key or an action tried the save.
+  const failed = useCallback(
+    (p: string, error: string) => {
+      const message = toast("malachite.msg.save-failed", { name: baseName(p), error });
+      const id = show({ id: failures.current.get(p)?.id, ...message });
+      failures.current.set(p, { id, detail: message.detail });
+    },
+    [show],
+  );
+  const restoreBlocked = (p: string) => {
+    const previous = failures.current.get(p);
+    const id = show({ ...previous, ...toast("malachite.msg.restore-unsaved", { name: baseName(p) }) });
+    failures.current.set(p, { ...previous, id });
+  };
+  const savedAgain = useCallback(
+    (p: string) => {
+      const said = failures.current.get(p);
+      if (said) show({ id: said.id, ...toast("malachite.msg.saved-again", { path: p }) });
+      failures.current.delete(p);
+    },
+    [show],
+  );
+  // A window joining after the failure has no local keystrokes. Protect the shared text
+  // from Close, Delete and Restore here too, and let Ctrl S retry it.
+  const liveFailed = (p: string, text: string, why: string, shown: boolean) => {
+    if (textOf(p) === undefined) {
+      if (shown && !draft.current) {
+        draft.current = { path: p, text };
+        setDirty(true);
+      } else {
+        kept.current.set(p, text);
+        mark();
+      }
+    }
+    failed(p, why);
+  };
   /** `mine` merged with what the file holds (`theirs`): the editor and the text held take it, on `theirs` from now. */
   const take = useCallback((p: string, mine: string, merged: string, theirs: string, step: boolean) => {
     disk.current.set(p, theirs);
@@ -139,6 +178,13 @@ export function useDraft(o: {
       if (locked) {
         dropDraft(p);
         show(toast("malachite.msg.not-saved-example", { why: locked }));
+        return;
+      }
+      const session = on.current.session?.(p);
+      if (session) {
+        await session.save();
+        const { why } = session.status();
+        if (why && textOf(p) !== undefined) failed(p, why);
         return;
       }
       saving.current = p;
@@ -182,22 +228,17 @@ export function useDraft(o: {
         }
         if (draft.current?.path === p && draft.current.text === text) dropDraft(); // typed on while it saved: that stays to save next
         on.current.onSaved(p);
-        const said = failures.current.get(p);
-        if (said) show({ id: said, ...toast("malachite.msg.saved-again", { path: p }) });
-        failures.current.delete(p);
+        savedAgain(p);
       } catch (e) {
         markUnsent(p, textOf(p) !== undefined); // not: dropped while it was on its way
         if (e instanceof NoAnswer && e.again) return; // held: the window says so, and saves it once the server is back
         const error = (e as Error).message ?? String(e);
-        failures.current.set(
-          p,
-          show({ id: failures.current.get(p), ...toast("malachite.msg.save-failed", { name: baseName(p), error }) }),
-        );
+        failed(p, error);
       } finally {
         saving.current = null;
       }
     },
-    [show, mark, markUnsent, dropDraft, take, textOf],
+    [show, mark, markUnsent, dropDraft, take, textOf, failed, savedAgain],
   );
   /** Saves `p` when its turn comes; a file that waits for an answer is asked about again instead. */
   const send = useCallback(
@@ -269,7 +310,7 @@ export function useDraft(o: {
     }, 700);
   }, []);
   useEffect(() => {
-    if (!o.asking && draft.current) arm();
+    if (!o.asking && draft.current && !o.session?.(draft.current.path)) arm();
   }, [o.asking, arm]);
   /** A key in an editor: the text is held, the save armed; the page redraws only when it becomes dirty. */
   const typed = useCallback(
@@ -278,7 +319,7 @@ export function useDraft(o: {
       draft.current = { path, text };
       if (!was) setDirty(true); // no state set on the other keys: not even one that ends up the same redraws
       on.current.onTyped(path, text, was?.path !== path);
-      arm();
+      if (!on.current.session?.(path)) arm();
     },
     [arm],
   );
@@ -330,7 +371,16 @@ export function useDraft(o: {
     },
     [take, textOf, dropDraft, send],
   );
+  // A live edit from elsewhere can change a draft before its own steps have been confirmed.
+  const liveText = (path: string, text: string) => {
+    if (draft.current?.path === path) draft.current.text = text;
+    if (kept.current.has(path)) kept.current.set(path, text);
+  };
   return {
+    liveText,
+    liveFailed,
+    savedAgain,
+    restoreBlocked,
     draft,
     dirty,
     others,

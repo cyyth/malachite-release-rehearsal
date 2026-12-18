@@ -14,7 +14,8 @@ import { Plugin, PluginKey, TextSelection, type Command, type EditorState } from
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 import { type Problem, toctreeLines } from "../../shared/reader/contents.ts";
 import { esc, icon } from "../../shared/reader/embeds.ts";
-import { schema } from "./noteDocument.ts";
+import { schema } from "../../shared/noteDocument.ts";
+import { isClosed, liveKey } from "./livePlugin.ts";
 
 const C = schema.nodes.code_block;
 /** Whether a node is a toctree block (its info string `toctree`, as the reader reads it). */
@@ -125,6 +126,7 @@ export class TocView implements NodeView {
   view: EditorView;
   getPos: () => number | undefined;
   look: () => TocLook | undefined;
+  closed = false;
   constructor(
     node: Node,
     view: EditorView,
@@ -179,7 +181,7 @@ export class TocView implements NodeView {
         return;
       }
       const at = this.getPos();
-      if (at === undefined || !view.editable) return; // read-only: the card only
+      if (at === undefined || !view.editable || this.closed) return; // read-only or closed: the card only
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at + 1 + this.node.content.size)));
       view.focus();
     });
@@ -212,7 +214,7 @@ export class TocView implements NodeView {
       return;
     }
     const rows = tocRows(this.node.textContent, look);
-    const editable = this.view.editable;
+    const editable = this.view.editable && !this.closed;
     const li = (r: Row) => {
       const words = r.target
         ? `<a class="wl${r.miss ? " miss" : ""}" data-target="${esc(r.target)}" data-part="${esc(r.part ?? "")}">${esc(r.text)}</a>`
@@ -245,7 +247,7 @@ export class TocView implements NodeView {
   /** A row's fix (Change the line, Create, Pick… and its note, Remove): an edit of the block, one undo step. */
   fix(k: HTMLElement) {
     const look = this.look();
-    if (!look || !this.view.editable) return;
+    if (!look || !this.view.editable || this.closed) return;
     const line = Number(k.dataset.line),
       target = k.dataset.target ?? "";
     if (k.dataset.pick !== undefined) return this.setLine(line, k.dataset.pick);
@@ -283,7 +285,7 @@ export class TocView implements NodeView {
   /** The block's line `line` (from 0) with its link set to `to`, its label and part kept; or removed (null). */
   setLine(line: number, to: string | null) {
     const at = this.getPos();
-    if (at === undefined) return;
+    if (at === undefined || this.closed) return;
     const lines = this.node.textContent.split("\n");
     if (line >= lines.length) return;
     const start = lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0),
@@ -301,7 +303,7 @@ export class TocView implements NodeView {
   /** As the caret leaves the block: a line that named a note and now names none asks to rename that note to it. */
   left(was: string, now: string) {
     const look = this.look();
-    if (!look?.lineRenamed || was === now) return;
+    if (!look?.lineRenamed || was === now || this.closed) return;
     const before = toctreeLines(`\`\`\`toctree\n${was}\n\`\`\``),
       after = toctreeLines(`\`\`\`toctree\n${now}\n\`\`\``);
     if (before.length !== after.length) return;
@@ -322,7 +324,7 @@ export class TocView implements NodeView {
   add(p: string) {
     const look = this.look(),
       at = this.getPos();
-    if (!look || at === undefined || !this.view.editable) return;
+    if (!look || at === undefined || !this.view.editable || this.closed) return;
     const text = this.node.textContent,
       end = at + 1 + this.node.content.size;
     this.view.dispatch(
@@ -335,19 +337,22 @@ export class TocView implements NodeView {
     return true;
   }
   refresh(node: Node, decorations: readonly Decoration[], first: boolean) {
-    const was = this.node;
+    const was = this.node,
+      wasClosed = this.closed;
     this.node = node;
-    const editing = this.view.editable && decorations.some((d) => (d.spec as { editing?: boolean }).editing);
+    this.closed = isClosed(decorations);
+    const editing =
+      this.view.editable && !this.closed && decorations.some((d) => (d.spec as { editing?: boolean }).editing);
     this.dom.classList.toggle("pm-editing", editing);
     if (editing && this.editFrom === undefined) this.editFrom = node.textContent;
-    else if (!editing && this.editFrom !== undefined) {
-      const was = this.editFrom;
+    else if (!this.closed && !editing && this.editFrom !== undefined) {
+      const before = this.editFrom;
       this.editFrom = undefined;
-      queueMicrotask(() => this.left(was, node.textContent));
+      queueMicrotask(() => this.left(before, node.textContent));
     }
-    // drawn again as its text changes, and when the hub's files or contents do (the plugin's `seen` changes)
+    // drawn again as its text changes, when the connection closes or comes back, and when the hub's files or contents do
     const seen = decorations.map((d) => (d.spec as { seen?: number }).seen).find((s) => s !== undefined);
-    if (first || node.textContent !== was.textContent || seen !== this.seen) {
+    if (first || node.textContent !== was.textContent || seen !== this.seen || this.closed !== wasClosed) {
       this.seen = seen;
       this.draw();
     }
@@ -388,6 +393,7 @@ const moveLine =
   (state, dispatch) => {
     const at = editingIn(state);
     if (!at) return false;
+    if (liveKey.getState(state)?.closed) return true; // closed: the lines stay as they are
     const text = at[1].textContent,
       base = at[0] + 1,
       off = state.selection.$from.parentOffset;

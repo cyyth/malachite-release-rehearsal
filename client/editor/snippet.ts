@@ -4,9 +4,10 @@
 import type { Node } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
 import { TextSelection } from "prosemirror-state";
-import type { EditorView, NodeView } from "prosemirror-view";
+import type { Decoration, EditorView, NodeView } from "prosemirror-view";
 import { registerBlock } from "./blocks.ts";
-import { schema } from "./noteDocument.ts";
+import { isClosed, liveKey } from "./livePlugin.ts";
+import { schema } from "../../shared/noteDocument.ts";
 import { isToc } from "./toctreeBlock.ts";
 
 /** Where a runnable snippet's cell is drawn: `mount` on making, `unmount` on going (the app portals into `el`). */
@@ -28,11 +29,19 @@ export class SnippetView implements NodeView {
   view: EditorView;
   getPos: () => number | undefined;
   cells?: CellSlots;
-  constructor(node: Node, view: EditorView, getPos: () => number | undefined, cells?: CellSlots) {
+  closed = false;
+  constructor(
+    node: Node,
+    view: EditorView,
+    getPos: () => number | undefined,
+    cells?: CellSlots,
+    decorations: readonly Decoration[] = [],
+  ) {
     this.node = node;
     this.view = view;
     this.getPos = getPos;
     this.cells = cells;
+    this.closed = isClosed(decorations) || !!liveKey.getState(view.state)?.closed;
     this.dom = document.createElement("div");
     this.dom.className = "pm-code";
     const head = document.createElement("div");
@@ -44,7 +53,7 @@ export class SnippetView implements NodeView {
     this.lang.spellcheck = false;
     this.lang.setAttribute("aria-label", "Language");
     this.lang.value = node.attrs.params as string;
-    this.lang.readOnly = !view.editable; // read-only (an example, a sealed note): shown, never changed
+    this.lang.readOnly = !view.editable || this.closed; // read-only (an example, a sealed note, a closed block): shown, never changed
     this.lang.addEventListener("change", () => this.setLang(this.lang.value.trim()));
     this.lang.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === "Escape") {
@@ -73,16 +82,18 @@ export class SnippetView implements NodeView {
   /** Convert shows on a Mermaid fence the note can change, when the app converts. */
   // (style, not `hidden`: the kit's .key sets its own display)
   shown() {
-    this.convert.style.display = this.mermaid() && this.view.editable && this.cells?.convert ? "" : "none";
+    this.convert.style.display =
+      this.mermaid() && this.view.editable && !this.closed && this.cells?.convert ? "" : "none";
   }
   mermaid() {
     return (this.node.attrs.params as string).split(/\s/)[0].toLowerCase() === "mermaid";
   }
   /** The fence in place of its drawing's image line, once the app has written the drawing (one undo step). */
   async toDrawing() {
+    if (!this.view.editable || this.closed) return;
     const target = await this.cells?.convert?.(this.node.textContent);
     const at = this.getPos();
-    if (!target || at === undefined || this.view.isDestroyed) return;
+    if (!target || at === undefined || this.view.isDestroyed || !this.view.editable || this.closed) return;
     const node = schema.nodes.embed.create({
       wiki: false,
       target,
@@ -116,15 +127,20 @@ export class SnippetView implements NodeView {
   }
   setLang(lang: string) {
     const at = this.getPos();
-    if (at === undefined || !this.view.editable || lang === this.node.attrs.params) return;
+    if (at === undefined || !this.view.editable || this.closed) {
+      this.lang.value = this.node.attrs.params as string; // refused: back to the block's language
+      return;
+    }
+    if (lang === this.node.attrs.params) return;
     this.view.dispatch(this.view.state.tr.setNodeMarkup(at, undefined, { ...this.node.attrs, params: lang }));
   }
-  update(node: Node) {
+  update(node: Node, decorations: readonly Decoration[] = []) {
     if (node.type !== schema.nodes.code_block || isToc(node)) return false; // a toctree is the Contents card
     const was = this.node;
     this.node = node;
-    if (document.activeElement !== this.lang) this.lang.value = node.attrs.params as string;
-    this.lang.readOnly = !this.view.editable;
+    this.closed = isClosed(decorations);
+    if (document.activeElement !== this.lang || this.closed) this.lang.value = node.attrs.params as string;
+    this.lang.readOnly = !this.view.editable || this.closed;
     if (node.attrs.params !== was.attrs.params || node.textContent !== was.textContent) this.place();
     this.shown();
     return true;

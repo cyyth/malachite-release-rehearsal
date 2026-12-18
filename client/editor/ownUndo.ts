@@ -25,36 +25,64 @@ import {
 import { towards } from "./mergeDoc.ts";
 
 // prosemirror-history's state, which it keeps to itself: `done` and `undone`, each a list of steps that take one change
-// back, with the maps of the changes that are no step of the history between them
-type Item = {
+// back, with the maps of the changes that are no step of the history between them. Live editing (livePlugin.ts) moves
+// these lists on when somebody else's steps come in under what was typed here.
+export type Item = {
   map: StepMap;
   step?: Step;
   selection?: SelectionBookmark;
+  /** How many items back (or, negative, ahead) the step is that takes this one's change back, or goes on again. */
+  mirrorOffset?: number;
   constructor: new (map: StepMap, step?: Step, selection?: SelectionBookmark, mirrorOffset?: number) => Item;
 };
-type Items = {
+export type Items = {
   length: number;
   get(i: number): Item;
   slice(from: number, to?: number): Items;
   append(more: Item[]): Items;
 };
-type Branch = {
+export type Branch = {
   items: Items;
   eventCount: number;
   remapping(from: number, to: number): Mapping;
+  /** The same list with `maps` between its steps: what came in that is no step of the history. */
+  addMaps(maps: StepMap[]): Branch;
   addTransform(tr: Transform, selection: SelectionBookmark, options: unknown, preserve: boolean): Branch;
+  /** The list moved on over a rebase: its last `count` steps were taken back, other steps came in, and they went on
+   *  again (the mirror of each step that took one back is where it went on). */
+  rebased(tr: { mapping: Mapping; steps: Step[]; docs: Node[] }, count: number): Branch;
   constructor: new (items: Items, eventCount: number) => Branch;
 };
-type Hist = {
+export type Hist = {
   done: Branch;
   undone: Branch;
-  constructor: new (done: Branch, undone: Branch, ranges: null, time: number, composition: number) => Hist;
+  /** Where the last changes were made, for telling what is one undo step with the next. */
+  prevRanges: number[] | null;
+  prevTime: number;
+  prevComposition: number;
+  constructor: new (done: Branch, undone: Branch, ranges: number[] | null, time: number, composition: number) => Hist;
 };
 
-const historyOf = (state: EditorState) => {
+export const historyOf = (state: EditorState) => {
   const plugin = state.plugins.find((p) => (p as unknown as { key: string }).key.startsWith("history$"));
   return plugin && { plugin, key: (plugin as unknown as { key: string }).key, hist: plugin.getState(state) as Hist };
 };
+
+/**
+ * The same list with what `tr` did between its steps, each as an item that is no step of the history. `mirrors`: the
+ * steps of `tr` that took back one of the others and were put on again, as pairs of their places in `tr`, the one
+ * taken back first. An item that took back a step knows where that went on again, so that a place inside what it
+ * took back is found again there, as when ProseMirror's history undoes a step.
+ */
+export function over(branch: Branch, tr: { mapping: Mapping }, mirrors: readonly number[]): Branch {
+  if (!branch.eventCount) return branch;
+  const Bare = branch.items.get(0).constructor;
+  const items = tr.mapping.maps.map((map, i) => {
+    const pair = mirrors.indexOf(i);
+    return pair >= 0 && pair % 2 === 0 ? new Bare(map, undefined, undefined, i - mirrors[pair + 1]) : new Bare(map);
+  });
+  return new branch.constructor(branch.items.append(items), branch.eventCount);
+}
 
 const isWord = (c: string | undefined) => !!c && /[\p{L}\p{N}_]/u.test(c);
 /** The character at `pos`; undefined: none, a node starts or ends there. */
@@ -133,9 +161,29 @@ function putBlock(tr: Transform, at: number, block: Node): boolean {
   return false;
 }
 
+// Live editing has exact step maps. Unlike a file merge we can tell which letters of a word
+// are ours, even if a peer typed inside it. Delete the surviving runs from right to left,
+// restoring any replaced text only once, at the leftmost run.
+export function undoRanges(original: ReplaceStep, mapping: Mapping) {
+  const runs: ReplaceStep[] = [];
+  let end = -1,
+    start = -1;
+  for (let p = original.to - 1; p >= original.from; p--) {
+    const at = mapping.mapResult(p, 1);
+    if (at.deleted) continue;
+    if (at.pos + 1 !== start) {
+      if (start >= 0) runs.push(new ReplaceStep(start, end, Slice.empty));
+      end = at.pos + 1;
+    }
+    start = at.pos;
+  }
+  if (start >= 0) runs.push(new ReplaceStep(start, end, original.slice));
+  return runs;
+}
+
 /** `step`, at `from` to `to` before `maps`, done to `tr` around what came in since. Returns the maps of doing the step
  *  as it is and then putting that back, the way its neighbours in the history count; null: nothing is done. */
-function around(tr: Transform, step: Step, original: Step, maps: Mapping): StepMap[] | null {
+function around(tr: Transform, step: Step, original: Step, maps: Mapping, exact: boolean): StepMap[] | null {
   if (step instanceof ReplaceAroundStep && original instanceof ReplaceAroundStep) {
     const { from, gapFrom, gapTo, to } = step;
     if (
@@ -145,6 +193,17 @@ function around(tr: Transform, step: Step, original: Step, maps: Mapping): StepM
       return null;
   }
   if (!(step instanceof ReplaceStep && original instanceof ReplaceStep)) return plainly(tr, step);
+  if (
+    exact &&
+    original.from < original.to &&
+    (!step.slice.size || step.slice.content.firstChild?.isText) &&
+    tr.doc.resolve(step.from).sameParent(tr.doc.resolve(step.to)) &&
+    tr.doc.resolve(step.from).parent.isTextblock
+  ) {
+    const runs = undoRanges(original, maps);
+    for (const run of runs) tr.step(run);
+    return runs.map((run) => run.getMap());
+  }
   const { doc } = tr,
     range: Range = { from: step.from, to: step.to },
     holes = cameIn(doc, original.from, original.to, maps, range);
@@ -217,6 +276,7 @@ const plainly = (tr: Transform, step: Step): StepMap[] | null =>
 /** The newest change of `branch` taken back, as prosemirror-history's popEvent does it when others' changes are kept. */
 function pop(branch: Branch, state: EditorState) {
   const { items } = branch;
+  const exact = state.plugins.some((p) => p.spec.historyPreserveItems);
   let end = items.length;
   while (!items.get(end - 1).selection) end--;
   end--;
@@ -237,7 +297,7 @@ function pop(branch: Branch, state: EditorState) {
     before.push(new Bare(item.map));
     const since = maps.slice(mapFrom),
       step = item.step.map(since),
-      done = step && around(tr, step, item.step, since);
+      done = step && around(tr, step, item.step, since, exact);
     mapFrom--;
     done?.forEach((map, n) => {
       after.push(new Bare(map, undefined, undefined, n ? undefined : after.length + before.length));

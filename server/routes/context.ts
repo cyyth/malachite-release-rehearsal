@@ -5,6 +5,7 @@ import type http from "node:http";
 import type { Edits } from "../edits.ts";
 import type { FlushHistory, History } from "../history.ts";
 import type { Example, Hub } from "../hub.ts";
+import type { Live } from "../live.ts";
 import type { Index } from "../noteIndex.ts";
 import type { Sessions } from "../sessions.ts";
 
@@ -17,6 +18,8 @@ export type Open = {
   history: History;
   /** Whose edit is whose, when others are on the hub too (`--share`). */
   edits?: Edits;
+  /** The live notes of this hub, when it is the one shared (live.ts). */
+  live?: Live;
   /** The idle version timer, committed now: a version id, or null when nothing changed. */
   flushHistory: FlushHistory;
   /** A version now, that has the file `rel` as it is (none: whatever changed); a refusal that says why there is none. */

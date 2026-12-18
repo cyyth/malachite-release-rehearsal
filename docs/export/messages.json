@@ -2149,6 +2149,22 @@
       "fix": "Split it; a note's text this large belongs in files beside it."
     },
     {
+      "id": "malachite.msg.live-off",
+      "level": "error",
+      "from": "server",
+      "title": "live editing isn't on for this hub",
+      "meaning": "Live editing works in a hub that is shared with others, on the computer that shares it and on theirs. This hub isn't shared, or another one is open on that computer now.",
+      "fix": "Nothing to do; its notes are saved as they always were."
+    },
+    {
+      "id": "malachite.msg.live-too-many",
+      "level": "error",
+      "from": "server",
+      "title": "too many changes at once",
+      "meaning": "A window sent more in ten seconds than a person typing could. What it typed waits, and goes when the rest has.",
+      "fix": "Nothing to do; the text catches up by itself. If it comes without typing, reload the page."
+    },
+    {
       "id": "malachite.msg.restore-unsafe",
       "level": "error",
       "from": "server",

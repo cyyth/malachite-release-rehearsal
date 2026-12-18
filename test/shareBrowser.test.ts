@@ -18,15 +18,17 @@ const MOD = CTRL === "⌘" ? "Meta" : "Control";
 const NAME = "hub.test";
 const here = skip || (process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it");
 
-async function setup(cells = false) {
+async function setup(cells = false, logMax?: number) {
   const tmp = tempDir("mlc-shared-");
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_shared", name: "lab" });
   const file = path.join(hub, "a.md");
   fs.writeFileSync(file, NOTE);
+  fs.writeFileSync(path.join(hub, "Lab notes.md"), "# Lab notes\n\n- first sample\n- second sample\n");
   fs.writeFileSync(path.join(hub, "fit.jl"), "fit = 2\n");
   fs.writeFileSync(path.join(hub, "page.html"), "<p>hi</p>\n");
   const app = await startApp(hub, {
     tmp,
+    live: { logMax },
     share: { at: [{ ip: "127.0.0.2", name: NAME }], cells },
     args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.2`],
   });
@@ -61,7 +63,7 @@ const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
 
-test("two people on one note: the other's edit shows in two seconds, the caret and undo stay one's own", {
+test("two people on one note: the other's edit shows as they type, the caret and undo stay one's own", {
   skip: here,
   timeout: 120_000,
 }, async () => {
@@ -83,7 +85,7 @@ test("two people on one note: the other's edit shows in two seconds, the caret a
     const stopped = Date.now();
     await shows(b, "alpha line from A");
     const took = Date.now() - stopped;
-    assert.ok(took < 2500, `A's words showed to B ${took} ms after the last key`);
+    assert.ok(took < 1500, `A's words showed to B ${took} ms after the last key`);
     await type(b, " on"); // B never clicked again
     await waitForFile(t.file, (s) => s.includes("alpha line from A\n") && s.includes("beta line from B on\n"), 10_000);
     await shows(a, "beta line from B on");
@@ -127,8 +129,8 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
     // B types without a pause, B's saves held: Ada's paragraph is saved first, and comes in between
     let go = () => {};
     const held = new Promise<void>((r) => (go = r));
-    await b.route(/\/api\/note\?/, async (r) => {
-      if (r.request().method() === "PUT") await held;
+    await b.route("**/api/live/steps", async (r) => {
+      if (r.request().method() === "POST") await held;
       await r.continue();
     });
     await at(b, "middle line");
@@ -142,7 +144,7 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
     await type(a, "Ada's paragraph");
     await has("Ada's paragraph");
     go();
-    await has("Ada's paragraph", "Grace's paragraph", "alpha line two", "middle line one");
+    await has("Ada's paragraph", "Grace's paragraph", " two", "middle line one");
     await shows(b, "Ada's paragraph");
     const all = fs.readFileSync(t.file, "utf8");
     const keys = async (key: string, until: (s: string) => boolean) => {
@@ -185,29 +187,475 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
   }
 });
 
-test("two people on one line: nobody's words go until one of them says which stay", {
-  skip: here,
-  timeout: 90_000,
-}, async () => {
+test("two people on one line see both insertions, then undo their own", { skip: here, timeout: 60000 }, async () => {
   const t = await setup();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
     await at(a, "middle line");
     await at(b, "middle line");
-    await Promise.all([type(a, " from A"), type(b, " from B")]);
-    const asked = await Promise.any(
-      [a, b].map((p) =>
-        question(p)
-          .waitFor({ timeout: 10_000 })
-          .then(() => p),
-      ),
+    await Promise.all([a.keyboard.insertText(" from A"), b.keyboard.insertText(" from B")]);
+    for (const p of [a, b]) {
+      await shows(p, "from A");
+      await shows(p, "from B");
+      assert.equal(await question(p).count(), 0);
+    }
+    await b.keyboard.press(MOD + "+z");
+    for (const p of [a, b]) await shows(p, "middle line from A");
+    await waitForFile(t.file, (s) => s.includes("middle line from A\n"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+// Let the server answer the join, but hold the response while the stream runs ahead.
+async function holdJoin(page: Page) {
+  await page.addInitScript(() => {
+    const request = window.fetch;
+    window.fetch = async (...args) => {
+      const reply = await request(...args);
+      if (String(args[0]) === "/api/live/join" && reply.ok) {
+        document.documentElement.dataset.joinVersion = String((await reply.clone().json()).version);
+        await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+      }
+      return reply;
+    };
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener("message", (e) => {
+          const event = JSON.parse(e.data);
+          if (event.type === "live-saved" && event.path === "a.md")
+            document.documentElement.dataset.savedVersion = String(event.version);
+        });
+      }
+    };
+  });
+  await page.reload();
+}
+
+test("Grace never sees saved on stale text while the first join waits behind a save", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    fs.writeFileSync(t.file, NOTE.replace("middle line", "gamma"));
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await b.addInitScript(() => {
+      new MutationObserver(() => {
+        const text = document.querySelector<HTMLElement>(".pm-doc")?.innerText;
+        const status = document.querySelector<HTMLElement>(".crumb .row-end > span")?.innerText;
+        if (text?.includes("beta line") && !text.includes("gamma peer") && status === "saved")
+          document.documentElement.dataset.staleSaved = "yes";
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    await holdJoin(b);
+    await b.locator('html[data-join-version="0"]').waitFor();
+    await shows(b, "beta line");
+    await at(a, "gamma");
+    await a.keyboard.insertText(" peer");
+    await b.locator('html[data-saved-version="1"]').waitFor();
+    await b.waitForTimeout(2500);
+    assert.doesNotMatch(await b.locator(".pm-doc").innerText(), /gamma peer/);
+    const saved = b.locator(".crumb").getByText("saved", { exact: true });
+    assert.equal(await saved.isVisible(), false);
+    await b.evaluate(() => window.dispatchEvent(new Event("release")));
+    await shows(b, "gamma peer");
+    await saved.waitFor();
+    assert.equal(await b.locator("html[data-stale-saved]").count(), 0);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("a late join gets empty lines and overtaking edits, and a pending undo goes around a peer's letter", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada");
+    await at(a, "alpha line");
+    const split = a.waitForResponse("**/api/live/steps");
+    await a.keyboard.press("Enter");
+    await split;
+    await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    const b = await t.person("Grace");
+    await holdJoin(b);
+    await b.locator("html[data-join-version]").waitFor();
+    await at(a, "middle line");
+    await a.keyboard.insertText(" peer");
+    await b.locator("html[data-saved-version]").waitFor();
+    await b.evaluate(() => window.dispatchEvent(new Event("release")));
+    await shows(b, "middle line peer");
+    await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    await at(b, "beta line");
+    await b.keyboard.insertText("!");
+    await shows(a, "beta line!");
+    await at(a, "beta line!");
+    await a.keyboard.insertText("abc");
+    await shows(b, "beta line!abc");
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await a.route("**/api/live/steps", async (r) => {
+      await held;
+      await r.continue();
+    });
+    await a.keyboard.press(MOD + "+z");
+    await at(b, "beta line!abc");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.insertText("X");
+    await shows(a, "beta line!X");
+    release();
+    await shows(b, "beta line!X");
+    await waitForFile(t.file, (s) => s.includes("beta line!X\n") && s.includes("middle line peer\n"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("undoing a replacement around a peer's letter restores the original once", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await at(a, "beta line");
+    await a.keyboard.press("Shift+Home");
+    await a.keyboard.insertText("abc");
+    await shows(b, "abc");
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await a.route("**/api/live/steps", async (r) => {
+      await held;
+      await r.continue();
+    });
+    await a.keyboard.press(MOD + "+z");
+    await at(b, "abc");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.press("ArrowLeft");
+    await b.keyboard.insertText("X");
+    await shows(a, "beta lineX");
+    release();
+    await shows(b, "beta lineX");
+    await waitForFile(t.file, NOTE.replace("beta line", "beta lineX"));
+    await a.keyboard.press(MOD + "+Shift+z");
+    await shows(b, "aXbc");
+    await waitForFile(t.file, NOTE.replace("beta line", "aXbc"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("typing while an older version is being kept reaches the peer and disk", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await a.route("**/api/live/{steps,keep}", async (r) => {
+      await held;
+      await r.continue();
+    });
+    const sending = a.waitForRequest("**/api/live/steps"),
+      keeping = a.waitForRequest("**/api/live/keep");
+    await at(a, "alpha line");
+    await a.keyboard.insertText(" old");
+    await sending;
+    fs.writeFileSync(t.file, NOTE.replace("alpha line", "other line"));
+    await keeping;
+    await at(a, "beta line");
+    await a.keyboard.insertText(" new");
+    release();
+    for (const p of [a, b]) {
+      await shows(p, "beta line new");
+      await shows(p, "other line");
+    }
+    await waitForFile(t.file, (s) => s.includes("beta line new\n") && s.includes("other line\n"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("the replacement waits for a second keep before showing saved", { skip: here, timeout: 60_000 }, async () => {
+  const t = await setup();
+  try {
+    let releaseFirst!: () => void, releaseSecond!: () => void;
+    const a = await t.person("Ada"),
+      b = await t.person("Grace"),
+      first = new Promise<void>((done) => (releaseFirst = done)),
+      second = new Promise<void>((done) => (releaseSecond = done));
+    await a.route("**/api/live/{steps,keep}", async (r) => {
+      const { text } = r.request().postDataJSON();
+      await (text?.includes("beta line new") ? second : first);
+      await r.continue();
+    });
+    const sending = a.waitForRequest("**/api/live/steps"),
+      keeping = a.waitForRequest("**/api/live/keep");
+    await at(a, "alpha line");
+    await a.keyboard.insertText(" old");
+    await sending;
+    fs.writeFileSync(t.file, "# Elsewhere\n");
+    await keeping;
+    await shows(b, "Elsewhere");
+    await at(a, "beta line");
+    await a.keyboard.insertText(" new");
+    const again = a.waitForRequest("**/api/live/keep");
+    releaseFirst();
+    assert.match((await again).postDataJSON().text, /beta line new/);
+    await shows(a, "Elsewhere");
+    await a.locator(".crumb").getByText("not saved", { exact: true }).waitFor();
+    releaseSecond();
+    await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(fs.readFileSync(t.file, "utf8"), "# Elsewhere\n");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+for (const restart of [true, false])
+  test(`an accepted edit survives a lost reply and a peer edit across ${restart ? "restart" : "log truncation"}`, {
+    skip: here,
+    timeout: 90_000,
+  }, async () => {
+    const t = await setup(false, 1);
+    let next: ReturnType<typeof serve> | undefined;
+    try {
+      const a = await t.browser.newPage();
+      a.on("pageerror", (e) => t.errors.push(String(e)));
+      await a.addInitScript(() => {
+        // A browser can leave the old stream open briefly after going offline. Start the
+        // delayed join on the replacement stream so that it hears the next edit and save.
+        let listening!: () => void;
+        const reconnected = new Promise<void>((done) => (listening = done));
+        const request = window.fetch,
+          data = () => document.documentElement.dataset;
+        window.fetch = async (...args) => {
+          if (String(args[0]) === "/api/live/join" && data().accepted) await reconnected;
+          const reply = await request(...args);
+          if (String(args[0]) === "/api/live/steps" && reply.ok && !data().accepted) {
+            data().accepted = String(JSON.parse(String(args[1]?.body)).epoch);
+            await new Promise<void>((done) => window.addEventListener("lose", () => done(), { once: true }));
+            throw new TypeError("lost reply");
+          }
+          if (String(args[0]) === "/api/live/join" && reply.ok && data().accepted && !data().joinedAgain) {
+            data().joinedAgain = String((await reply.clone().json()).epoch);
+            await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+          }
+          return reply;
+        };
+        window.EventSource = class extends EventSource {
+          constructor(url: string | URL, options?: EventSourceInit) {
+            super(url, options);
+            window.addEventListener("lose", () => this.close(), { once: true });
+            this.addEventListener("message", (e) => {
+              const event = JSON.parse(e.data);
+              if (data().accepted && event.type === "joined") listening();
+              if (data().joinedAgain && event.type === "live-saved" && event.path === "a.md")
+                data().savedVersion = String(event.version);
+            });
+          }
+        };
+      });
+      await a.goto(t.url + "?open=a.md");
+      const saved = a.locator(".crumb").getByText("saved", { exact: true });
+      await saved.waitFor();
+      const changed = NOTE.replace("middle line", "replacement paragraph");
+      fs.writeFileSync(t.file, changed);
+      await shows(a, "replacement paragraph");
+      let b = restart ? undefined : await t.person("Grace");
+      await at(a, "alpha line");
+      await a.keyboard.insertText(" arrived");
+      await a.locator('html[data-accepted="2"]').waitFor();
+      const arrived = changed.replace("alpha line", "alpha line arrived");
+      await waitForFile(t.file, arrived);
+      await a.context().setOffline(true);
+      await a.evaluate(() => window.dispatchEvent(new Event("lose")));
+      await a.locator(".crumb").getByText("not sent").waitFor();
+      await a.locator(".live-offline").waitFor();
+      if (!b) {
+        const port = Number(new URL(t.url).port),
+          closed = new Promise((r) => t.server.close(r));
+        t.server.closeAllConnections();
+        await closed;
+        next = serve(t.hub, port, new Control(path.join(path.dirname(t.hub), "none.sock"), false), undefined, {
+          share: t.share!.to,
+        });
+        await new Promise((r) => next!.server.once("listening", r));
+        await next.share!.listen(port);
+        b = await t.person("Grace");
+      }
+      await at(b, "beta line");
+      await b.keyboard.insertText(" peer");
+      const peer = arrived.replace("beta line", "beta line peer");
+      await waitForFile(t.file, peer);
+      await a.context().setOffline(false);
+      await a.locator(`html[data-joined-again="${restart ? 1 : 2}"]`).waitFor();
+      await at(b, "replacement paragraph");
+      await b.keyboard.insertText(" later");
+      await a.locator(`html[data-saved-version="${restart ? 2 : 3}"]`).waitFor();
+      assert.equal(await saved.isVisible(), false);
+      await a.evaluate(() => window.dispatchEvent(new Event("release")));
+      await shows(a, "replacement paragraph later");
+      await shows(a, "beta line peer");
+      await saved.waitFor();
+      await waitForFile(t.file, peer.replace("replacement paragraph", "replacement paragraph later"));
+      for (const p of [a, b]) assert.doesNotMatch(await p.locator(".pm-doc").innerText(), /arrived arrived/);
+      assert.deepEqual(t.errors, []);
+    } finally {
+      if (next) {
+        await t.browser.close();
+        const closed = new Promise((r) => next!.server.close(r));
+        next.server.closeAllConnections();
+        await closed;
+      }
+      await t.close();
+    }
+  });
+
+test("an accepted request with a lost reply stays on disk once after the last window leaves and a peer edits", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada");
+    await a.evaluate(() => {
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        const reply = await request(...args);
+        if (String(args[0]) === "/api/live/steps" && reply.ok) {
+          window.fetch = request;
+          const { window: id, path } = JSON.parse(String(args[1]?.body));
+          await request("/api/live/leave", { ...args[1], body: JSON.stringify({ window: id, path }) });
+          await new Promise<void>((done) => window.addEventListener("lose", () => done(), { once: true }));
+          throw new TypeError("lost reply");
+        }
+        return reply;
+      };
+    });
+    await at(a, "alpha line");
+    const left = a.waitForResponse("**/api/live/leave");
+    await a.keyboard.insertText(" arrived");
+    await left;
+    await a.context().setOffline(true);
+    await a.evaluate(() => window.dispatchEvent(new Event("lose")));
+    await a.locator(".crumb").getByText("not sent").waitFor();
+    const b = await t.person("Grace");
+    await at(b, "beta line");
+    await b.keyboard.insertText(" peer");
+    await waitForFile(t.file, (s) => s.includes("beta line peer\n"));
+    await a.context().setOffline(false);
+    await shows(a, "beta line peer");
+    await a.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(
+      fs.readFileSync(t.file, "utf8"),
+      NOTE.replace("alpha line", "alpha line arrived").replace("beta line", "beta line peer"),
     );
-    const [mine, theirs] = asked === a ? ["from A", "from B"] : ["from B", "from A"];
-    await waitForFile(t.file, (s) => s.includes(`middle line ${theirs}`), 10_000);
-    await shows(asked, `middle line ${mine}`);
-    await question(asked).getByRole("button", { name: "Keep mine" }).click();
-    for (const p of [a, b]) await shows(p, `middle line ${mine}`);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("people in the bar and Files, Edit source alone and together, follow to another note", {
+  skip: here,
+  timeout: 75000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await a.locator(".bar .pb-person.here", { hasText: "G" }).waitFor();
+    await a.locator('[data-path="a.md"] .file-people .here', { hasText: "G" }).waitFor();
+    await a.keyboard.press("ControlOrMeta+k");
+    await a.keyboard.type("Edit source");
+    await a.keyboard.press("Enter");
+    await a.locator(".crumb").getByText(/Grace/).waitFor();
+    await a.locator('.note .cm-content[aria-readonly="true"]').waitFor();
+    await at(b, "alpha line");
+    await type(b, " together");
+    await a.locator(".note .cm-content").getByText("alpha line together").waitFor();
+    await b.locator('.file-row[data-path="Lab notes.md"]').click();
+    await shows(b, "first sample");
+    await a.locator(".bar .pb-person.away", { hasText: "G" }).waitFor();
+    await a.locator('[data-path="Lab notes.md"] .file-people .away').waitFor();
+    await a.locator('.note .cm-content:not([aria-readonly="true"])').click();
+    await a.keyboard.press("ControlOrMeta+End");
+    await a.keyboard.insertText("\nAlone\n");
+    await waitForFile(t.file, (s) => s.includes("Alone"));
+    // A second window of the same signed-in person loses its stream before opening a note.
+    await b.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          const stream = new EventSource("/events?window=grace-window-2");
+          stream.onmessage = (e) => {
+            if (JSON.parse(e.data).type === "joined") {
+              stream.close();
+              done();
+            }
+          };
+        }),
+    );
+    await a.getByRole("button", { name: "People" }).click();
+    const people = a.getByRole("menu", { name: "People" });
+    assert.equal(await people.locator(".menu-head").count(), 0);
+    await people.getByRole("menuitem", { name: /Grace.*Disconnected.*In the hub/, disabled: true }).waitFor();
+    await people.getByRole("menuitem", { name: /Grace · Lab notes\.md/, disabled: false }).click();
+    await shows(a, "first sample");
+    await at(a, "first sample");
+    await type(a, " A");
+    await shows(b, "first sample A");
+    await at(b, "Lab notes");
+    await type(b, " B");
+    await shows(a, "Lab notes B");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("offline typing stays in the note while blocks are closed, then rejoins the other window", {
+  skip: here,
+  timeout: 60000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    await a.locator(".bar .pb-person.here", { hasText: "G" }).waitFor();
+    await at(b, "beta line");
+    await b.context().setOffline(true);
+    await b.locator(".pm-code.pm-closed .pm-lang[readonly]").waitFor();
+    await b.locator(".live-offline").waitFor();
+    await type(b, " offline");
+    await b.locator(".crumb").getByText("not sent").waitFor();
+    await shows(b, "beta line offline");
+    await at(a, "alpha line");
+    await type(a, " online");
+    await b.context().setOffline(false);
+    for (const p of [a, b]) {
+      await shows(p, "beta line offline");
+      await shows(p, "alpha line online");
+    }
+    await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(await b.locator(".pm-closed").count(), 0);
+    await waitForFile(t.file, (s) => s.includes("offline") && s.includes("online"));
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
@@ -343,6 +791,92 @@ test("who edited shows in Versions and in History, and a name is only text there
   }
 });
 
+for (const fault of ["file", "folder", "full disk"]) {
+  test(`a failed live save survives joining and reloading, then clears in both windows: ${fault}`, {
+    skip: here || (fault === "folder" && process.getuid?.() === 0 && "root can still write the folder"),
+    timeout: 60_000,
+  }, async () => {
+    const t = await setup();
+    const rename = fs.renameSync;
+    const repair = () => {
+      fs.renameSync = rename;
+      fs.chmodSync(t.hub, 0o755);
+      if (fs.existsSync(t.file)) fs.chmodSync(t.file, 0o644);
+    };
+    try {
+      const a = await t.person("Ada");
+      const old = NOTE.replace("middle line", "middle line OLD");
+      await at(a, "middle line");
+      await type(a, " OLD");
+      await waitForFile(t.file, old);
+      await a.reload(); // Versions now has a restore target
+      await shows(a, "middle line OLD");
+      if (fault === "file") fs.chmodSync(t.file, 0o444);
+      else if (fault === "folder") fs.chmodSync(t.hub, 0o555);
+      else
+        fs.renameSync = (from, to) => {
+          if (to === t.file)
+            throw Object.assign(new Error("No space left on device"), { code: "ENOSPC", syscall: "rename" });
+          rename(from, to);
+        };
+      const held = async (page: Page) => {
+        await shows(page, "alpha line PENDING");
+        const head = page.locator(".crumb").getByText("not saved", { exact: true });
+        await head.waitFor({ timeout: 8000 });
+        const why = (await head.getAttribute("title")) ?? "";
+        assert.match(why, fault === "file" ? /read-only/ : fault === "folder" ? /permission/ : /disk is full/);
+        assert.equal(fs.readFileSync(t.file, "utf8"), old);
+        return why;
+      };
+      await at(a, "alpha line");
+      await type(a, " PENDING");
+      const why = await held(a);
+      const b = await t.person("Grace");
+      assert.equal(await held(b), why);
+      await b.reload();
+      assert.equal(await held(b), why);
+      // Grace didn't type anything. Her Save and Delete must still check the pending text.
+      const refused = async (page: Page, act: () => Promise<void>) => {
+        const answer = page.waitForResponse("**/api/live/save", { timeout: 5000 });
+        await act();
+        assert.deepEqual(await (await answer).json(), { saved: false, why });
+        assert.equal(await held(page), why);
+        assert.equal(await page.locator(".toast.failed").count(), 1);
+      };
+      await refused(b, () => b.keyboard.press(`${MOD}+s`));
+      await refused(a, () => a.getByRole("button", { name: "Close a", exact: true }).click());
+      const file = b.locator('.file-row[data-path="a.md"]');
+      await file.click();
+      await refused(b, () => file.press("Delete"));
+      await a.locator(".panel .ver").getByRole("button", { name: "Restore" }).first().click({ timeout: 3000 });
+      const dialog = a.getByRole("dialog", { name: /^Restore a.md/ });
+      await refused(a, () => dialog.getByRole("button", { name: "Restore this version" }).click());
+      await a.locator(".toast.failed", { hasText: "Nothing was restored" }).waitFor();
+      await dialog.getByRole("button", { name: "Cancel" }).click({ timeout: 3000 });
+      await dialog.waitFor({ state: "detached" });
+      // Persistence in another window also ends a pending Save changes question, without closing the note.
+      await a.getByRole("menubar").getByRole("menuitem", { name: "File", exact: true }).click();
+      await a.getByRole("menuitem", { name: /^Close file/ }).click();
+      const question = a.getByRole("dialog", { name: /^Save changes to/ });
+      await question.waitFor({ timeout: 3000 });
+      repair();
+      if (fault !== "folder") await b.keyboard.press(`${MOD}+s`); // otherwise the server retries on its timer
+      await waitForFile(t.file, old.replace("alpha line", "alpha line PENDING"));
+      await question.waitFor({ state: "detached", timeout: 3000 });
+      for (const page of [a, b]) {
+        await page.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+        await page.locator(".toast").getByText("Saved", { exact: true }).waitFor({ timeout: 3000 });
+        assert.equal(await page.locator(".toast.failed").count(), 0);
+        await shows(page, "alpha line PENDING");
+      }
+      assert.deepEqual(t.errors, []);
+    } finally {
+      repair();
+      await t.close();
+    }
+  });
+}
+
 test("a restore that can't be done says why, and what is typed stays: a full disk, a read-only file", {
   skip: here,
   timeout: 90_000,
@@ -364,9 +898,9 @@ test("a restore that can't be done says why, and what is typed stays: a full dis
     await at(a, "alpha line");
     await type(a, " one");
     await waitForFile(t.file, (s) => s.includes("alpha line one"), 10_000);
-    const checkpoint = () =>
-      a.evaluate(async () => (await fetch("/api/versions/checkpoint", { method: "POST", body: "{}" })).json());
-    assert.ok((await checkpoint()).id);
+    // The live write already made its version.
+    const first = await a.evaluate(async () => (await fetch("/api/versions?path=a.md")).json());
+    assert.equal(first.versions[0].author, "Ada");
     await a.reload();
     const restore = async () => {
       await a.locator(".panel .ver").getByRole("button", { name: "Restore" }).first().click();
@@ -435,11 +969,11 @@ test("Malachite started again on the computer that shares the hub: sign in again
     const a = await t.person("Ada"),
       port = Number(new URL(t.url).port);
     await at(a, "alpha line");
-    await type(a, " typed late");
+    await a.keyboard.insertText(" typed late");
     const closed = new Promise((r) => t.server.close(r));
     t.server.closeAllConnections();
     await closed;
-    await a.getByRole("dialog", { name: "Malachite isn't answering" }).waitFor({ timeout: 10_000 });
+    await a.locator(".live-offline").waitFor({ timeout: 10_000 });
     assert.ok(!fs.readFileSync(t.file, "utf8").includes("typed late"));
     next = serve(t.hub, port, new Control(path.join(path.dirname(t.hub), "none.sock"), false), undefined, {
       share: t.share!.to,
@@ -479,17 +1013,24 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
 }, async () => {
   const t = await setup();
   try {
-    // a page whose event stream isn't there to tell it hears it by its next save
+    // Without an event stream Grace learns of the sign-out on joining the note.
+    // Hold that request until she has typed so the dialog can't interrupt her keystrokes.
     const deaf = await t.person("Grace");
-    await deaf.route("**/events", (r) => r.fulfill({ status: 401, json: { error: "sign in first" } }));
+    await deaf.route("**/events?*", (r) => r.fulfill({ status: 401, json: { error: "sign in first" } }));
+    let allowJoin = () => {};
+    const join = new Promise<void>((done) => (allowJoin = done));
+    await deaf.route("**/api/live/join", async (r) => {
+      await join;
+      await r.continue();
+    });
     await deaf.reload();
     await shows(deaf, "alpha line");
     const a = await t.person("Ada");
     // Ada's save is on its way when the new code comes
     let coded = () => {};
     const code = new Promise<void>((done) => (coded = done));
-    await a.route(/\/api\/note\?/, async (r) => {
-      if (r.request().method() === "PUT") await code;
+    await a.route("**/api/live/steps", async (r) => {
+      if (r.request().method() === "POST") await code;
       await r.continue();
     });
     await at(a, "alpha line");
@@ -499,6 +1040,7 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
     const again = { name: "Sign in again" };
     await at(deaf, "middle line");
     await type(deaf, " unheard");
+    allowJoin();
     await deaf.getByRole("dialog", again).waitFor({ timeout: 10_000 });
     await shows(deaf, "middle line unheard");
     const gone = a.getByRole("dialog", again);

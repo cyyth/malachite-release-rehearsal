@@ -1183,6 +1183,16 @@
       "title": "too large"
     },
     {
+      "id": "malachite.msg.live-off",
+      "kind": "message",
+      "title": "live editing isn't on for this hub"
+    },
+    {
+      "id": "malachite.msg.live-too-many",
+      "kind": "message",
+      "title": "too many changes at once"
+    },
+    {
       "id": "malachite.msg.restore-unsafe",
       "kind": "message",
       "title": "Nothing was restored: this version holds a path that can't safely be written: {path}"

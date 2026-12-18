@@ -9,6 +9,9 @@ body { background: var(--surface-ground); color: var(--text); font: var(--size-s
    wrapped round the work, which sits in the kit's bay */
 .win { height: 100%; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; grid-template-rows: var(--bar-height) 1fr; padding: 0 var(--gutter) var(--gutter) 0; }
 .win > .bar { grid-column: 1 / -1; }
+/* Leave Versions on the right and the restore dialog's actions within reach during a failed save. */
+.win[data-save-notice] > .toasts { left: var(--gutter); margin-inline: auto; }
+body:has(.restore-diff-dialog) .win[data-save-notice] > .toasts { top: var(--gutter); bottom: auto; }
 /* the keys at a row's right end (the path line, a cell's head, the Views bar) */
 .row-end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
 .pages { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
@@ -658,3 +661,6 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 .unsaved-text { margin-top: 10px; }
 .unsaved-text > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; font: var(--size-2xs) var(--font-mono); overflow-wrap: anywhere; }
 .unsaved-text textarea { box-sizing: border-box; width: 100%; height: 22vh; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-ground); color: var(--text); font: var(--size-xs)/1.5 var(--font-mono); }
+
+.live-offline { position: fixed; bottom: var(--gutter); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-raised); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-md); z-index: 10; }
+.pm-doc .pm-closed { pointer-events: none; opacity: .65; }

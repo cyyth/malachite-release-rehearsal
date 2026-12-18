@@ -13,7 +13,8 @@ import { SITE_ROUTE, serveSite } from "./site.ts";
 import { Control, ControlError } from "./control.ts";
 import { Index } from "./noteIndex.ts";
 import { NoSession, Sessions } from "./sessions.ts";
-import { Edits, LINES } from "./edits.ts";
+import { Edits, FILES, LINES } from "./edits.ts";
+import { Live, type LiveTimes } from "./live.ts";
 import { kept, notKept as notWritten } from "./kept.ts";
 import { History, plainGit } from "./history.ts";
 import { Hub, HubError, isViewPath, launched } from "./hub.ts";
@@ -25,6 +26,7 @@ import { ANSWERED, type Ctx, type Handler, type HubCtx, type Open, Reply, type W
 import { cellRoutes } from "./routes/cellRoutes.ts";
 import { workspaceRoutes } from "./routes/workspaceRoutes.ts";
 import { fileRoutes } from "./routes/fileRoutes.ts";
+import { liveRoutes } from "./routes/liveRoutes.ts";
 import { hubRoutes } from "./routes/hubRoutes.ts";
 import { exampleRoutes } from "./routes/exampleRoutes.ts";
 import { makeRoutes } from "./routes/makeRoutes.ts";
@@ -46,9 +48,12 @@ const IN_HUB = new Map(
     ...readerRoutes,
     ...siteRoutes,
     ...fileRoutes,
+    ...liveRoutes,
   }),
 );
 const UPLOAD_MAX = 2 ** 31; // 2 GiB: a video from a lab camera, not a disk image
+/** A live request's JSON (live.ts): steps made in one go, never a whole hub. */
+const LIVE_MAX = 8 << 20;
 /** How long the files stay still before an idle version: a burst of edits is one version, not one per keystroke. */
 const HISTORY_IDLE_MS = 120_000;
 
@@ -56,7 +61,8 @@ export type { Workspace };
 
 /** `share`: the hub also on another address, for others (`--share`, share.ts). `ask`: a plain folder the page offers to make a hub (NotAHub) instead of making it one unasked. `historyIdleMs`:
  *  how long the hub's files must be still before the idle version (two minutes; the tests take less, so they need
- *  not wait). */
+ *  not wait). `writeMs`: how long after the last change a live note's file is written (the tests take less, so they
+ *  need not wait). `live`: the tests' own times and limits for it. */
 /** Which server an answer is from, and a request is for (the kit's SERVER_HEADER). */
 const SERVER_HEADER = "x-paperboat-server";
 
@@ -65,10 +71,17 @@ export function serve(
   port = DEFAULT_PORT,
   control = new Control(),
   ask?: string,
-  { historyIdleMs = HISTORY_IDLE_MS, share: to }: { historyIdleMs?: number; share?: ShareTo } = {},
+  {
+    historyIdleMs = HISTORY_IDLE_MS,
+    share: to,
+    writeMs,
+    live: times,
+  }: { historyIdleMs?: number; share?: ShareTo; writeMs?: number; live?: LiveTimes } = {},
 ) {
   const clients = new Set<http.ServerResponse>();
   let share: Share | undefined;
+  let shared: Share | undefined; // the same, for what was made before it
+  let live: Live | undefined;
   const emit = (e: Record<string, unknown>) => {
     const s = `data: ${JSON.stringify(e)}\n\n`;
     for (const c of clients) c.write(s);
@@ -203,6 +216,9 @@ export function serve(
         // what changed, with its items: the page patches its tree and index instead of asking for them again
         // a views/ that comes back while the hub is open (a sync from a computer with 0.7.3): its views move now,
         // not at the next open, so none is listed twice
+        // a live note's file that changed is another program's or a route's: the note is read again (live.ts)
+        const l = live;
+        if (l && shared?.root === real(hub.root) && changed.some((p) => l.has(p))) l.settle();
         const old = changed.some((p) => p === "views" || (isViewPath(p) && p.startsWith("views/")));
         const moved = old ? hub.moveViews() : [];
         emit({ type: "files", changed, ...index.apply(changed) });
@@ -220,6 +236,7 @@ export function serve(
       }, 120);
     });
     const close = () => {
+      if (live && shared?.root === real(hub.root)) live.close(); // what was typed in the live notes is written
       watcher.close();
       viewsWatcher.close();
       clearTimeout(viewsTimer);
@@ -240,7 +257,21 @@ export function serve(
       }
     };
     const holdSave = () => clearTimeout(saveTimer);
-    return { hub, history, edits, index, sessions, saveSoon, holdSave, flushHistory, keepNow, close };
+    return {
+      hub,
+      history,
+      edits,
+      index,
+      sessions,
+      saveSoon,
+      holdSave,
+      flushHistory,
+      keepNow,
+      close,
+      get live() {
+        return live && shared?.root === real(hub.root) ? live : undefined;
+      },
+    };
   };
 
   let cur: Open | null = null;
@@ -284,8 +315,12 @@ export function serve(
   /** Answers a request: this computer's own page's, or a `guest`'s, which share.ts has let in (its Host and Origin,
    *  its session, its route). */
   const answer = async (req: http.IncomingMessage, res: http.ServerResponse, guest?: Guest) => {
-    // a refusal as whoever asked may read it
-    const no = (status: number, r: { error: string; id?: string }) => send(res, status, guest ? guest.plain(r) : r);
+    // a refusal as whoever asked may read it; one that comes before the whole request was read ends the connection
+    // with it, since the rest of the body would be read as the next request
+    const no = (status: number, r: { error: string; id?: string }) => {
+      if (!req.complete) res.setHeader("connection", "close");
+      send(res, status, guest ? guest.plain(r) : r);
+    };
     try {
       const url = new URL(req.url ?? "/", "http://x");
       if (!guest) {
@@ -309,7 +344,11 @@ export function serve(
         res.write(": malachite\n\n");
         res.write(hello);
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        live?.open(res, url.searchParams.get("window"), null);
+        req.on("close", () => {
+          clients.delete(res);
+          live?.closed(res);
+        });
         return;
       }
       res.setHeader(SERVER_HEADER, serverId);
@@ -323,14 +362,23 @@ export function serve(
       // a file's bytes (a picture dropped in a note, an edited picture): before the JSON body is read
       if (req.method === "POST" && url.pathname === "/api/upload") {
         guest?.check(url, {});
-        const { hub, index, edits, flushHistory } = need();
+        const { hub, index, edits, flushHistory, live: l } = need();
         hub.writable();
-        const put = () => upload(req, hub, q("path"), url.searchParams.get("replace") === "1");
+        // only the file it uploads waits for the live notes: an upload may take minutes
+        const done = l?.hold([hub.rel(hub.resolve(q("path")))]);
+        const put = async () => {
+          try {
+            return await upload(req, hub, q("path"), url.searchParams.get("replace") === "1");
+          } finally {
+            done?.();
+          }
+        };
         const p = await (edits ? edits.change("POST /api/upload", undefined, flushHistory, put) : put());
         index.update(p);
         return send(res, 200, { path: p });
       }
-      const body = req.method === "GET" ? {} : await json(req);
+      const body =
+        req.method === "GET" ? {} : await json(req, url.pathname.startsWith("/api/live/") ? LIVE_MAX : undefined);
       guest?.check(url, body);
       const route = `${req.method} ${url.pathname}`;
       const c: Ctx = {
@@ -358,13 +406,25 @@ export function serve(
       const open = need(),
         inHub = IN_HUB.get(route);
       if (inHub) {
-        const run = async () => inHub({ ...c, ...open });
-        const { edits, flushHistory } = open;
+        const { edits, flushHistory, live: l } = open;
         const saved = LINES.get(route)?.(url, body);
-        return respond(res, await (edits ? edits.change(route, saved, flushHistory, run) : run()));
+        // a route that writes the hub's files waits for the live notes (live.ts): what was typed in them is written
+        // first, and one whose file the route changed is read again when it has run
+        // It starts before the change is recorded (edits.change), which reads the file it is made on.
+        const held =
+          l && (saved || FILES.has(route))
+            ? l.hold(saved ? [open.hub.rel(open.hub.resolve(String(saved.file ?? "")))] : undefined)
+            : undefined;
+        try {
+          const run = () => inHub({ ...c, ...open });
+          return respond(res, await (edits ? edits.change(route, saved, flushHistory, run) : run()));
+        } finally {
+          held?.();
+        }
       }
       return send(res, 404, refusal(say("malachite.msg.bad-request", { why: `no ${route}` })));
     } catch (e) {
+      if (res.destroyed || res.socket?.destroyed) return; // the window went away before the answer: nothing to say, and no error
       // a refusal names its catalogue message (shared/messages.ts): the page's toast offers Learn more on its page
       if (e instanceof HubError) return no(e.status, { error: e.message, id: e.id });
       if (e instanceof ControlError) return no(503, { error: e.message, id: e.id });
@@ -384,7 +444,22 @@ export function serve(
     }
   };
   const server = http.createServer((req, res) => void answer(req, res));
-  if (to) share = new Share(to, need().hub.root, { hello, hub: () => cur?.hub, isPage: (p) => !!distFile(p), answer });
+  if (to) {
+    live = new Live({
+      hub: () => (cur && shared && real(cur.hub.root) === shared.root ? cur.hub : undefined),
+      edits: () => (cur && shared && real(cur.hub.root) === shared.root ? cur.edits : undefined),
+      commit: () => cur?.flushHistory(),
+      writeMs,
+      ...times,
+    });
+    shared = share = new Share(to, need().hub.root, {
+      hello,
+      hub: () => cur?.hub,
+      isPage: (p) => !!distFile(p),
+      answer,
+      live,
+    });
+  }
 
   server.listen(port, "127.0.0.1");
   // settings.json changed (another app, the Launcher, another window): every page takes it at once
@@ -394,6 +469,7 @@ export function serve(
   server.on("close", () => {
     unwatch();
     clearInterval(alive);
+    live?.stop();
     share?.close();
     cur?.close();
     cur = null;
@@ -410,15 +486,16 @@ export function serve(
   };
 }
 
-function json(req: http.IncomingMessage): Promise<any> {
+function json(req: http.IncomingMessage, max = 32 << 20): Promise<any> {
   return new Promise((resolve, reject) => {
     let s = "";
     req.setEncoding("utf8");
     req.on("data", (d) => {
       s += d;
-      if (s.length > 32 << 20) {
+      if (s.length > max) {
+        // the rest isn't read: the refusal goes out at once, and the connection ends with it (answer's `no`)
+        req.pause();
         reject(new HubError(say("malachite.msg.too-large"), 413));
-        req.destroy();
       }
     });
     req.on("end", () => {

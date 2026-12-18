@@ -36,6 +36,7 @@ const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) =>
 export type PlainText = { path: string; text: string };
 
 export type HubLoadOf = {
+  live: (path: string) => boolean;
   /** Blocks' API and the source's view, as they are when the file is read again (useNoteEditing makes them later). */
   blocksApi: () => BlockApi | null;
   currentRef: RefObject<string | null>;
@@ -110,6 +111,8 @@ export function useHubLoad(o: HubLoadOf) {
     fromDisk,
     wsId,
   } = o;
+  const live = useRef(o.live);
+  live.current = o.live;
   const { setTabs, current, setCurrent, setPreview, setPinned } = useTabs();
   const { setTrashOpen, setHubAsk } = useDialogs();
   // a file to open once its hub is open: a deep link (/?open=<path in the hub>&mode=edit), a file opened from outside
@@ -201,7 +204,7 @@ export function useHubLoad(o: HubLoadOf) {
           // saved while it was on its way: what was read may be from before
           if (disk && onDisk(p) !== was) return load(p, true);
           const same = noteRef.current?.path === p;
-          if (disk && same) {
+          if (disk && same && !live.current(p)) {
             if (modeRef.current !== "blocks") {
               const v = liveView();
               if (v) takeText(v, n.text);

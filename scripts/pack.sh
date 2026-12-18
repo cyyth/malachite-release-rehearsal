@@ -18,9 +18,12 @@ cp node_modules/@paperboatlab/ui/{package.json,LICENSE} "$kit/"
 cp node_modules/@paperboatlab/ui/src/{trash-server,app-server,messages-server,write-server}.{js,d.ts} "$kit/src/"
 mkdir -p "$kit/src/annotate"
 cp node_modules/@paperboatlab/ui/src/annotate/shotRule.{js,d.ts} "$kit/src/annotate/"  # app-server's screenshot rule (writeShots)
+node scripts/pack-deps.ts "$top/node_modules"
 for m in $(grep -hE '^(import|export|\}).* from "[^"]+";?$|import\("[^"]+"\)' server/*.ts | grep -oE '"[^"]+"' | tr -d '"' | grep -v -e '^node:' -e '^\.' | sort -u); do
   (cd "$top/server" && node --input-type=module -e "await import('$m')") >&2 || { echo "pack.sh: the server imports $m, which the tarball lacks" >&2; exit 1; }
 done
+# Imports through shared/ must resolve in the unpacked app as well.
+(cd "$top" && node --input-type=module -e "await import('./server/main.ts')") >&2
 tar -czf "$top.tar.gz" -C "$out" "malachite-$v"
 rm -rf "$top"
 echo "$top.tar.gz"

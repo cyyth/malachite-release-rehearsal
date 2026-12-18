@@ -7,6 +7,7 @@ import { cellRoutes } from "../server/routes/cellRoutes.ts";
 import { exampleRoutes } from "../server/routes/exampleRoutes.ts";
 import { fileRoutes } from "../server/routes/fileRoutes.ts";
 import { hubRoutes } from "../server/routes/hubRoutes.ts";
+import { liveRoutes } from "../server/routes/liveRoutes.ts";
 import { makeRoutes } from "../server/routes/makeRoutes.ts";
 import { readerRoutes } from "../server/routes/readerRoutes.ts";
 import { siteRoutes } from "../server/routes/siteRoutes.ts";
@@ -23,6 +24,7 @@ const tables = {
   makeRoutes,
   fileRoutes,
   cellRoutes,
+  liveRoutes,
 };
 // what main.ts answers itself, outside the tables
 const OWN = ["GET page", "GET /events", "POST /api/upload", "GET /page/", "GET /site/"];

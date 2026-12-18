@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorState } from "prosemirror-state";
-import { parse as parseMarkdown, serialize } from "../client/editor/noteDocument.ts";
+import { parse as parseMarkdown, serialize } from "../shared/noteDocument.ts";
 import { roleViews, roles } from "../client/editor/roles.ts";
 import { itemsOf, keysOf, spansOf } from "../shared/reader/roles.ts";
 
