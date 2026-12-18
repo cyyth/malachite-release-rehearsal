@@ -18,8 +18,8 @@ import { type Hub, HubError } from "../server/hub.ts";
 import { Live, type LiveTimes } from "../server/live.ts";
 import { Reply } from "../server/routes/context.ts";
 import type { Who } from "../server/who.ts";
-import { schema } from "../shared/noteDocument.ts";
-import { type Key, type Sample, observeTyping, replayTyping } from "./typing.ts";
+import { parse, schema } from "../shared/noteDocument.ts";
+import { checkTypingNote, type Key, type Sample, observeTyping, replayTyping } from "./typing.ts";
 
 const NOTE = "alpha\n\nbeta\n\ngamma\n";
 const OTHER = "# B\n\nsecond\n";
@@ -1768,7 +1768,9 @@ for (const when of ["mid-word", "after restart"]) {
           by,
           word,
           char,
+          block: head.index(0),
           left: head.parent.textContent.slice(0, head.parentOffset),
+          right: head.parent.textContent.slice(head.parentOffset),
           after: capture.count(),
         });
         w.session.apply(w.session.state.tr.insertText(char));
@@ -1861,6 +1863,12 @@ for (const when of ["mid-word", "after restart"]) {
     const n = keys.length - 6,
       first = keys.findIndex((k) => k.word === "owner31;");
     const key = keys[n];
+    assert.equal(key.left, " ada35 owner30;; ad owa36;");
+    // The full peer batch may already be visible or still in flight. A
+    // post-restart view can lose exactly the opening indent of this block.
+    const reopened = keys.map((k, i) => (i < n ? k : { ...k, left: k.left!.slice(1) }));
+    assert.deepEqual(prove(phases, reopened), [run, run]);
+    assert.deepEqual(prove(phases, keys.with(n, { ...key, left: key.left.slice(0, -4) })), [run, run]);
     // A later retained draft cannot supply Ada's earlier semicolon.
     const extra = { ...keys[n - 1], word: "ada37;", after: capture.count() };
     assert.deepEqual(prove(phases, [...keys, extra]), [run, run]);
@@ -1872,9 +1880,191 @@ for (const when of ["mid-word", "after restart"]) {
       keys.toSpliced(n, 2, keys[n + 1], key),
       keys.with(n, { ...key, by: "ada" }),
       keys.with(n, { ...key, left: "beta" }),
+      keys.with(n, { ...key, left: " " + key.left }),
+      keys.with(n, { ...key, left: key.left.slice(0, -3) }),
+      keys.with(n, { ...key, right: "tail" }),
+      keys.with(n, { ...key, block: key.block + 1 }),
+      keys.with(n, reopened[n]),
       keys.with(n, { ...key, left: null }),
       keys.with(n, { ...key, word: "owner32;" }),
     ])
       assert.throws(() => prove(phases, input), /accepted more|ambiguous key|caret left|incomplete/);
   });
 }
+
+test("an edit-free rejoin preserves a completed split and a live space stays visible until reopen", (t) => {
+  const capture = observeTyping(t),
+    world = new World({ writeMs: 60_000 });
+  t.after(() => world.stop());
+  const initial = "# Shared\n\nline one\n\nline two\n\nline three\n\nline four\n\nline five\n\nline six\n";
+  world.outside(initial);
+  const windows = new Map([
+    ["win-ada-0001", "ada"],
+    ["win-owner-002", "owner"],
+  ]);
+  function join(window: string, who: Who | null) {
+    const res = new Stream() as unknown as http.ServerResponse;
+    world.live.open(res, window, who);
+    const result = world.live.join({ window, path: "a.md", scoped: true }, who);
+    assert.ok("session" in result && result.version === 0);
+    return { window, who, res, session: result.session };
+  }
+  const ada = join("win-ada-0001", { name: "ada", guest: "guest-ada" });
+  const owner = join("win-owner-002", null);
+  const keys: Key[] = [];
+  let version = 0;
+  const send = (w: typeof ada, word: string, text: string, left: string, at: number, block = 6) => {
+    const after = keys.find((k) => k.word === word)?.after ?? capture.count();
+    const steps = [...text].map((char, i) => {
+      keys.push({ by: windows.get(w.window)!, word, char, left, block, right: "", after });
+      left += char;
+      return { stepType: "replace", from: at + i, to: at + i, slice: { content: [{ type: "text", text: char }] } };
+    });
+    const body = {
+      window: w.window,
+      path: "a.md",
+      session: w.session,
+      epoch: 1,
+      version,
+      steps,
+      batch: "batch-" + version,
+    };
+    const result = world.live.steps(body, w.who);
+    version += steps.length;
+    assert.deepEqual(result, { version });
+    return body;
+  };
+  // Match the observed v15–28 at positions 85–98, including keys made
+  // before the other writer's batch became visible.
+  send(ada, "ada1;", " ada1;", "line six", 71);
+  send(owner, "owner1;", " ow", "line six ada1;", 77);
+  send(owner, "owner1;", "ner", "line six ada1; ow", 80);
+  send(owner, "owner1;", "1;", "line six ada1; owner", 83);
+  const base = "line six ada1; owner1;";
+  send(ada, "ada2;", " ad", base, 85);
+  send(owner, "owner2;", " ow", base, 88);
+  const request = send(ada, "ada2;", "a2;", base + " ad ow", 91);
+  send(owner, "owner2;", "ner2;", base + " ad ow", 94);
+  // Both words started after call 3. Ada's final batch reached the
+  // owner between 'r' and '2', while the owner's suffix was still local.
+  for (const k of keys) if (k.word === "owner2;") k.after = 4;
+  keys.at(-2)!.left = base + " ad owa2;ner";
+  keys.at(-1)!.left = base + " ad owa2;ner2";
+  // Retries and rejected edits must contribute no accepted keys.
+  assert.ok(world.live.steps({ ...request, batch: "stale" }, ada.who) instanceof Reply);
+  assert.deepEqual(world.live.steps(request, ada.who), { version: 23 });
+  world.live.close();
+  world.stop();
+  const first = capture.cut(world.file);
+  assert.equal(first.disk, initial.replace("line six", base + " ad owa2;ner2;"));
+  world.live = world.make({ writeMs: 60_000 });
+  const idle = join(ada.window, ada.who);
+  world.live.closed(idle.res);
+  const next = join(owner.window, null);
+  join(ada.window, ada.who);
+  const samples = new Map<string, Sample>([
+    ["ada2;", { by: "ada", start: 1, end: 3 }],
+    ["owner2;", { by: "owner", start: 2, end: 4 }],
+  ]);
+  const run = "ad owa2;ner2;";
+  const prove = (last: typeof first) => {
+    const check = replayTyping(world.root, initial, [first, last], keys, windows, () => {});
+    assert.deepEqual(
+      [...samples.keys()].map((word) => check(word, samples)),
+      [run, run],
+    );
+    return check.doc;
+  };
+  const empty = capture.snapshot(world.file);
+  assert.notEqual(idle.session, next.session);
+  assert.deepEqual(
+    empty.opened.map((j) => [j.index, j.submitted, j.version]),
+    [
+      [2, 10, 0],
+      [3, 10, 0],
+      [4, 10, 0],
+    ],
+  );
+  prove(empty);
+  version = 0;
+  send(next, "owner3;", " ", "line two", place(parse(world.file), "line two"), 2);
+  world.live.close();
+  const live = capture.cut(world.file);
+  const doc = prove(live);
+  assert.equal(doc.child(2).textContent, "line two ");
+  const shown = doc.content.content.map((n) => ({ type: n.type.name, text: n.textContent }));
+  checkTypingNote(doc, live.disk, shown);
+  const missing = shown.with(2, { type: "paragraph", text: "line two" });
+  assert.throws(() => checkTypingNote(doc, live.disk, missing));
+  checkTypingNote(parse(live.disk), live.disk, missing);
+  assert.throws(() => checkTypingNote(parse(live.disk), live.disk, shown));
+  for (const change of [
+    (p: typeof first) => p.opened.shift(),
+    (p: typeof first) => p.opened[0].version++,
+    (p: typeof first) => p.opened[1].epoch++,
+    (p: typeof first) => (p.opened[0].text += " "),
+    (p: typeof first) => (p.opened[0].doc = parse("other\n").toJSON()),
+    (p: typeof first) => (p.opened[2].text += " "),
+    (p: typeof first) => p.opened[1].index--,
+    (p: typeof first) => (p.opened[2].session = idle.session),
+    (p: typeof first) => (p.opened[0].session = ada.session),
+    (p: typeof first) => p.opened[1].submitted++,
+    (p: typeof first) => p.decisions.pop(),
+    (p: typeof first) => (p.decisions[0].session = idle.session),
+    (p: typeof first) => (p.batches[0].batch.session = idle.session),
+    (p: typeof first) => {
+      p.opened[1].submitted++;
+      p.opened[2].submitted++;
+      p.decisions[0].session = idle.session;
+    },
+  ]) {
+    const trace = structuredClone(live);
+    change(trace);
+    assert.throws(() => prove(trace));
+  }
+});
+
+for (const size of [41, 788])
+  test(`one terminal space in an untouched reopened paragraph (${size} bytes)`, () => {
+    const prefix =
+      size === 41
+        ? ""
+        : "# Shared\n\n" +
+          Array.from({ length: 16 }, (_, i) => ("line " + i).padEnd(i ? 44 : 45, "x") + "\n\n").join("");
+    const disk = prefix + "owner18; owner19; \n\nada46; ada47; ada48;\n";
+    assert.equal(Buffer.byteLength(disk), size);
+    const doc = parse(disk);
+    const lines = prefix ? prefix.slice(0, -2).replace(/^# /, "").split("\n\n") : [];
+    const shown = [...lines, "owner18; owner19;", "ada46; ada47; ada48;"].map((text, i) => ({
+      type: prefix && !i ? "heading" : "paragraph",
+      text,
+    }));
+    checkTypingNote(doc, disk, shown);
+    const i = lines.length;
+    for (const text of [
+      "owner18; owner19",
+      "owner18;  owner19;",
+      " owner18; owner19;",
+      "owner18; owner19; ",
+      "owner18; owner19;\t",
+      "owner18; owner19;\u00a0",
+    ]) {
+      assert.throws(() => checkTypingNote(doc, disk, shown.with(i, { type: "paragraph", text })));
+    }
+    assert.throws(() => checkTypingNote(doc, disk, shown.toReversed()));
+    assert.throws(() => checkTypingNote(doc, disk, shown.with(i, { ...shown[i], type: "heading" })));
+    for (const changed of [
+      disk.replace("19; ", "19;  "),
+      disk.replace("19; ", "19;\t"),
+      disk.replace("19; ", "19;\u00a0"),
+      disk.replace("19; ", "19; \n"),
+      disk.replace("19; ", "19 "),
+      disk.replace("19; ", "19;\\"),
+      disk.replace("48;", "48; "),
+      disk.replace("48;", "48"),
+      disk.slice(0, -1),
+    ]) {
+      assert.throws(() => checkTypingNote(doc, changed, shown));
+      assert.throws(() => checkTypingNote(parse(changed), changed, shown));
+    }
+  });

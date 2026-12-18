@@ -12,7 +12,15 @@ import type { Page } from "playwright-core";
 import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
 import { readCode } from "../server/shareCode.ts";
-import { interleaving, type Key, type Letter, type Sample, observeTyping, replayTyping } from "./typing.ts";
+import {
+  checkTypingNote,
+  interleaving,
+  type Key,
+  type Letter,
+  type Sample,
+  observeTyping,
+  replayTyping,
+} from "./typing.ts";
 import { network } from "./network.ts";
 import { CTRL, END, makeHub, skip, startApp, tempDir } from "./browser.ts";
 
@@ -23,6 +31,25 @@ const ROUND_MS = 30_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Win = { name: string; page: Page; net: Awaited<ReturnType<typeof network>>; n: number; typed: string[] };
+
+async function readNote(page: Page) {
+  return page.locator(".pm-doc").evaluate((root) => {
+    // ProseMirror's root view description holds the document it rendered.
+    const doc = (root as Element & { pmViewDesc?: { node: import("prosemirror-model").Node } }).pmViewDesc?.node;
+    const model = doc?.content.content.map((n) => ({
+      type: n.type.name,
+      text: n.textContent,
+      plain:
+        (n.type.name !== "heading" || n.attrs.level === 1) &&
+        n.content.content.every((c) => c.isText && !c.marks.length),
+    }));
+    const dom = Array.from(root.childNodes, (node) => ({
+      type: node.nodeName === "P" ? "paragraph" : node.nodeName === "H1" ? "heading" : node.nodeName,
+      text: node.textContent ?? "",
+    }));
+    return { model, dom };
+  });
+}
 
 test("only an exact peer insertion before restart can split a typed word", () => {
   const words = new Map<string, Sample>([
@@ -145,6 +172,30 @@ async function round(t: TestContext, seed: number) {
   };
   const wins: Win[] = [];
   const source = (who: string) => plain || who === "grace";
+  const views = new Map<string, Awaited<ReturnType<typeof readNote>>>();
+  const lines = new Map<string, string[]>();
+  let recorded = false;
+  const record = (disk: string) => {
+    // Preserve both sides of the stop and every decision before proof can
+    // throw, including the case where a later join invalidates an earlier run.
+    const history = [...phases, capture.snapshot(disk)];
+    const actors = new Map<string, number>();
+    const evidence = JSON.stringify(
+      { phases: history, keys, samples: [...samples], windows: [...windows], views: [...views], lines: [...lines] },
+      (name, value) => {
+        if (name === "workspace") return "hub";
+        if (name !== "actor" || !value) return value;
+        if (!actors.has(value)) actors.set(value, actors.size + 1);
+        return "guest-" + actors.get(value);
+      },
+    );
+    if (process.env.PB_LOG) {
+      fs.mkdirSync(process.env.PB_LOG, { recursive: true });
+      fs.writeFileSync(path.join(process.env.PB_LOG, `three-${seed}.json`), evidence);
+    } else log.push(evidence);
+    recorded = true;
+    return history;
+  };
   const text = (w: Win) =>
     w.page.locator(source(w.name) ? ".cm-content" : ".pm-doc").evaluate((e) => (e as HTMLElement).innerText);
   const unsaved = (w: Win) => w.page.locator(".editor-tab-dirty").count();
@@ -198,10 +249,10 @@ async function round(t: TestContext, seed: number) {
     const there = (await text(w)).includes(word),
       input = await w.page.evaluate(() => {
         const { typed, start, end } = document.documentElement.dataset;
-        const strokes = JSON.parse(document.documentElement.dataset.strokes ?? "[]") as {
-          char: string;
-          left: string | null;
-        }[];
+        const strokes = JSON.parse(document.documentElement.dataset.strokes ?? "[]") as Pick<
+          Key,
+          "char" | "left" | "block" | "right"
+        >[];
         delete document.documentElement.dataset.strokes;
         return { typed, start: Number(start), end: Number(end), strokes };
       }),
@@ -245,19 +296,24 @@ async function round(t: TestContext, seed: number) {
       // The caret can move during keyboard.type. Count a whole word delivered to the
       // editor even if its halves are already apart when we sample the document.
       await page.evaluate(() => {
-        let left: string | null = null;
+        let context: Pick<Key, "block" | "left" | "right"> | undefined;
         document.addEventListener(
           "beforeinput",
           () => {
-            left = null;
+            context = undefined;
             const sel = document.getSelection();
             const node = sel?.anchorNode;
             const block = (node instanceof Element ? node : node?.parentElement)?.closest(".pm-doc > p");
-            if (!sel?.isCollapsed || !node || !block) return;
+            if (!sel?.isCollapsed || !node || !block?.parentElement) return;
             const range = document.createRange();
             range.selectNodeContents(block);
             range.setEnd(node, sel.anchorOffset);
-            left = range.toString().replaceAll("\u00a0", " ");
+            const left = range.toString();
+            context = {
+              block: Array.from(block.parentElement.children).indexOf(block),
+              left,
+              right: block.textContent?.slice(left.length) ?? "",
+            };
           },
           true,
         );
@@ -269,10 +325,10 @@ async function round(t: TestContext, seed: number) {
             const data = document.documentElement.dataset;
             if (event.data) {
               const strokes = JSON.parse(data.strokes ?? "[]");
-              strokes.push({ char: event.data, left });
+              strokes.push({ char: event.data, ...(context ?? { block: -1, left: null, right: "" }) });
               data.strokes = JSON.stringify(strokes);
             }
-            left = null;
+            context = undefined;
             data.end = String(performance.timeOrigin + event.timeStamp);
             if (event.data === " ") data.start = data.end;
             data.typed = ((data.typed ?? "") + (event.data ?? "")).slice(-32);
@@ -369,13 +425,19 @@ async function round(t: TestContext, seed: number) {
         encoding: "utf8",
         maxBuffer: 1 << 28,
       });
+    for (const w of wins) {
+      if (source(w.name)) lines.set(w.name, await w.page.locator(".cm-content .cm-line").allTextContents());
+      else views.set(w.name, await readNote(w.page));
+    }
+    const history = record(now);
     const splits = new Map<string, string>();
     const missing = [...inputOnly].filter((word) => !now.includes(word) && !versions.includes(word));
+    let replay: ReturnType<typeof replayTyping> | undefined;
     if (missing.length) {
-      phases.push(capture.cut(now));
       for (const word of missing) say(word + " inputs " + JSON.stringify(keys.filter((k) => k.word === word)));
       try {
-        const prove = replayTyping(hub, NOTE, phases, keys, windows, say);
+        const prove = replayTyping(hub, NOTE, history, keys, windows, say);
+        replay = prove;
         for (const word of missing) {
           const run = prove(word, samples);
           if (run) {
@@ -404,24 +466,23 @@ async function round(t: TestContext, seed: number) {
       // Check the whole note too. A set of words misses stray suffixes and reordered
       // paragraphs. The fixture contains one heading and otherwise only plain text.
       if (source(w.name)) {
-        const lines = await w.page.locator(".cm-content .cm-line").allTextContents();
-        assert.equal(lines.join("\n"), now, w.name);
+        assert.equal(lines.get(w.name)!.join("\n"), now, w.name);
       } else {
-        const blocks = await w.page.locator(".pm-doc > h1, .pm-doc > p").allTextContents();
+        const { model, dom } = views.get(w.name)!;
         assert.deepEqual(
-          blocks.map((s) => s.trimStart()).filter(Boolean),
-          now
-            .replace(/^# /, "")
-            .split(/\n\n/)
-            .map((s) => s.replace(/\n$/, ""))
-            .filter(Boolean),
+          model,
+          dom.map((b) => ({ ...b, plain: true })),
           w.name,
         );
+        replay ??= replayTyping(hub, NOTE, history, keys, windows, () => {});
+        checkTypingNote(replay.doc, now, dom);
       }
     }
+    assert.equal(fs.readFileSync(file, "utf8"), now, "file changed during comparison");
     assert.deepEqual(errors, []);
     return { words: typed.length, inFile, log };
   } catch (e) {
+    if (!recorded) record(fs.readFileSync(file, "utf8"));
     (e as Error).message += `\n${log.join("\n")}`;
     throw e;
   } finally {
