@@ -382,6 +382,198 @@ test("a paragraph one person deletes while another types in it goes, with their 
   }
 });
 
+test("a keep before a pending deletion is retrievable at the reply, even when the note cannot be written", {
+  skip: skip || (process.getuid?.() === 0 && "root can still write the folder"),
+}, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const owner = await t.window("Owner", "owner-window-1", { own: true }),
+      peer = await t.window("Ada", "ada-window-1"),
+      path = "a.md",
+      { session } = (await owner.post("join", { path, scoped: true })).json,
+      typed = type(NOTE, "two", " draft"),
+      text = withSteps(NOTE, [typed]),
+      keep = () => owner.post("keep", { path, session, version: 0, text });
+    await peer.join(path);
+    fs.chmodSync(t.root, 0o555);
+    assert.deepEqual((await peer.steps(path, 1, 0, [drop(NOTE, "two")])).json, { version: 1 });
+    assert.equal((await owner.post("steps", { path, session, epoch: 1, version: 0, steps: [typed] })).status, 409);
+    assert.deepEqual(await keep(), { status: 200, json: { kept: true } });
+    const recovery = (await t.versions()).find((v) => t.at(v) === text);
+    assert.ok(recovery);
+    assert.equal(recovery.author, "Owner");
+    const diff = await t.own("GET", `/api/version-diff?path=a.md&id=${recovery.id}`);
+    assert.equal((await diff.json()).before, text);
+    assert.equal((await owner.post("save", { path, session })).json.saved, false);
+    assert.equal((await owner.post("leave", { path, session, flush: true })).json.saved, false);
+    assert.equal(t.text(), NOTE);
+    fs.chmodSync(t.root, 0o755);
+    await t.own("POST", "/api/versions/checkpoint", {});
+    assert.equal((await keep()).json.kept, true);
+    assert.equal((await owner.post("save", { path, session })).json.saved, true);
+    assert.equal(t.text(), "# Pump\n\none\n\nthree\n");
+    assert.deepEqual(
+      (await t.versions()).map((v) => [v.author, t.at(v)]),
+      [
+        ["Owner", NOTE],
+        ["Owner", text],
+        ["Ada", t.text()],
+      ],
+    );
+  } finally {
+    fs.chmodSync(t.root, 0o755);
+    await t.close();
+  }
+});
+
+test("a failed keep, checkpoint and retry preserve the turns around a deletion and later typing once", {
+  skip,
+}, async () => {
+  const disk = fullGit(tmp),
+    t = await shared({ writeMs: 60_000, retryMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1"),
+      path = "a.md",
+      { session } = (await bo.join(path)).json,
+      first = NOTE.replace("one", "one by Ada"),
+      second = first.replace("three", "three by Bo"),
+      text = second.replace("two", "two café"),
+      deleted = second.replace("two\n\n", ""),
+      after = deleted.replace("three", "three later"),
+      last = after.replace("three", "three again"),
+      keep = async () => (await bo.post("keep", { path, session, version: 2, text })).json.kept,
+      checkpoint = () => t.own("POST", "/api/versions/checkpoint", {}),
+      story = async () => (await t.versions()).map((v) => [v.author, t.at(v)]);
+    await ada.join(path);
+    await ada.steps(path, 1, 0, [type(NOTE, "one", " by Ada")]);
+    await bo.steps(path, 1, 1, [type(first, "three", " by Bo")]);
+    await ada.steps(path, 1, 2, [drop(second, "two")]);
+    await bo.steps(path, 1, 3, [type(deleted, "three", " later")]);
+    disk.fill();
+    assert.equal(await keep(), false);
+    assert.equal(await keep(), false);
+    assert.equal((await (await checkpoint()).json()).id, null);
+    assert.equal((await bo.post("save", { path, session })).json.saved, false);
+    assert.equal((await bo.post("leave", { path, session, flush: true })).json.saved, false);
+    assert.deepEqual(await story(), [["Owner", NOTE]]);
+    // The last author continues editing while the earlier snapshots wait for Git.
+    await bo.steps(path, 1, 4, [type(after, "three", " again")]);
+    disk.room();
+    await checkpoint();
+    const ordered = [
+      ["Owner", NOTE],
+      ["Ada", first],
+      ["Bo", second],
+      ["Bo", text],
+      ["Ada", deleted],
+      ["Bo", after],
+    ];
+    assert.deepEqual(await story(), ordered);
+    assert.equal(await keep(), true);
+    await checkpoint();
+    assert.equal(t.text(), NOTE);
+    assert.equal((await bo.post("save", { path, session })).json.saved, true);
+    assert.equal(t.text(), last);
+    assert.equal(await keep(), true);
+    await checkpoint();
+    assert.deepEqual(await story(), [...ordered, ["Bo", last]]);
+  } finally {
+    disk.close();
+    await t.close();
+  }
+});
+
+test("the person deleting a paragraph can have pending edits on both sides of the draft", { skip }, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1"),
+      path = "a.md",
+      before = NOTE.replace("one", "one first"),
+      text = before.replace("two", "two draft"),
+      after = before.replace("two\n\n", "");
+    await ada.join(path);
+    await bo.join(path);
+    await ada.steps(path, 1, 0, [type(NOTE, "one", " first")]);
+    await ada.steps(path, 1, 1, [drop(before, "two")]);
+    assert.equal((await bo.post("keep", { path, version: 1, text })).json.kept, true);
+    assert.equal((await ada.post("save", { path })).json.saved, true);
+    assert.equal(t.text(), after);
+    assert.deepEqual(
+      (await t.versions()).map((v) => [v.author, t.at(v)]),
+      [
+        ["Owner", NOTE],
+        ["Ada", before],
+        ["Bo", text],
+        ["Ada", after],
+      ],
+    );
+  } finally {
+    await t.close();
+  }
+});
+
+test("no keep succeeds for a note left out of Versions", { skip }, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1"),
+      note = "ignored.md",
+      text = NOTE.replace("two", "two draft");
+    fs.writeFileSync(path.join(t.root, ".gitignore"), note + "\n");
+    fs.writeFileSync(path.join(t.root, note), NOTE);
+    await ada.join(note);
+    await bo.join(note);
+    await ada.steps(note, 1, 0, [drop(NOTE, "two")]);
+    for (const version of [0, 1, undefined])
+      assert.equal((await bo.post("keep", { path: note, text, version })).json.kept, false);
+    assert.equal(t.text(note), NOTE);
+  } finally {
+    await t.close();
+  }
+});
+
+test("a keep retry finishes the deletion if Git stopped just after committing the draft", () => {
+  const root = makeHub(path.join(tmp, "partial"), { id: "h_partial", name: "partial" }),
+    rel = "a.md";
+  fs.writeFileSync(path.join(root, rel), NOTE);
+  const hub = new Hub(root),
+    history = new History(hub),
+    edits = new Edits(hub, history),
+    commit = () => edits.version(),
+    ada = { name: "Ada", guest: "g-ada" },
+    bo = { name: "Bo", guest: "g-bo" },
+    text = NOTE.replace("two", "two draft"),
+    gone = NOTE.replace("two\n\n", ""),
+    parts = [
+      { by: bo, text },
+      { by: ada, text: gone },
+    ],
+    keep = () => edits.rescue(rel, text, bo, commit, { parts, was: Buffer.from(NOTE) });
+  history.save();
+  const save = history.saveSteps.bind(history);
+  history.saveSteps = (steps, made) =>
+    save(steps, (i) => {
+      made?.(i);
+      if (i === 1) throw new Error("no room for the deletion");
+    });
+  assert.throws(keep, /no room/);
+  assert.ok(history.hasVersion(rel, text));
+  assert.equal(history.hasVersion(rel, gone), false);
+  history.saveSteps = save;
+  keep();
+  assert.deepEqual(
+    history
+      .versions(rel)
+      .slice(0, -1)
+      .map((v) => v.author),
+    ["Ada", "Bo"],
+  );
+  assert.equal(history.last(rel)?.toString(), gone);
+  assert.equal(fs.readFileSync(path.join(root, rel), "utf8"), NOTE);
+});
+
 test("the owner's offline typing is a version even when the file after restart is also the owner's", {
   skip,
 }, async () => {

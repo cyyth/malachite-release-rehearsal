@@ -456,6 +456,7 @@ export class Live {
       throw new HubError(say("malachite.msg.bad-request", { why: "the steps" }), 400);
     // a route is writing the hub's files: its change is made on the file as the note's own are written
     if (this.busy) return new Reply(409, { busy: true, version: s.order.version });
+    const blocks = s.doc.childCount;
     let text = "";
     const result = s.order.submit(
       this.scope(w, s.rel),
@@ -493,7 +494,9 @@ export class Live {
     }
     const from = version;
     const last = s.pending.at(-1);
-    if (last && same(last.by, who)) last.text = text;
+    // Keep the boundary before a paragraph goes. A peer can still have a draft
+    // based on this person's preceding edits, even when both arrive in one write.
+    if (last && !last.queued && same(last.by, who) && s.doc.childCount >= blocks) last.text = text;
     else s.pending.push({ by: who, text, from });
     for (const id of s.windows) {
       const o = id === w.id ? undefined : this.windows.get(id);
@@ -573,20 +576,16 @@ export class Live {
     if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
       return new Reply(409, { join: true });
     if (text.length > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
-    // A previous session's draft has no position here. Confirm it in Versions before replying.
-    // Otherwise keep it before the part that deleted what the words were typed in.
-    const at = version === undefined ? -1 : s.pending.findIndex((p) => p.from >= version);
-    // Adjacent saves by the same person coalesce. Keep a separate version now in that case.
-    if (version !== undefined && at >= 0 && !same(s.pending[at].by, who) && !(at && same(s.pending[at - 1].by, who))) {
-      s.pending.splice(at, 0, { by: who, text, from: version });
-      clearTimeout(s.timer);
-      s.timer = setTimeout(() => this.write(s.rel), this.writeMs).unref();
-      return { kept: true };
-    }
     const edits = this.o.edits();
     if (!edits) return { kept: false, why: say("malachite.msg.share-hub-closed") };
     try {
-      edits.rescue(s.rel, text, who, this.o.commit, version === undefined);
+      // Only a draft from this session can be placed before a pending change. Keep the
+      // whole sequence in Versions now, leaving the actual file write on its own timer.
+      const at = version === undefined ? -1 : s.pending.findIndex((p) => !p.queued && p.from >= version);
+      const parts =
+        version !== undefined && at >= 0 ? s.pending.toSpliced(at, 0, { by: who, text, from: version }) : undefined;
+      const added = edits.rescue(s.rel, text, who, this.o.commit, { parts, was: s.written });
+      if (parts && added) s.pending = parts;
       return { kept: true };
     } catch (e) {
       return { kept: false, why: who ? withoutPlaces(this.need().root, words(e)) : words(e) };

@@ -216,7 +216,7 @@ export class History {
   hasVersion(rel: string, text: string): boolean {
     if (!this.ok || !this.hasHead()) return false;
     const blob = this.run(["hash-object", "--stdin"], undefined, text).toString().trim();
-    return this.git(
+    const listed = this.git(
       "log",
       `-n${VERSION_LIMIT}`,
       "--full-history",
@@ -229,6 +229,8 @@ export class History {
     )
       .split("\n")
       .some((line) => line.startsWith(":") && line.split(" ", 4)[3] === blob);
+    // The log alone also names missing objects and files Versions can't show as text.
+    return listed && asText(this.run(["cat-file", "blob", blob])) === text;
   }
 
   /** Several versions of whatever changed, in order, each under its own name. The first has what no step names too.

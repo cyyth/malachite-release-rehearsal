@@ -106,6 +106,7 @@ class World {
         rescue: (_rel: string, text: string, by: Who | null) => {
           if (world.failKeep) throw new Error("no version can be made");
           world.rescued.push({ text, by });
+          return true;
         },
       } as unknown as Edits;
     return new Live({
@@ -482,6 +483,33 @@ test("words typed where somebody else deleted the paragraph are kept as a versio
   assert.equal(parts[0].text, "alpha\n\nbeta lost words\n\ngamma\n");
   assert.equal(parts[1].text, text);
   world.stop();
+});
+
+test("a failed keep before a pending deletion blocks saved and leave through the peer's save", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  b.offline();
+  b.type(" lost words", "beta");
+  const draft = b.text;
+  a.dropParagraph("beta");
+  await world.tick();
+  world.failKeep = true;
+  b.back();
+  await world.tick();
+  assert.equal((await b.session.save()).saved, false);
+  await b.session.part();
+  await a.session.save();
+  await world.tick();
+  assert.equal(world.file, "alpha\n\ngamma\n");
+  assert.deepEqual([b.head, b.session.pending, b.asks.includes("leave")], ["not saved", true, false]);
+  world.failKeep = false;
+  await world.tick();
+  assert.deepEqual(world.rescued, [{ text: draft, by: b.who }]);
+  assert.equal(b.asks.at(-1), "leave");
+  assert.equal(b.session.pending, false);
 });
 
 test("words that can't be kept as a version wait, and nothing is sent until they are", async () => {
