@@ -11,9 +11,11 @@ import type http from "node:http";
 import path from "node:path";
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import type { Node } from "prosemirror-model";
-import { Step } from "prosemirror-transform";
+import { OrderedSession, Receipts } from "@paperboatlab/collab/core";
+import { people } from "@paperboatlab/collab/presence";
+import { applySteps } from "@paperboatlab/collab/rich-text/server";
 import { say } from "../shared/messages.ts";
-import { parse, schema, serialize } from "../shared/noteDocument.ts";
+import { parse, serialize } from "../shared/noteDocument.ts";
 import type { Presence } from "../shared/types.ts";
 import type { Edits, Part } from "./edits.ts";
 import { type Hub, HubError } from "./hub.ts";
@@ -28,8 +30,8 @@ const WINDOW_ID = /^[\w-]{8,64}$/;
 const WRITE_MS = 700;
 /** How long the file is left when it can't be written now (no version can be made, the disk is full). */
 const RETRY_MS = 5000;
-/** How often the windows are looked over. */
-const SWEEP_MS = 2000;
+/** How often the windows are checked and told the current live version. */
+const SWEEP_MS = 1000;
 /** A window that hasn't answered the server's `alive` for this long has lost its connection. */
 const LOST_MS = 30_000;
 /** How long a person who lost the connection is still shown. */
@@ -66,20 +68,25 @@ type Window = {
 };
 /** A note while windows have it open. */
 type Session = {
-  // The step counter can start over at zero when the last window reconnects.
-  id: string;
   rel: string;
-  /** Changes whenever the document is read from the file again. */
-  epoch: number;
   doc: Node;
-  /** How many steps the document has had since `epoch`. */
-  version: number;
-  log: { version: number; step: unknown; by: string }[];
+  order: OrderedSession<unknown>;
+  // Old pages expect untagged stream events.
+  scoped: Set<string>;
+  sequence: number;
   windows: Set<string>;
   /** The file as it was last read or written. */
   written: Buffer;
   /** What was typed since the last write, in order, each part with the version it was made on. */
   pending: (Part & { from: number })[];
+  /** One rolling base and the steps since it. Each step's prefix needs its
+   * author only inside a turn and until that prefix is queued in Versions. */
+  replay?: {
+    base: Node;
+    steps: unknown[];
+    prefixes: (Who | null | undefined)[];
+    conflicts: Map<string, number>;
+  };
   timer: NodeJS.Timeout | undefined;
   /** Why the file isn't written, while it can't be. */
   held: string | undefined;
@@ -117,11 +124,44 @@ const read = (abs: string): Buffer | null => {
 const words = (e: unknown) => (e as Error).message ?? String(e);
 const same = (a: Who | null, b: Who | null) => a?.guest === b?.guest;
 
+/** Split turns at the requested version and other windows' outstanding
+ * conflicts. A later request can still reconstruct another prefix from the
+ * same log without changing the order of the versions already committed. */
+function withDraft(s: Session, version: number, draft: Part) {
+  const { replay, pending } = s;
+  if (!replay || version >= s.order.version) return;
+  const start = s.order.version - replay.steps.length,
+    boundaries = new Set([...replay.conflicts.values(), version]),
+    included: number[] = [],
+    parts: Session["pending"] = [];
+  let doc = replay.base,
+    from = start,
+    i = 0;
+  for (const at of [...boundaries].sort((a, b) => a - b)) {
+    // Keep the original parts by reference: even a failed commit queues them.
+    while (i + 1 < pending.length && pending[i + 1].from <= at) parts.push(pending[i++]);
+    const by = replay.prefixes[at - start];
+    if (by !== undefined) {
+      doc = applySteps(doc, replay.steps.slice(from - start, at - start))!;
+      from = at;
+      parts.push({ by, text: serialize(doc), from: at });
+      included.push(at - start);
+    }
+    if (at === version) parts.push({ ...draft, from: version });
+  }
+  // Return history to the live text under its author, even when an earlier
+  // recovery already queued it and only the file write is outstanding.
+  const last = pending.at(-1)!;
+  if (last.queued) parts.push({ by: last.by, text: last.text, from: last.from });
+  else parts.push(...pending.slice(i));
+  return { parts, included };
+}
+
 export class Live {
   private windows = new Map<string, Window>();
   private sessions = new Map<string, Session>();
   // The last accepted batch for each window and note can outlive both the stream and the note's step log.
-  private receipts = new Map<string, { session: string; epoch: number; version: number }>();
+  private receipts = new Receipts(LOG_MAX);
   private hits = new Map<string, { since: number; n: number }>();
   private busy = 0;
   private sweep: NodeJS.Timeout;
@@ -200,6 +240,8 @@ export class Live {
     const s = this.sessions.get(rel);
     if (!s) return;
     s.windows.delete(w.id);
+    s.scoped.delete(w.id);
+    s.replay?.conflicts.delete(w.id);
     if (s.windows.size) return;
     this.write(rel); // nobody has it open any more: what they typed is written, and the note is let go
     if (!s.pending.length) this.sessions.delete(rel);
@@ -221,6 +263,22 @@ export class Live {
       } else if (!w.res && now - w.lostAt > this.goneMs) this.windows.delete(w.id);
     }
     for (const [k, h] of this.hits) if (now - h.since > RATE_MS) this.hits.delete(k);
+    // A stream can lose the last steps and save without closing. A quiet
+    // reader then has no next edit to reveal the gap. Send only the cursor.
+    for (const s of this.sessions.values()) {
+      if (!s.order.version && s.order.epoch === 1) continue;
+      for (const id of s.scoped) {
+        const w = this.windows.get(id);
+        if (w?.res && !w.res.writableNeedDrain)
+          this.event(s, w, {
+            type: "live-head",
+            path: s.rel,
+            version: s.order.version,
+            sequence: s.sequence,
+            saved: !s.pending.length && !s.held,
+          });
+      }
+    }
     this.tellWho();
   }
 
@@ -239,27 +297,17 @@ export class Live {
    *  notes two. A window without a connection keeps the notes it had. */
   private people(w: Window): Presence[] {
     const hub = this.o.hub();
-    const all = new Map<string, { name: string; note: string | null; on: boolean; since: number }>();
-    for (const x of this.windows.values()) {
-      if (same(x.who, w.who)) continue;
-      // a window in no note is in the hub all the same
-      for (const path of x.notes.size ? x.notes : [null]) {
-        // The author's window can open notes that aren't listed for guests.
-        const note = path && w.who && !x.who && (!hub || !canRead(hub, path)) ? null : path;
-        const k = JSON.stringify([x.who?.guest ?? "", note]),
-          p = all.get(k) ?? { name: x.who?.name ?? hub?.author ?? "", note, on: false, since: 0 };
-        p.on = p.on || !!x.res;
-        if (!x.res) p.since = Math.max(p.since, x.lostAt); // the last of their windows in this note went then
-        all.set(k, p);
-      }
-    }
-    return [...all.values()].map((p) => ({
-      name: p.name,
-      color: this.color(p.name),
-      state: !p.on ? "lost" : !!w.note && p.note === w.note ? "here" : "away",
-      ...(p.note ? { note: p.note } : {}),
-      ...(!p.on && p.since ? { since: p.since } : {}),
-    }));
+    return people(
+      { actor: w.who?.guest ?? "", document: w.note },
+      Array.from(this.windows.values(), (x) => ({
+        actor: x.who?.guest ?? "",
+        name: x.who?.name ?? hub?.author ?? "",
+        documents: x.notes.size ? x.notes : [null],
+        online: !!x.res,
+        lostAt: x.lostAt,
+      })),
+      (path, actor) => !w.who || !!actor || (!!hub && canRead(hub, path)),
+    ).map(({ document, ...p }) => ({ ...p, color: this.color(p.name), ...(document && { note: document }) }));
   }
   /** A name's colour, kept in the hub so that it is the same in every window and in the history to come: the order
    *  names first came in, five colours, then round again. */
@@ -294,7 +342,8 @@ export class Live {
   private send(w: Window, e: Record<string, unknown>) {
     const res = w.res;
     // a stream that has ended or is gone (the server is closing) is told nothing
-    if (res && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(e)}\n\n`);
+    if (res && !res.writableEnded && !res.destroyed && !res.socket?.destroyed)
+      res.write(`data: ${JSON.stringify(e)}\n\n`);
   }
 
   // ── what a window asks ──
@@ -333,18 +382,31 @@ export class Live {
   }
   private session(w: Window, p: unknown): Session {
     const s = this.sessions.get(this.note(this.need(), p));
-    if (!s || !s.windows.has(w.id))
+    if (!s || !s.order.permits(this.scope(w, s.rel)))
       throw new HubError(say("malachite.msg.bad-request", { why: "the note is not open in this window" }), 409);
     return s;
   }
-  private receiptKey(w: Window, rel: string) {
-    return JSON.stringify([w.who?.guest, w.id, rel]);
+  private scope(w: Window, rel: string) {
+    return { workspace: this.need().root, document: rel, actor: w.who?.guest ?? "", window: w.id };
+  }
+  private event(s: Session, w: Window, e: Record<string, unknown>) {
+    this.send(
+      w,
+      s.scoped.has(w.id)
+        ? {
+            session: s.order.id,
+            epoch: s.order.epoch,
+            ...e,
+            ...((e.type === "live-held" || e.type === "live-saved") && { sequence: s.sequence }),
+          }
+        : e,
+    );
   }
   private snapshot(s: Session) {
     const text = serialize(s.doc);
     // Markdown omits empty paragraphs and draft embeds. Steps count them even after a save.
-    const doc = s.version && !s.doc.eq(parse(text)) ? s.doc.toJSON() : undefined;
-    return { epoch: s.epoch, version: s.version, text, ...(doc && { doc }) };
+    const doc = s.order.version && !s.doc.eq(parse(text)) ? s.doc.toJSON() : undefined;
+    return { epoch: s.order.epoch, version: s.order.version, text, ...(doc && { doc }) };
   }
   private resync(s: Session) {
     return new Reply(409, { resync: true, ...this.snapshot(s) });
@@ -359,7 +421,10 @@ export class Live {
 
   /** The note a window shows (`shown: false`: one it only has words to send in): its document as the server has it,
    *  and the version steps are made on. A sealed note is only looked at: who is here. */
-  join(body: { window?: unknown; path?: unknown; shown?: unknown; receipt?: unknown }, who: Who | null) {
+  join(
+    body: { window?: unknown; path?: unknown; shown?: unknown; receipt?: unknown; scoped?: unknown },
+    who: Who | null,
+  ) {
     const w = this.window(body.window, who);
     this.limit(w);
     const hub = this.need(),
@@ -379,11 +444,24 @@ export class Live {
     if (!s) {
       s = {
         rel,
-        id: randomUUID(),
-        epoch: 1,
         doc: parse(text),
-        version: 0,
-        log: [],
+        order: new OrderedSession({
+          workspace: hub.root,
+          document: rel,
+          session: randomUUID(),
+          receipts: this.receipts,
+          limit: this.logMax,
+          allowed: ({ window, actor }) => {
+            const windowState = this.windows.get(window);
+            return (
+              !!windowState?.res &&
+              (windowState.who?.guest ?? "") === actor &&
+              this.sessions.get(rel)?.windows.has(window) === true
+            );
+          },
+        }),
+        scoped: new Set(),
+        sequence: 0,
         windows: new Set(),
         written: bytes,
         pending: [],
@@ -393,12 +471,15 @@ export class Live {
       this.sessions.set(rel, s);
     }
     s.windows.add(w.id);
+    if (body.scoped === true) s.scoped.add(w.id);
+    if (!s.order.permits(this.scope(w, rel))) throw new HubError(say("malachite.msg.share-closed"), 403);
     this.tellWho();
     return {
-      session: s.id,
+      session: s.order.id,
       ...this.saveStatus(s, w),
+      ...(s.scoped.has(w.id) && { sequence: s.sequence }),
       ...this.snapshot(s),
-      ...(body.receipt === true && { receipt: this.receipts.get(this.receiptKey(w, rel)) }),
+      ...(body.receipt === true && { receipt: s.order.receipt(this.scope(w, rel)) }),
       sealed: false,
     };
   }
@@ -407,84 +488,116 @@ export class Live {
    *  else the window is told what it missed, each step with the window that made it (its own among them, when the
    *  answer to its last steps never came), or given the text. */
   steps(
-    body: { window?: unknown; path?: unknown; session?: unknown; epoch?: unknown; version?: unknown; steps?: unknown },
+    body: {
+      window?: unknown;
+      path?: unknown;
+      session?: unknown;
+      epoch?: unknown;
+      version?: unknown;
+      steps?: unknown;
+      batch?: unknown;
+    },
     who: Who | null,
   ) {
     const w = this.window(body.window, who);
     this.limit(w);
     const s = this.session(w, body.path);
-    if (body.session !== undefined && body.session !== s.id) return new Reply(409, { join: true });
+    if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
+      return new Reply(409, { join: true });
     const version = typeof body.version === "number" && Number.isInteger(body.version) ? body.version : -1;
-    if (version < 0 || version > s.version || !Array.isArray(body.steps) || body.steps.length > STEPS_MAX)
+    if (
+      (body.batch !== undefined && typeof body.batch !== "string") ||
+      version < 0 ||
+      version > s.order.version ||
+      !Array.isArray(body.steps) ||
+      body.steps.length > STEPS_MAX
+    )
       throw new HubError(say("malachite.msg.bad-request", { why: "the steps" }), 400);
     // a route is writing the hub's files: its change is made on the file as the note's own are written
-    if (this.busy) return new Reply(409, { busy: true, version: s.version });
-    if (body.epoch !== s.epoch) return this.resync(s);
-    if (version < s.version) {
-      if (version < s.version - s.log.length) return this.resync(s);
-      return new Reply(409, {
-        version: s.version,
-        steps: s.log.filter((l) => l.version > version).map((l) => ({ version: l.version, step: l.step, by: l.by })),
-      });
-    }
-    const from = s.version;
-    let doc = s.doc;
-    for (const json of body.steps) {
-      let step: Step;
-      try {
-        if (!json || typeof json !== "object") throw new Error("not a step");
-        step = Step.fromJSON(schema, json);
-      } catch {
+    if (this.busy) return new Reply(409, { busy: true, version: s.order.version });
+    const before = s.doc;
+    let text = "";
+    const result = s.order.submit(
+      this.scope(w, s.rel),
+      {
+        session: s.order.id,
+        epoch: typeof body.epoch === "number" ? body.epoch : -1,
+        version,
+        steps: body.steps,
+        batch: body.batch,
+      },
+      (steps) => {
+        const doc = applySteps(s.doc, steps);
+        if (!doc) return false;
+        text = serialize(doc);
+        if (Buffer.byteLength(text) > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
+        if (split(text).props.sealed) return false; // a seal is made by Seal, never by typing it in
+        s.doc = doc;
+        return true;
+      },
+    );
+    switch (result.kind) {
+      case "forbidden":
+        throw new HubError(say("malachite.msg.share-closed"), 403);
+      case "invalid":
+        throw new HubError(say("malachite.msg.bad-request", { why: "the steps" }), 400);
+      case "rejoin":
+        return new Reply(409, { join: true });
+      case "resync":
         return this.resync(s);
-      }
-      let next: Node;
-      try {
-        const done = step.apply(doc);
-        if (done.failed || !done.doc) return this.resync(s);
-        next = done.doc;
-      } catch {
-        return this.resync(s); // a step that doesn't fit the note at all
-      }
-      doc = next;
+      case "behind":
+        // The rejected edit may need a version of its own. An empty catch-up
+        // request isn't an edit, and a window has just one batch in flight.
+        if (body.steps.length) s.replay?.conflicts.set(w.id, version);
+        return new Reply(409, { version: result.version, steps: result.steps });
+      case "duplicate":
+      case "current":
+        return { version: result.version };
     }
-    if (!body.steps.length) return { version: s.version };
-    const text = serialize(doc);
-    if (Buffer.byteLength(text) > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
-    if (split(text).props.sealed) return this.resync(s); // a seal is made by Seal, never by typing it in
-    s.doc = doc;
-    const key = this.receiptKey(w, s.rel);
-    this.receipts.delete(key);
-    this.receipts.set(key, { session: s.id, epoch: s.epoch, version: from });
-    if (this.receipts.size > LOG_MAX) this.receipts.delete(this.receipts.keys().next().value!);
-    for (const step of body.steps) s.log.push({ version: ++s.version, step, by: w.id });
-    if (s.log.length > this.logMax) s.log.splice(0, s.log.length - this.logMax);
+    const from = version;
     const last = s.pending.at(-1);
-    if (last && same(last.by, who)) last.text = text;
+    // Keep at least the last whole batch, even when it fills the log by itself.
+    if (!s.replay || body.steps.length >= this.logMax)
+      s.replay = { base: before, steps: [], prefixes: [], conflicts: new Map() };
+    const replay = s.replay;
+    replay.conflicts.delete(w.id);
+    const excess = replay.steps.length + body.steps.length - this.logMax;
+    if (excess > 0) {
+      replay.base = applySteps(replay.base, replay.steps.splice(0, excess))!;
+      replay.prefixes.splice(0, excess);
+    }
+    const continues = last && !last.queued && same(last.by, who);
+    // At an author change the previous part already contains the prefix.
+    for (let i = 0; i < body.steps.length; i++) replay.prefixes.push(i || continues ? who : undefined);
+    replay.steps.push(...body.steps);
+    if (continues) last.text = text;
     else s.pending.push({ by: who, text, from });
     for (const id of s.windows) {
       const o = id === w.id ? undefined : this.windows.get(id);
       if (o?.res)
-        this.send(o, {
+        this.event(s, o, {
           type: "live-steps",
           path: s.rel,
-          epoch: s.epoch,
+          epoch: s.order.epoch,
           from: from + 1,
-          version: s.version,
+          version: s.order.version,
           steps: body.steps,
           by: w.id,
         });
     }
     clearTimeout(s.timer);
     s.timer = setTimeout(() => this.write(s.rel), this.writeMs).unref();
-    return { version: s.version };
+    return { version: s.order.version };
   }
 
   /** The window asks for the note to be saved now (Ctrl S): what was typed is written, and a version made of it.
    *  Nothing is lost when it can't be: `saved` says whether the file has it. */
-  save(body: { window?: unknown; path?: unknown }, who: Who | null) {
+  save(body: { session?: unknown; window?: unknown; path?: unknown }, who: Who | null) {
     const w = this.window(body.window, who);
     this.limit(w);
     const s = this.session(w, body.path);
+    if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
+      return new Reply(409, { join: true });
     this.write(s.rel);
     // An outside change may have ended the note.
     return this.sessions.get(s.rel) === s ? this.saveStatus(s, w) : { saved: false };
@@ -499,40 +612,67 @@ export class Live {
 
   /** The window shows another note, or closes. `closing`: the page is going away; it isn't losing its connection,
    *  and nobody is shown without one for it. */
-  leave(body: { window?: unknown; path?: unknown; closing?: unknown }, who: Who | null) {
+  leave(
+    body: { session?: unknown; flush?: unknown; window?: unknown; path?: unknown; closing?: unknown },
+    who: Who | null,
+  ) {
     const w = this.window(body.window, who);
     this.limit(w);
     // the page is going away: it is in no note any more, and nobody is shown without a connection for it
     if (body.closing) {
       this.leaveAll(w);
       this.windows.delete(w.id);
-    } else this.leaveNote(w, this.note(this.need(), body.path));
+    } else {
+      const rel = this.note(this.need(), body.path);
+      if (body.flush === true) {
+        const s = this.session(w, rel);
+        if (body.session !== s.order.id) return new Reply(409, { join: true });
+        this.write(rel);
+        if (s.pending.length || s.held) return this.saveStatus(s, w);
+      }
+      this.leaveNote(w, rel);
+    }
     this.tellWho();
-    return {};
+    return body.flush === true ? { saved: true } : {};
   }
 
   /** Words a window typed where somebody else deleted the paragraph (its steps can't be put on the note any more):
    *  kept as a version of their own, before the deletion, where the server can still place them. */
-  keep(body: { window?: unknown; path?: unknown; version?: unknown; text?: unknown }, who: Who | null) {
+  keep(
+    body: { session?: unknown; window?: unknown; path?: unknown; version?: unknown; text?: unknown },
+    who: Who | null,
+  ) {
     const w = this.window(body.window, who);
     this.limit(w);
     const s = this.session(w, body.path),
       text = typeof body.text === "string" ? body.text : "",
-      version = Number.isInteger(body.version) ? (body.version as number) : Number.MAX_SAFE_INTEGER;
+      version = Number.isInteger(body.version) ? (body.version as number) : undefined;
+    if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
+      return new Reply(409, { join: true });
     if (text.length > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
-    // before the first part made on that version or later: the one that deleted what the words were typed in
-    const at = s.pending.findIndex((p) => p.from >= version);
-    // Adjacent saves by the same person coalesce. Keep a separate version now in that case.
-    if (at >= 0 && !same(s.pending[at].by, who) && !(at && same(s.pending[at - 1].by, who))) {
-      s.pending.splice(at, 0, { by: who, text, from: version });
-      clearTimeout(s.timer);
-      s.timer = setTimeout(() => this.write(s.rel), this.writeMs).unref();
-      return { kept: true };
-    }
     const edits = this.o.edits();
     if (!edits) return { kept: false, why: say("malachite.msg.share-hub-closed") };
     try {
-      edits.rescue(s.rel, text, who, this.o.commit);
+      // Only a draft from this session can be placed before a pending change. Keep the
+      // whole sequence in Versions now, leaving the actual file write on its own timer.
+      const position =
+          version === undefined ? undefined : JSON.stringify([s.order.id, s.order.epoch, w.id, who?.guest, version]),
+        recovery = version === undefined ? undefined : withDraft(s, version, { by: who, text });
+      try {
+        const added = edits.rescue(s.rel, text, who, this.o.commit, {
+          parts: recovery?.parts,
+          was: s.written,
+          position,
+        });
+        if (recovery && added)
+          s.pending = recovery.parts.filter((part, i) => !part.queued || i === recovery.parts.length - 1);
+        s.replay?.conflicts.delete(w.id);
+      } finally {
+        // A failed commit also hands these snapshots to Edits. A checkpoint
+        // or retry can finish it without submitting those prefixes again.
+        if (recovery?.parts.at(-1)?.queued)
+          for (const index of recovery.included) s.replay!.prefixes[index] = undefined;
+      }
       return { kept: true };
     } catch (e) {
       return { kept: false, why: who ? withoutPlaces(this.need().root, words(e)) : words(e) };
@@ -601,11 +741,13 @@ export class Live {
       return;
     }
     s.pending = [];
+    s.replay = undefined;
     s.held = undefined;
+    s.sequence++;
     if (!s.windows.size) this.sessions.delete(rel);
     for (const id of s.windows) {
       const w = this.windows.get(id);
-      if (w?.res) this.send(w, { type: "live-saved", path: rel, epoch: s.epoch, version: s.version });
+      if (w?.res) this.event(s, w, { type: "live-saved", path: rel, epoch: s.order.epoch, version: s.order.version });
     }
   }
 
@@ -615,10 +757,11 @@ export class Live {
     const hub = this.o.hub();
     if (s.held !== why) {
       s.held = why;
+      s.sequence++;
       for (const id of s.windows) {
         const w = this.windows.get(id);
         if (w?.res)
-          this.send(w, { type: "live-held", path: s.rel, why: hub && w.who ? withoutPlaces(hub.root, why) : why });
+          this.event(s, w, { type: "live-held", path: s.rel, why: hub && w.who ? withoutPlaces(hub.root, why) : why });
       }
     }
     s.timer = setTimeout(() => this.write(s.rel), this.retryMs).unref();
@@ -639,21 +782,20 @@ export class Live {
     clearTimeout(s.timer);
     s.timer = undefined;
     s.pending = [];
+    s.replay = undefined;
     s.held = undefined;
     const text = now?.toString("utf8");
     if (text === undefined || split(text).props.sealed) return this.end(s);
     s.doc = parse(text);
     s.written = now!;
-    s.epoch++;
-    s.version = 0;
-    s.log = [];
+    s.order.reset();
     for (const id of s.windows) {
       const w = this.windows.get(id);
       if (w?.res)
-        this.send(w, {
+        this.event(s, w, {
           type: "live-resync",
           path: s.rel,
-          epoch: s.epoch,
+          epoch: s.order.epoch,
           version: 0,
           text,
         });
@@ -670,7 +812,7 @@ export class Live {
       if (!w) continue;
       w.notes.delete(s.rel);
       if (w.note === s.rel) w.note = null;
-      if (w.res) this.send(w, { type: "live-gone", path: s.rel });
+      if (w.res) this.event(s, w, { type: "live-gone", path: s.rel });
     }
     s.windows.clear();
     this.tellWho();

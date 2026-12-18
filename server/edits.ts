@@ -53,8 +53,9 @@ export const LINES: ReadonlyMap<string, (url: URL, body: Record<string, unknown>
 ]);
 /** The file a save names, and the text it makes of the one that is there (undefined: none, it will be refused). */
 export type Save = { file: unknown; text: (was: string) => string | undefined };
-/** What someone wrote to a file in a row (live.ts): whose it is, and the file's text after it. */
-export type Part = { by: Who | null; text: string };
+/** What someone wrote to a file in a row (live.ts): whose it is, and the file's text after it.
+ *  Once queued for Versions, the snapshot must not be changed or submitted again. */
+export type Part = { by: Who | null; text: string; queued?: boolean };
 /** Every other change to the hub's files: a version of its own, under the name of who made it. */
 export const FILES: ReadonlySet<string> = new Set([
   "POST /api/note",
@@ -80,7 +81,15 @@ type By = { who: Who | null; turn: number };
 type Line = { text: string; by?: By; gone?: By };
 /** `start`: the file before the first save since the last version, null: none; `now`: as it is. The last of `lines` is
  *  the file's end. `gone`: who took the file away. */
-type File = { start: Buffer | null; now: Buffer; lines: Line[]; gone?: By; versionOnly?: boolean };
+type File = {
+  start: Buffer | null;
+  now: Buffer;
+  lines: Line[];
+  gone?: By;
+  versionOnly?: boolean;
+  /** Versions has the live changes before the file can be written. */
+  pendingWrite?: Part;
+};
 
 const BIG = 1 << 20; // a bigger text is one line: the last one who saved it has it
 const linesOf = (b: Buffer | null): string[] => {
@@ -202,6 +211,8 @@ export class Edits {
   private hub: Hub;
   /** Who saved since the last version, in that order. */
   private people = new Map<string, By>();
+  /** Positioned drafts queued by this server. Another window or position can legitimately keep the same text. */
+  private recoveries = new Set<string>();
   private turn = 0;
   /** A file that was just written over: its version is of the text before. */
   private held = "";
@@ -342,7 +353,19 @@ export class Edits {
    *  person's: what a live note's windows typed since its last write (live.ts). A part that takes another's words away
    *  has a version of them first, and is not written when none can be made. The last part's version is made here. */
   saves(rel: string, parts: Part[], commit: () => unknown, write: (text: string, by: Who | null) => void): void {
-    for (const part of parts)
+    if (this.files.get(rel)?.pendingWrite) {
+      // The recovery and deletion belong in history only. Include any later typing
+      // before writing the current document once, never an intermediate draft.
+      const last = parts.at(-1)!;
+      if (!last.queued || this.failed) this.asVersions(rel, parts, commit, null, last);
+      write(last.text, last.by);
+      this.files.delete(rel);
+      return;
+    }
+    for (const [i, part] of parts.entries()) {
+      // Without a recovery between them, consecutive edits by one person are one save.
+      const next = parts[i + 1];
+      if (next && next.by?.guest === part.by?.guest) continue;
       this.save(
         rel,
         { file: rel, text: () => part.text },
@@ -350,6 +373,7 @@ export class Edits {
         commit,
         () => (write(part.text, part.by), Promise.resolve()), // a failure to write is thrown here, as a save's own
       );
+    }
     commit();
   }
 
@@ -368,15 +392,23 @@ export class Edits {
   /** The file `rel` as several people wrote it in a row, in order: a version for each of them, and nothing written.
    *  `was`: the file before the first part, where nothing is recorded of it yet (else the parts follow what is).
    *  live.ts keeps this way what was typed when the file changed on disk, and words typed where somebody else deleted. */
-  asVersions(rel: string, parts: Part[], commit: () => unknown, was: Buffer | null): void {
+  asVersions(rel: string, parts: Part[], commit: () => unknown, was: Buffer | null, pendingWrite?: Part): void {
     const f = this.files.get(rel) ?? opened(was);
     for (const part of parts) {
+      if (part.queued) continue;
+      // A checkpoint can finish a failed attempt. Each snapshot keeps its own
+      // place, including two turns by the same person around a deletion.
+      if (pendingWrite || f.pendingWrite) {
+        part.queued = true;
+        this.turn++;
+      }
       const by = this.by(part.by);
       take(f, Buffer.from(part.text, "utf8"), by);
       this.people.set(key(by), by);
     }
     this.files.set(rel, f);
-    // The disk copy follows this version even if both belong to the hub's author.
+    f.pendingWrite = pendingWrite;
+    // The disk copy follows this version unless it is waiting for the live write.
     f.versionOnly = true;
     // the file isn't on disk any more (a note's file was removed while it was open): what was typed is the version, and
     // its going the next one
@@ -385,8 +417,46 @@ export class Edits {
 
   /** The words `by` typed where somebody else deleted, kept as a version of their own (live.ts). What was written to
    *  the file since the last version is a version too: after the words when that is one other person's (their lines can
-   *  be told from the words), else before them. Nothing is written. */
-  rescue(rel: string, text: string, by: Who | null, commit: () => unknown): void {
+   *  be told from the words), else before them. Nothing is written to the file.
+   *  Returns false when a live retry already has its version. */
+  rescue(
+    rel: string,
+    text: string,
+    by: Who | null,
+    commit: () => unknown,
+    live?: { parts?: Part[]; was: Buffer; position?: string },
+  ): boolean {
+    // Finish a partial commit first: Git may have reached the draft but not the deletion.
+    // A checkpoint can also finish it before the window retries.
+    const f = this.files.get(rel);
+    if (f?.versionOnly && this.failed) this.commitVersions(rel, commit);
+    // On restart there is no position: a window may be recovering another
+    // author's last accepted text. In a live session only skip the same request.
+    const id = live?.position && createHash("sha256").update(live.position).update(text).digest("hex");
+    if (live && (!id || this.recoveries.has(id)) && this.history.hasVersion(rel, text)) return false;
+    if (id) {
+      this.recoveries.add(id);
+      if (this.recoveries.size > 2000) this.recoveries.delete(this.recoveries.values().next().value!);
+    }
+    if (live?.parts) this.asVersions(rel, live.parts, commit, live.was, live.parts.at(-1));
+    else if (f?.pendingWrite) {
+      // Another draft arrived after the deletion was versioned, but before its write.
+      const last = f.pendingWrite;
+      this.asVersions(
+        rel,
+        [
+          { by, text },
+          { by: last.by, text: last.text },
+        ],
+        commit,
+        null,
+        last,
+      );
+    } else this.keepText(rel, text, by, commit);
+    if (!this.history.hasVersion(rel, text)) throw notKept(rel, this.history);
+    return true;
+  }
+  private keepText(rel: string, text: string, by: Who | null, commit: () => unknown) {
     const f = this.files.get(rel);
     if (f?.now.equals(Buffer.from(text, "utf8"))) {
       if (f.versionOnly) this.commitVersions(rel, commit);
@@ -437,7 +507,7 @@ export class Edits {
       people = new Map(this.people);
     let later = false;
     for (const [rel, f] of this.files) {
-      const now = rel === this.held ? f.now : this.read(rel);
+      const now = rel === this.held || f.pendingWrite ? f.now : this.read(rel);
       if (!now && f.gone === undefined) continue; // gone since: as any file that went
       files.set(rel, f);
       if (!now) continue;
@@ -482,8 +552,15 @@ export class Edits {
       throw e;
     }
     this.files.clear();
+    // History can be ahead of the file until the live write succeeds. A checkpoint
+    // in between must not record the stale disk copy as another edit.
+    for (const [rel, f] of files)
+      if (f.pendingWrite) this.files.set(rel, { ...opened(f.now), pendingWrite: f.pendingWrite });
     this.people.clear();
     this.failed = false;
-    return (later && this.history.save()) || id;
+    if (!later) return id;
+    if (!this.files.size) return this.history.save() || id;
+    const held = new Map([...this.files].map(([rel, f]) => [rel, f.now]));
+    return this.history.saveSteps([{ files: held }]) || id;
   }
 }

@@ -630,6 +630,49 @@ test("people in the bar and Files, Edit source alone and together, follow to ano
   }
 });
 
+test("a read-only source window catches up after losing the final steps and save on an open stream", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const ada = await t.person("Ada"),
+      grace = await t.person("Grace");
+    await grace.addInitScript(() => {
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          this.addEventListener("message", (e) => {
+            const event = JSON.parse(e.data),
+              data = document.documentElement.dataset;
+            if (event.type === "joined") data.joins = String(Number(data.joins ?? 0) + 1);
+            if (data.drop && event.path === "a.md") {
+              if (event.type === "live-steps") data.missed = "steps";
+              if (event.type === "live-saved" && data.missed) data.missed = "saved";
+              e.stopImmediatePropagation();
+            }
+          });
+        }
+      };
+    });
+    await grace.goto(t.shared + "?open=a.md&mode=source");
+    const source = grace.locator('.note .cm-content[aria-readonly="true"]');
+    await source.getByText("beta line").waitFor();
+    await grace.evaluate(() => (document.documentElement.dataset.drop = "yes"));
+    await at(ada, "alpha line");
+    await ada.keyboard.insertText(" final");
+    await grace.locator('html[data-missed="saved"]').waitFor({ timeout: 5000 });
+    assert.equal(await source.getByText("alpha line final").count(), 0);
+    await grace.evaluate(() => delete document.documentElement.dataset.drop);
+    await source.getByText("alpha line final").waitFor({ timeout: 5000 });
+    assert.equal((await source.locator(".cm-line").allTextContents()).join("\n"), fs.readFileSync(t.file, "utf8"));
+    assert.equal(await grace.locator("html").getAttribute("data-joins"), "1");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("offline typing stays in the note while blocks are closed, then rejoins the other window", {
   skip: here,
   timeout: 60000,

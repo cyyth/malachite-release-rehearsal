@@ -250,13 +250,13 @@ export class Share {
           });
           res.write(`: malachite\n\n${this.o.hello}`);
           person.streams.add(res);
+          res.once("close", () => {
+            person.streams.delete(res);
+            this.o.live?.closed(res);
+          });
           this.o.live?.open(res, new URL(req.url ?? "/", "http://x").searchParams.get("window"), {
             name: person.name,
             guest: person.id,
-          });
-          req.on("close", () => {
-            person.streams.delete(res);
-            this.o.live?.closed(res);
           });
         },
       };

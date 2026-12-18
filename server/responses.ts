@@ -8,6 +8,15 @@ import { say } from "../shared/messages.ts";
 /** A refusal's body: the catalogue's words and its id. */
 export const refusal = (s: { id: string; title: string }) => ({ error: s.title, id: s.id });
 
+/** A replaced or expired window's stream can end before its close event runs.
+ * A write then reports an asynchronous error on the response. */
+export function broadcast(streams: Set<http.ServerResponse>, data: string) {
+  for (const res of streams) {
+    if (res.writableEnded || res.destroyed || res.socket?.destroyed) streams.delete(res);
+    else res.write(data);
+  }
+}
+
 export function send(res: http.ServerResponse, status: number, body: unknown) {
   // nobody is there to read it: the window went away before the answer (an upload cut off, a closed tab)
   if (res.destroyed || res.writableEnded || res.socket?.destroyed) return;

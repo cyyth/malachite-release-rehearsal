@@ -29,6 +29,7 @@ export const TEXT_MAX = 16 << 20;
  *  and a big hub's files never all in memory at once. */
 const BATCH_FILES = 200,
   BATCH_BYTES = 32 << 20;
+const VERSION_LIMIT = 200;
 
 /** One of several versions made at once (edits.ts): whose it is (none: the hub's author), and the text it has of these
  *  files in place of what is on disk (null: not there yet). */
@@ -189,7 +190,7 @@ export class History {
     if (!this.ok) return null;
     return this.locked(() => {
       this.stage();
-      return this.commit(what, by);
+      return this.commit(what, by) ? this.headId() : null;
     });
   }
 
@@ -208,6 +209,28 @@ export class History {
     } catch {
       return null;
     }
+  }
+
+  /** Does a version in this file's Versions list contain these exact bytes? Compare
+   *  blob ids so a retry doesn't have to read every copy of a large note. */
+  hasVersion(rel: string, text: string): boolean {
+    if (!this.ok || !this.hasHead()) return false;
+    const blob = this.run(["hash-object", "--stdin"], undefined, text).toString().trim();
+    const listed = this.git(
+      "log",
+      `-n${VERSION_LIMIT}`,
+      "--full-history",
+      "--format=",
+      "--raw",
+      "--no-abbrev",
+      "--no-renames",
+      "--",
+      rel,
+    )
+      .split("\n")
+      .some((line) => line.startsWith(":") && line.split(" ", 4)[3] === blob);
+    // The log alone also names missing objects and files Versions can't show as text.
+    return listed && asText(this.run(["cat-file", "blob", blob])) === text;
   }
 
   /** Several versions of whatever changed, in order, each under its own name. The first has what no step names too.
@@ -241,8 +264,11 @@ export class History {
             this.git("update-index", "--add", "--cacheinfo", `${m},${sha},${rel}`);
           }
         }
-        id = this.commit(undefined, s.by) ?? id;
+        const committed = this.commit(undefined, s.by);
+        // HEAD has advanced even if reading its id fails. Settle this turn
+        // before any further Git command can make the caller retry.
         made(i);
+        if (committed) id = this.headId();
       }
       return id;
     });
@@ -260,17 +286,20 @@ export class History {
       .filter((f) => f && !keep.has(f));
     if (stale.length) this.git("rm", "-q", "--cached", "--", ...stale);
   }
-  private commit(what?: string, by?: Who): string | null {
+  private commit(what?: string, by?: Who): boolean {
     // staged only: a file that couldn't be read is changed or unknown still, and nothing of it goes in; one that only
     // differs on disk is a later step's
     const status = this.git("status", "--porcelain")
       .split("\n")
       .filter((l) => l && l[0] !== " " && l[0] !== "?");
-    if (!status.length) return null;
+    if (!status.length) return false;
     this.run(
       ["commit", "-q", "--no-verify", "-m", what ?? describe(status)],
       by && { GIT_AUTHOR_NAME: by.name, GIT_AUTHOR_EMAIL: `${by.guest}@guest.${machine()}` },
     );
+    return true;
+  }
+  private headId(): string {
     return this.git("rev-parse", "--short=12", "HEAD").trim();
   }
 
@@ -289,7 +318,7 @@ export class History {
   }
 
   /** The versions, newest first: the whole hub, or one file or folder (then in its own words: Edited, Added…). */
-  versions(rel = "", limit = 200): Version[] {
+  versions(rel = "", limit = VERSION_LIMIT): Version[] {
     if (!this.ok || !this.hasHead()) return [];
     const one =
       rel &&
