@@ -2,6 +2,7 @@
 // with the name they typed and their open pages' event streams. Kept in memory only: a restart signs everybody out.
 import { randomBytes } from "node:crypto";
 import type http from "node:http";
+import { broadcast } from "./responses.ts";
 import { sha } from "./shareCode.ts";
 
 export const SESSION_MS = 7 * 86400_000;
@@ -76,6 +77,6 @@ export class People {
   /** Says `e` on the streams of `to`. */
   tell(to: Iterable<Person>, e: Record<string, unknown>) {
     const s = `data: ${JSON.stringify(e)}\n\n`;
-    for (const p of to) for (const res of p.streams) res.write(s);
+    for (const p of to) broadcast(p.streams, s);
   }
 }

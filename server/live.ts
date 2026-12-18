@@ -79,8 +79,8 @@ type Session = {
   written: Buffer;
   /** What was typed since the last write, in order, each part with the version it was made on. */
   pending: (Part & { from: number })[];
-  /** One rolling base and references to recent steps, to split an author's turn on demand. */
-  replay?: { base: Node; steps: unknown[] };
+  /** One rolling base, recent steps and the versions before batches that can displace a draft. */
+  replay?: { base: Node; steps: unknown[]; boundaries: number[] };
   timer: NodeJS.Timeout | undefined;
   /** Why the file isn't written, while it can't be. */
   held: string | undefined;
@@ -118,22 +118,29 @@ const read = (abs: string): Buffer | null => {
 const words = (e: unknown) => (e as Error).message ?? String(e);
 const same = (a: Who | null, b: Who | null) => a?.guest === b?.guest;
 
-/** A keep can land inside one person's pending typing. Reconstruct just that
- * boundary. Even beyond the step log, keep the turn that displaced the draft. */
+/** The first keep commits the whole pending sequence. Other windows may still have
+ * drafts from either side of it, so preserve those boundaries now, in one replay. */
 function withDraft(s: Session, version: number, draft: Part): Session["pending"] | undefined {
-  const at = s.pending.findIndex((part, i) => !part.queued && version < (s.pending[i + 1]?.from ?? s.order.version));
-  if (at < 0) return;
-  const part = s.pending[at],
-    before = s.pending.slice(0, at);
-  if (part.from < version && s.replay) {
-    const count = s.replay.steps.length - (s.order.version - version);
-    if (count >= 0) {
-      const prefix = applySteps(s.replay.base, s.replay.steps.slice(0, count))!;
-      before.push({ by: part.by, text: serialize(prefix), from: part.from });
+  const { replay, pending } = s;
+  if (!replay || version >= s.order.version || pending.at(-1)?.queued) return;
+  const start = s.order.version - replay.steps.length,
+    boundaries = new Set([...replay.boundaries, version]),
+    parts: Session["pending"] = [];
+  let doc = replay.base,
+    from = start,
+    i = 0;
+  for (const at of [...boundaries].sort((a, b) => a - b)) {
+    // Keep the original parts by reference: even a failed commit queues them.
+    while (i + 1 < pending.length && pending[i + 1].from <= at) parts.push(pending[i++]);
+    const part = pending[i];
+    if (!part.queued && part.from < at && at >= start) {
+      doc = applySteps(doc, replay.steps.slice(from - start, at - start))!;
+      from = at;
+      parts.push({ by: part.by, text: serialize(doc), from: part.from });
     }
+    if (at === version) parts.push({ ...draft, from: version });
   }
-  // Keep the original parts by reference: even a failed commit queues them.
-  return [...before, { ...draft, from: version }, ...s.pending.slice(at)];
+  return parts.concat(pending.slice(i));
 }
 
 export class Live {
@@ -517,10 +524,25 @@ export class Live {
     // A replacement can lose a peer's insertion without changing the block count.
     // Keep the accepted steps, not a copy of the note for every possible split.
     // Keep at least the last whole batch, even when it fills the log by itself.
-    if (!s.replay || body.steps.length >= this.logMax) s.replay = { base: before, steps: [] };
+    if (!s.replay || body.steps.length >= this.logMax) s.replay = { base: before, steps: [], boundaries: [] };
     const replay = s.replay;
     const excess = replay.steps.length + body.steps.length - this.logMax;
-    if (excess > 0) replay.base = applySteps(replay.base, replay.steps.splice(0, excess))!;
+    if (excess > 0) {
+      replay.base = applySteps(replay.base, replay.steps.splice(0, excess))!;
+      const start = s.order.version - this.logMax;
+      while (replay.boundaries[0] < start) replay.boundaries.shift();
+    }
+    // A lone backspace has no insertion point inside it. Several in one batch
+    // can replace a whole paragraph. Only the start of the batch is a peer base.
+    const batch = body.steps.length > 1;
+    if (
+      body.steps.some(
+        (step) =>
+          step.stepType === "replaceAround" ||
+          (step.stepType === "replace" && step.to > step.from && (batch || step.slice || step.to - step.from > 1)),
+      )
+    )
+      replay.boundaries.push(from);
     replay.steps.push(...body.steps);
     if (last && !last.queued && same(last.by, who)) last.text = text;
     else s.pending.push({ by: who, text, from });
@@ -611,7 +633,11 @@ export class Live {
           version === undefined ? undefined : JSON.stringify([s.order.id, s.order.epoch, w.id, who?.guest, version]),
         parts = version === undefined ? undefined : withDraft(s, version, { by: who, text });
       const added = edits.rescue(s.rel, text, who, this.o.commit, { parts, was: s.written, position });
-      if (parts && added) s.pending = parts;
+      if (parts && added) {
+        // Release queued snapshots, keeping any unqueued parts and the file write.
+        s.pending = parts.filter((part, i) => !part.queued || i === parts.length - 1);
+        s.replay = undefined;
+      }
       return { kept: true };
     } catch (e) {
       return { kept: false, why: who ? withoutPlaces(this.need().root, words(e)) : words(e) };
