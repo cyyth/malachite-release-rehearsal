@@ -43,6 +43,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     await page.goto(url);
     await page.getByRole("button", { name: /^Open folder/ }).waitFor(); // the Start page, ready
     await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByRole("radio", { name: /Straight to the app/ }).click();
     await page.getByRole("dialog").getByRole("radio", { name: /Dark/ }).click();
     await new Promise((r) => setTimeout(r, 300)); // its write is out, and hangs
     await page.goto("about:blank"); // the page goes: the flush
@@ -50,6 +51,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     while (JSON.parse(fs.readFileSync(file, "utf8")).theme !== "dark" && Date.now() < deadline)
       await new Promise((r) => setTimeout(r, 100));
     assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).theme, "dark");
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).otherFiles, "app");
   } finally {
     await close();
   }
