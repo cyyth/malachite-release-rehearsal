@@ -25,7 +25,7 @@ export type FileTreeOf = {
   fail: (e: unknown, title?: string) => number;
   fileSteps: FileHistory;
   filesIn: (p: string) => number;
-  glance: (p: string) => void;
+  pickFile: (p: string, keep?: boolean) => void;
   /** The hub: its id keeps which folders are open on this machine, its name heads the tree's crumbs. */
   hub: { id: string; name: string } | null;
   items: Item[];
@@ -48,7 +48,6 @@ export function useFileTree(o: FileTreeOf) {
     fileSteps,
     filesIn,
     ghosts,
-    glance,
     hub,
     items,
     own,
@@ -76,6 +75,8 @@ export function useFileTree(o: FileTreeOf) {
 
   // the hub's tree (thousands of rows) redraws when its rows or the open file change, not with the rest of the
   // page; its keys reach the actions as they are now
+  const pick = useRef(o.pickFile);
+  pick.current = o.pickFile;
   const act = useRef(actions);
   act.current = actions;
   const fix = useRef(o.fixes);
@@ -106,7 +107,7 @@ export function useFileTree(o: FileTreeOf) {
             return fileMenu(e, own(e?.path) ? { ...a, locked: OWN } : ro ? { ...a, setIcon: undefined } : a);
           }}
           actions={{
-            onOpen: (e, how) => (how?.keep ? act.current.open(e.path) : glance(e.path)),
+            onOpen: (e, how) => pick.current(e.path, how?.keep),
             onCopyPath: (e) => act.current.copy(e.path, "Path"),
             // an example: no rename, no delete, no drag and drop (its menu greys them, with why)
             ...(ro

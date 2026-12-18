@@ -82,6 +82,20 @@ test("Open in Julix morphs the page into Julix at the file, after a save; a fail
     assert.notEqual(await item.getAttribute("aria-disabled"), "true", "Open in Julix is enabled");
     await item.click();
     await page.waitForURL((u) => u.href.startsWith(`${there}/?open=fit.jl&morph=`), { timeout: 15_000 });
+    await page.route("**/api/settings*", (route) => route.fulfill({ json: { version: 1, rev: 2, otherFiles: "app" } }));
+    for (const via of ["Files", "Search"]) {
+      await page.goto(here);
+      const row = page.getByRole("treeitem", { name: /fit\.jl/ }).first();
+      await row.waitFor();
+      if (via === "Files") await row.click();
+      else {
+        await page.keyboard.press("ControlOrMeta+k");
+        const search = page.getByRole("combobox");
+        await search.fill("fit.jl", { timeout: 5000 });
+        await search.press("Enter");
+      }
+      await page.waitForURL((u) => u.href.startsWith(`${there}/?open=fit.jl&morph=`), { timeout: 5000 });
+    }
   } finally {
     await close();
     julix.close();

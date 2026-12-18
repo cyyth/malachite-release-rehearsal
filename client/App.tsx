@@ -27,6 +27,7 @@ import { normalizeReaderMargin, READER_MARGINS } from "@paperboatlab/ui/reader";
 import type { FileEntry, FileTreeHandle } from "@paperboatlab/ui/files";
 import {
   baseName,
+  fileClick,
   type LoadedSettings,
   Morph,
   type RecentEntry,
@@ -161,7 +162,8 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const treeView = useRef<FileTreeHandle>(null);
   const [hubs, setHubs] = useState<KnownHub[]>([]);
   const [restored, setRestored] = useState(0);
-  const [apps, setApps] = useState<RegistryApp[]>([]); // installed beside Malachite: they open their own files
+  const [registry, setApps] = useState<RegistryApp[]>([]);
+  const apps = useMemo(() => registry.filter((a) => a.installed), [registry]); // installed beside Malachite: they open their own files
   const [tree, setTree] = useState<Entry[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   // the page shown, the rail's width and the panels hidden (client/state/layout.ts)
@@ -411,7 +413,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
         if (now === lastApps.current) return;
         lastApps.current = now;
         knowApps(all);
-        setApps(all.filter((a) => a.installed));
+        setApps(all);
       },
       () => {
         lastApps.current = "";
@@ -697,6 +699,13 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     ws,
     saveAll,
   });
+  // Only deliberate file picks follow the preference. Links and tab navigation stay in this hub.
+  const pickFile = (path: string, keep = false) => {
+    const target = fileClick(path, { apps: registry, self: "malachite", click: shared.otherFiles ?? "preview" });
+    if (!guest && target.go === "app") void openApp(target.app.name, path, false);
+    else if (keep) open(path);
+    else glance(path);
+  };
   // the contents' fixes: a ghost row's menu, a drag in contents order, the rename prompts (tocFixes.ts)
   const titles = useMemo(() => new Map(items.filter((i) => i.type === "md").map((i) => [i.path, i.title])), [items]);
   const fixes = tocFixes({
@@ -844,7 +853,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     flush,
     focusMode,
     fromTemplate,
-    glance,
+    glance: pickFile,
     hub,
     inFiles,
     items,
@@ -912,7 +921,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     fail,
     fileSteps,
     filesIn,
-    glance,
+    pickFile,
     hub: hub ? { id: hub.id, name: hub.name } : null,
     items,
     own,
