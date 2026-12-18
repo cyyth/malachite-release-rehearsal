@@ -21,7 +21,7 @@ import { Hub, HubError, isViewPath, launched } from "./hub.ts";
 import { addRecent, hubAbove, remember, settings, watchSettings } from "./knownHubs.ts";
 import { say } from "../shared/messages.ts";
 import { diskFull } from "./disk.ts";
-import { refusal, send, stream, TYPES } from "./responses.ts";
+import { broadcast, refusal, send, stream, TYPES } from "./responses.ts";
 import { ANSWERED, type Ctx, type Handler, type HubCtx, type Open, Reply, type Workspace } from "./routes/context.ts";
 import { cellRoutes } from "./routes/cellRoutes.ts";
 import { workspaceRoutes } from "./routes/workspaceRoutes.ts";
@@ -83,8 +83,7 @@ export function serve(
   let shared: Share | undefined; // the same, for what was made before it
   let live: Live | undefined;
   const emit = (e: Record<string, unknown>) => {
-    const s = `data: ${JSON.stringify(e)}\n\n`;
-    for (const c of clients) c.write(s);
+    broadcast(clients, `data: ${JSON.stringify(e)}\n\n`);
     share?.emit(e);
   };
   // who this server is, first on each /events connection (the kit's ServerHello; ServerGone in the page, QA U2)
@@ -344,11 +343,11 @@ export function serve(
         res.write(": malachite\n\n");
         res.write(hello);
         clients.add(res);
-        live?.open(res, url.searchParams.get("window"), null);
-        req.on("close", () => {
+        res.once("close", () => {
           clients.delete(res);
           live?.closed(res);
         });
+        live?.open(res, url.searchParams.get("window"), null);
         return;
       }
       res.setHeader(SERVER_HEADER, serverId);

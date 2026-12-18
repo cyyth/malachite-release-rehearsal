@@ -7,11 +7,20 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import type { Page } from "playwright-core";
 import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
 import { readCode } from "../server/shareCode.ts";
+import {
+  checkTypingNote,
+  interleaving,
+  type Key,
+  type Letter,
+  type Sample,
+  observeTyping,
+  replayTyping,
+} from "./typing.ts";
 import { network } from "./network.ts";
 import { CTRL, END, makeHub, skip, startApp, tempDir } from "./browser.ts";
 
@@ -23,84 +32,23 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Win = { name: string; page: Page; net: Awaited<ReturnType<typeof network>>; n: number; typed: string[] };
 
-type Letter = { by: string; base: number; version: number; at: number; char: string };
-
-type Sample = { by: string; start: number; end: number };
-
-// Only consecutive server versions inserting at the advancing edge of the same text can
-// explain a split. Project that exact run onto each writer, including spaces and punctuation.
-function interleaving(word: string, beforeStop: Map<string, Sample>, streams: Iterable<Letter[]>, file: string) {
-  const input = beforeStop.get(word);
-  if (!input) return;
-  let match: string | undefined;
-  for (const letters of streams) {
-    // A repeated version makes even an otherwise matching run ambiguous.
-    if (new Set(letters.map((l) => l.version)).size !== letters.length) return;
-    for (let i = 0; i < letters.length; i++) {
-      const first = letters[i];
-      if (first.char !== " ") continue;
-      let mine = "",
-        theirs = "",
-        combined = "",
-        peer = "";
-      let previous: Sample | undefined;
-      let separator = i;
-      for (let j = i; j < letters.length; j++) {
-        const { by, version, at, char } = letters[j];
-        if (!char || version !== first.version + j - i || at !== first.at + j - i) break;
-        combined += char;
-        if (by === input.by) mine += char;
-        else {
-          if (peer && by !== peer) break;
-          peer = by;
-          if (!theirs) {
-            if (char !== " ") break;
-            if (previous && (mine === " " + word || letters[j - 1].by !== peer || letters[j - 1].char !== ";")) break;
-            separator = j;
-          }
-          theirs += char;
-          if (char === ";") {
-            const other = beforeStop.get(theirs.slice(1));
-            if (!other || other.by !== peer || (previous && previous.end >= other.start)) break;
-            if (input.start >= other.end) break;
-            if (other.start >= input.end) {
-              // The next space and the previous semicolon were accepted in one POST.
-              // The space came after our last key but before our final accepted step,
-              // so our edit was still outstanding when the peer started this word.
-              const space = letters[separator];
-              if (
-                !previous ||
-                other.start === input.end ||
-                !Number.isSafeInteger(space.base) ||
-                space.base !== letters[separator - 1].base ||
-                space.base >= space.version - 1
-              )
-                break;
-            }
-            previous = other;
-            theirs = "";
-          }
-        }
-        if (!(" " + word).startsWith(mine)) break;
-        // Never extend a complete run with unrelated words, or start with a whole peer word.
-        if (previous && !mine) break;
-        if (mine !== " " + word || !previous || theirs) continue;
-        if (combined.includes(word)) break;
-        if (match) return;
-        match = combined;
-        break;
-      }
-    }
-  }
-  if (!match) return;
-  // Markdown may remove indentation at a paragraph start. Inside a line the
-  // leading separator is part of the proof.
-  const run = match.trimStart();
-  const at = file.indexOf(run);
-  if (at < 0 || file.lastIndexOf(run) !== at) return;
-  const left = file.slice(0, at);
-  if (left && !left.endsWith("\n\n") && !file.includes(match)) return;
-  return run;
+async function readNote(page: Page) {
+  return page.locator(".pm-doc").evaluate((root) => {
+    // ProseMirror's root view description holds the document it rendered.
+    const doc = (root as Element & { pmViewDesc?: { node: import("prosemirror-model").Node } }).pmViewDesc?.node;
+    const model = doc?.content.content.map((n) => ({
+      type: n.type.name,
+      text: n.textContent,
+      plain:
+        (n.type.name !== "heading" || n.attrs.level === 1) &&
+        n.content.content.every((c) => c.isText && !c.marks.length),
+    }));
+    const dom = Array.from(root.childNodes, (node) => ({
+      type: node.nodeName === "P" ? "paragraph" : node.nodeName === "H1" ? "heading" : node.nodeName,
+      text: node.textContent ?? "",
+    }));
+    return { model, dom };
+  });
 }
 
 test("only an exact peer insertion before restart can split a typed word", () => {
@@ -117,6 +65,14 @@ test("only an exact peer insertion before restart can split a typed word", () =>
   const letters = run(parts);
   const proof = (steps: Letter[], disk = file) => interleaving("owner9;", words, [steps], disk);
   assert.equal(proof(letters), file.trim());
+  // Neither end may omit part of a submission, even when the file
+  // contains exactly one copy of the shorter run.
+  assert.equal(proof(letters.with(0, { ...letters[0], base: letters[0].base - 1 })), undefined);
+  const last = letters.at(-1)!;
+  assert.equal(
+    proof([...letters, { ...last, at: last.at + 1, version: last.version + 1, char: " " }], file + " "),
+    undefined,
+  );
   const alternating = [" ow", " ad", "ne", "a11;", "r9;"];
   assert.equal(proof(run(alternating), alternating.join("")), alternating.join("").trim());
   for (const bad of [file.replace("ner", "nr"), file.replace("ner", "enr"), file.replace("ada", "aa"), file + file])
@@ -186,7 +142,7 @@ test("an accepted batch can join two peer words while the first writer still has
   assert.equal(proof(letters), undefined);
 });
 
-async function round(seed: number) {
+async function round(t: TestContext, seed: number) {
   let s = (seed * 7919) % 2147483647;
   const rnd = (n: number) => (s = (s * 48271) % 2147483647) % n;
   const tmp = tempDir("mlc-three-"),
@@ -205,12 +161,13 @@ async function round(seed: number) {
     errors: string[] = [];
   let server = app.server,
     people = app.share!.people;
-  const beforeStop = new Map<string, Sample>(),
+  const samples = new Map<string, Sample>(),
+    keys: Key[] = [],
+    windows = new Map<string, string>(),
     inputOnly = new Set<string>(),
-    streams = new Map<string, Letter[]>();
-  let stopped = false;
+    capture = observeTyping(t),
+    phases: ReturnType<typeof capture.cut>[] = [];
   const stop = async () => {
-    stopped = true;
     const closed = new Promise((r) => server.close(r));
     server.closeAllConnections();
     await closed;
@@ -223,6 +180,30 @@ async function round(seed: number) {
   };
   const wins: Win[] = [];
   const source = (who: string) => plain || who === "grace";
+  const views = new Map<string, Awaited<ReturnType<typeof readNote>>>();
+  const lines = new Map<string, string[]>();
+  let recorded = false;
+  const record = (disk: string) => {
+    // Preserve both sides of the stop and every decision before proof can
+    // throw, including the case where a later join invalidates an earlier run.
+    const history = [...phases, capture.snapshot(disk)];
+    const actors = new Map<string, number>();
+    const evidence = JSON.stringify(
+      { phases: history, keys, samples: [...samples], windows: [...windows], views: [...views], lines: [...lines] },
+      (name, value) => {
+        if (name === "workspace") return "hub";
+        if (name !== "actor" || !value) return value;
+        if (!actors.has(value)) actors.set(value, actors.size + 1);
+        return "guest-" + actors.get(value);
+      },
+    );
+    if (process.env.PB_LOG) {
+      fs.mkdirSync(process.env.PB_LOG, { recursive: true });
+      fs.writeFileSync(path.join(process.env.PB_LOG, `three-${seed}.json`), evidence);
+    } else log.push(evidence);
+    recorded = true;
+    return history;
+  };
   const text = (w: Win) =>
     w.page.locator(source(w.name) ? ".cm-content" : ".pm-doc").evaluate((e) => (e as HTMLElement).innerText);
   const unsaved = (w: Win) => w.page.locator(".editor-tab-dirty").count();
@@ -271,21 +252,28 @@ async function round(seed: number) {
       if (source(w.name)) await w.page.keyboard.press("Enter");
     }
     const word = `${w.name}${++w.n};`; // "ada1;" is in no other word
+    const after = capture.count();
     await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
     const there = (await text(w)).includes(word),
       input = await w.page.evaluate(() => {
         const { typed, start, end } = document.documentElement.dataset;
-        return { typed, start: Number(start), end: Number(end) };
+        const strokes = JSON.parse(document.documentElement.dataset.strokes ?? "[]") as Pick<
+          Key,
+          "char" | "left" | "block" | "right"
+        >[];
+        delete document.documentElement.dataset.strokes;
+        return { typed, start: Number(start), end: Number(end), strokes };
       }),
       entered = input.typed?.endsWith(word),
       asked = await dialog(w);
     say(
       `${w.name} types ${word}${there ? "" : entered ? ", input only" : ", not in the editor"}${(await unsaved(w)) ? " ·" : ""}`,
     );
+    for (const stroke of input.strokes) keys.push({ ...stroke, by: w.name, word, after });
     if (there || entered) {
       w.typed.push(word);
-      if (!stopped && input.typed?.endsWith(" " + word) && input.start < input.end)
-        beforeStop.set(word, { by: w.name, start: input.start, end: input.end });
+      if (input.typed?.endsWith(" " + word) && input.start < input.end)
+        samples.set(word, { by: w.name, start: input.start, end: input.end });
       if (!there) inputOnly.add(word);
     } else if (asked === null) say(`${w.name}: nothing took the keys`);
     await sleep(rnd(700));
@@ -300,26 +288,12 @@ async function round(seed: number) {
       const way = await network(port, host),
         context = await app.browser.newContext({ proxy: { server: way.url } }),
         page = await context.newPage();
-      // A successful POST accepts every step at the supplied base version. Ignore retries
-      // rejected by the server, and leave gaps for anything except one-character insertions.
-      page.on("response", (response) => {
-        if (stopped || response.status() !== 200 || new URL(response.url()).pathname !== "/api/live/steps") return;
-        const { session, epoch, version, steps } = response.request().postDataJSON();
-        if (!session || !Number.isSafeInteger(epoch) || !Number.isSafeInteger(version)) return;
-        const key = session + "/" + epoch;
-        const letters = streams.get(key) ?? [];
-        streams.set(key, letters);
-        for (const [i, step] of steps.entries()) {
-          const content = step.slice?.content;
-          if (
-            step.stepType === "replace" &&
-            step.from === step.to &&
-            content?.length === 1 &&
-            content[0].text?.length === 1
-          )
-            letters.push({ by: who, base: version, version: version + i + 1, at: step.from, char: content[0].text });
-          else letters.push({ by: who, base: version, version: version + i + 1, at: -1, char: "" });
-        }
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname !== "/api/live/join" || request.method() !== "POST") return;
+        const { window, path } = request.postDataJSON();
+        if (path !== name || typeof window !== "string") return;
+        if (windows.has(window) && windows.get(window) !== who) errors.push(who + " reused another window");
+        windows.set(window, who);
       });
       page.on("pageerror", (e) => errors.push(`${who}: ${e}`));
       if (who !== "owner") {
@@ -330,12 +304,39 @@ async function round(seed: number) {
       // The caret can move during keyboard.type. Count a whole word delivered to the
       // editor even if its halves are already apart when we sample the document.
       await page.evaluate(() => {
+        let context: Pick<Key, "block" | "left" | "right"> | undefined;
+        document.addEventListener(
+          "beforeinput",
+          () => {
+            context = undefined;
+            const sel = document.getSelection();
+            const node = sel?.anchorNode;
+            const block = (node instanceof Element ? node : node?.parentElement)?.closest(".pm-doc > p");
+            if (!sel?.isCollapsed || !node || !block?.parentElement) return;
+            const range = document.createRange();
+            range.selectNodeContents(block);
+            range.setEnd(node, sel.anchorOffset);
+            const left = range.toString();
+            context = {
+              block: Array.from(block.parentElement.children).indexOf(block),
+              left,
+              right: block.textContent?.slice(left.length) ?? "",
+            };
+          },
+          true,
+        );
         document.addEventListener(
           "input",
           (event) => {
             if (!(event instanceof InputEvent) || !(event.target instanceof HTMLElement)) return;
             if (!event.target.isContentEditable || !event.target.matches(".pm-doc")) return;
             const data = document.documentElement.dataset;
+            if (event.data) {
+              const strokes = JSON.parse(data.strokes ?? "[]");
+              strokes.push({ char: event.data, ...(context ?? { block: -1, left: null, right: "" }) });
+              data.strokes = JSON.stringify(strokes);
+            }
+            context = undefined;
             data.end = String(performance.timeOrigin + event.timeStamp);
             if (event.data === " ") data.start = data.end;
             data.typed = ((data.typed ?? "") + (event.data ?? "")).slice(-32);
@@ -359,6 +360,7 @@ async function round(seed: number) {
           again = false;
           say("the server stops");
           await stop();
+          phases.push(capture.cut(fs.readFileSync(file, "utf8")));
           await sleep(rnd(3000));
           const next = serve(hub, port, new Control(path.join(tmp, "none.sock"), false), undefined, { share });
           server = next.server;
@@ -431,14 +433,28 @@ async function round(seed: number) {
         encoding: "utf8",
         maxBuffer: 1 << 28,
       });
-    for (const letters of streams.values()) letters.sort((a, b) => a.version - b.version);
+    for (const w of wins) {
+      if (source(w.name)) lines.set(w.name, await w.page.locator(".cm-content .cm-line").allTextContents());
+      else views.set(w.name, await readNote(w.page));
+    }
+    const history = record(now);
     const splits = new Map<string, string>();
-    for (const word of inputOnly) {
-      if (now.includes(word) || versions.includes(word)) continue;
-      const run = interleaving(word, beforeStop, streams.values(), now);
-      if (run) {
-        say(word + " interleaved as " + run);
-        splits.set(word, run);
+    const missing = [...inputOnly].filter((word) => !now.includes(word) && !versions.includes(word));
+    let replay: ReturnType<typeof replayTyping> | undefined;
+    if (missing.length) {
+      for (const word of missing) say(word + " inputs " + JSON.stringify(keys.filter((k) => k.word === word)));
+      try {
+        const prove = replayTyping(hub, NOTE, history, keys, windows, say);
+        replay = prove;
+        for (const word of missing) {
+          const run = prove(word, samples);
+          if (run) {
+            say(word + " interleaved as " + run);
+            splits.set(word, run);
+          } else say(word + " has no unique advancing peer insertion");
+        }
+      } catch (e) {
+        say("Cannot prove peer typing: " + String(e));
       }
     }
     log.push("the file:", now);
@@ -458,24 +474,23 @@ async function round(seed: number) {
       // Check the whole note too. A set of words misses stray suffixes and reordered
       // paragraphs. The fixture contains one heading and otherwise only plain text.
       if (source(w.name)) {
-        const lines = await w.page.locator(".cm-content .cm-line").allTextContents();
-        assert.equal(lines.join("\n"), now, w.name);
+        assert.equal(lines.get(w.name)!.join("\n"), now, w.name);
       } else {
-        const blocks = await w.page.locator(".pm-doc > h1, .pm-doc > p").allTextContents();
+        const { model, dom } = views.get(w.name)!;
         assert.deepEqual(
-          blocks.map((s) => s.trimStart()).filter(Boolean),
-          now
-            .replace(/^# /, "")
-            .split(/\n\n/)
-            .map((s) => s.replace(/\n$/, ""))
-            .filter(Boolean),
+          model,
+          dom.map((b) => ({ ...b, plain: true })),
           w.name,
         );
+        replay ??= replayTyping(hub, NOTE, history, keys, windows, () => {});
+        checkTypingNote(replay.doc, now, dom);
       }
     }
+    assert.equal(fs.readFileSync(file, "utf8"), now, "file changed during comparison");
     assert.deepEqual(errors, []);
     return { words: typed.length, inFile, log };
   } catch (e) {
+    if (!recorded) record(fs.readFileSync(file, "utf8"));
     (e as Error).message += `\n${log.join("\n")}`;
     throw e;
   } finally {
@@ -497,7 +512,7 @@ for (let seed = first; seed < first + rounds; seed++)
     skip: skip || (process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it"),
     timeout: 180_000,
   }, async (t) => {
-    const { words, inFile } = await round(seed);
+    const { words, inFile } = await round(t, seed);
     t.diagnostic(`seed ${seed}: ${words} words, ${inFile} in the file, the others in versions`);
     assert.ok(words > 20, `${words} words`);
   });
