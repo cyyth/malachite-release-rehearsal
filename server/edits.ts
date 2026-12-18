@@ -211,6 +211,8 @@ export class Edits {
   private hub: Hub;
   /** Who saved since the last version, in that order. */
   private people = new Map<string, By>();
+  /** Positioned drafts queued by this server. Another window or position can legitimately keep the same text. */
+  private recoveries = new Set<string>();
   private turn = 0;
   /** A file that was just written over: its version is of the text before. */
   private held = "";
@@ -422,13 +424,20 @@ export class Edits {
     text: string,
     by: Who | null,
     commit: () => unknown,
-    live?: { parts?: Part[]; was: Buffer },
+    live?: { parts?: Part[]; was: Buffer; position?: string },
   ): boolean {
     // Finish a partial commit first: Git may have reached the draft but not the deletion.
     // A checkpoint can also finish it before the window retries.
     const f = this.files.get(rel);
     if (f?.versionOnly && this.failed) this.commitVersions(rel, commit);
-    if (live && this.history.hasVersion(rel, text)) return false;
+    // On restart there is no position: a window may be recovering another
+    // author's last accepted text. In a live session only skip the same request.
+    const id = live?.position && createHash("sha256").update(live.position).update(text).digest("hex");
+    if (live && (!id || this.recoveries.has(id)) && this.history.hasVersion(rel, text)) return false;
+    if (id) {
+      this.recoveries.add(id);
+      if (this.recoveries.size > 2000) this.recoveries.delete(this.recoveries.values().next().value!);
+    }
     if (live?.parts) this.asVersions(rel, live.parts, commit, live.was, live.parts.at(-1));
     else if (f?.pendingWrite) {
       // Another draft arrived after the deletion was versioned, but before its write.

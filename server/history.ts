@@ -190,7 +190,7 @@ export class History {
     if (!this.ok) return null;
     return this.locked(() => {
       this.stage();
-      return this.commit(what, by);
+      return this.commit(what, by) ? this.headId() : null;
     });
   }
 
@@ -264,8 +264,11 @@ export class History {
             this.git("update-index", "--add", "--cacheinfo", `${m},${sha},${rel}`);
           }
         }
-        id = this.commit(undefined, s.by) ?? id;
+        const committed = this.commit(undefined, s.by);
+        // HEAD has advanced even if reading its id fails. Settle this turn
+        // before any further Git command can make the caller retry.
         made(i);
+        if (committed) id = this.headId();
       }
       return id;
     });
@@ -283,17 +286,20 @@ export class History {
       .filter((f) => f && !keep.has(f));
     if (stale.length) this.git("rm", "-q", "--cached", "--", ...stale);
   }
-  private commit(what?: string, by?: Who): string | null {
+  private commit(what?: string, by?: Who): boolean {
     // staged only: a file that couldn't be read is changed or unknown still, and nothing of it goes in; one that only
     // differs on disk is a later step's
     const status = this.git("status", "--porcelain")
       .split("\n")
       .filter((l) => l && l[0] !== " " && l[0] !== "?");
-    if (!status.length) return null;
+    if (!status.length) return false;
     this.run(
       ["commit", "-q", "--no-verify", "-m", what ?? describe(status)],
       by && { GIT_AUTHOR_NAME: by.name, GIT_AUTHOR_EMAIL: `${by.guest}@guest.${machine()}` },
     );
+    return true;
+  }
+  private headId(): string {
     return this.git("rev-parse", "--short=12", "HEAD").trim();
   }
 

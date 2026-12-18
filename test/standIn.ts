@@ -30,6 +30,7 @@ console.log(JSON.stringify(s));
  *  the settings. Linux and macOS only (a shell script). `close` puts PATH back. */
 export function fullGit(dir: string) {
   const flag = path.join(dir, "git-full"),
+    remaining = path.join(dir, "git-commits"),
     bin = path.join(dir, "git-bin"),
     was = process.env.PATH,
     real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
@@ -39,6 +40,18 @@ export function fullGit(dir: string) {
     `#!/bin/sh
 if [ -e '${flag}' ]; then case "$1" in init|add|commit)
   echo "fatal: unable to write loose object file: No space left on device" >&2; exit 128;; esac; fi
+if [ -e '${remaining}' ]; then
+  read -r n < '${remaining}'
+  if [ "$1" = commit ]; then
+    '${real}' "$@" || exit $?
+    echo "$((n - 1))" > '${remaining}'
+    exit 0
+  elif [ "$1" = rev-parse ] && [ "$n" = 0 ]; then
+    rm '${remaining}'
+    echo "failed to read the new commit id" >&2
+    exit 128
+  fi
+fi
 exec '${real}' "$@"
 `,
     { mode: 0o755 },
@@ -46,10 +59,12 @@ exec '${real}' "$@"
   process.env.PATH = `${bin}${path.delimiter}${was}`;
   return {
     fill: () => fs.writeFileSync(flag, ""),
+    failLookupAfter: (commits: number) => fs.writeFileSync(remaining, commits + "\n"),
     room: () => fs.rmSync(flag, { force: true }),
     close: () => {
       process.env.PATH = was;
       fs.rmSync(flag, { force: true });
+      fs.rmSync(remaining, { force: true });
     },
   };
 }

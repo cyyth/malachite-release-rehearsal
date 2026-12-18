@@ -79,6 +79,8 @@ type Session = {
   written: Buffer;
   /** What was typed since the last write, in order, each part with the version it was made on. */
   pending: (Part & { from: number })[];
+  /** One rolling base and references to recent steps, to split an author's turn on demand. */
+  replay?: { base: Node; steps: unknown[] };
   timer: NodeJS.Timeout | undefined;
   /** Why the file isn't written, while it can't be. */
   held: string | undefined;
@@ -115,6 +117,24 @@ const read = (abs: string): Buffer | null => {
 };
 const words = (e: unknown) => (e as Error).message ?? String(e);
 const same = (a: Who | null, b: Who | null) => a?.guest === b?.guest;
+
+/** A keep can land inside one person's pending typing. Reconstruct just that
+ * boundary. Even beyond the step log, keep the turn that displaced the draft. */
+function withDraft(s: Session, version: number, draft: Part): Session["pending"] | undefined {
+  const at = s.pending.findIndex((part, i) => !part.queued && version < (s.pending[i + 1]?.from ?? s.order.version));
+  if (at < 0) return;
+  const part = s.pending[at],
+    before = s.pending.slice(0, at);
+  if (part.from < version && s.replay) {
+    const count = s.replay.steps.length - (s.order.version - version);
+    if (count >= 0) {
+      const prefix = applySteps(s.replay.base, s.replay.steps.slice(0, count))!;
+      before.push({ by: part.by, text: serialize(prefix), from: part.from });
+    }
+  }
+  // Keep the original parts by reference: even a failed commit queues them.
+  return [...before, { ...draft, from: version }, ...s.pending.slice(at)];
+}
 
 export class Live {
   private windows = new Map<string, Window>();
@@ -456,7 +476,7 @@ export class Live {
       throw new HubError(say("malachite.msg.bad-request", { why: "the steps" }), 400);
     // a route is writing the hub's files: its change is made on the file as the note's own are written
     if (this.busy) return new Reply(409, { busy: true, version: s.order.version });
-    const blocks = s.doc.childCount;
+    const before = s.doc;
     let text = "";
     const result = s.order.submit(
       this.scope(w, s.rel),
@@ -494,9 +514,15 @@ export class Live {
     }
     const from = version;
     const last = s.pending.at(-1);
-    // Keep the boundary before a paragraph goes. A peer can still have a draft
-    // based on this person's preceding edits, even when both arrive in one write.
-    if (last && !last.queued && same(last.by, who) && s.doc.childCount >= blocks) last.text = text;
+    // A replacement can lose a peer's insertion without changing the block count.
+    // Keep the accepted steps, not a copy of the note for every possible split.
+    // Keep at least the last whole batch, even when it fills the log by itself.
+    if (!s.replay || body.steps.length >= this.logMax) s.replay = { base: before, steps: [] };
+    const replay = s.replay;
+    const excess = replay.steps.length + body.steps.length - this.logMax;
+    if (excess > 0) replay.base = applySteps(replay.base, replay.steps.splice(0, excess))!;
+    replay.steps.push(...body.steps);
+    if (last && !last.queued && same(last.by, who)) last.text = text;
     else s.pending.push({ by: who, text, from });
     for (const id of s.windows) {
       const o = id === w.id ? undefined : this.windows.get(id);
@@ -581,10 +607,10 @@ export class Live {
     try {
       // Only a draft from this session can be placed before a pending change. Keep the
       // whole sequence in Versions now, leaving the actual file write on its own timer.
-      const at = version === undefined ? -1 : s.pending.findIndex((p) => !p.queued && p.from >= version);
-      const parts =
-        version !== undefined && at >= 0 ? s.pending.toSpliced(at, 0, { by: who, text, from: version }) : undefined;
-      const added = edits.rescue(s.rel, text, who, this.o.commit, { parts, was: s.written });
+      const position =
+          version === undefined ? undefined : JSON.stringify([s.order.id, s.order.epoch, w.id, who?.guest, version]),
+        parts = version === undefined ? undefined : withDraft(s, version, { by: who, text });
+      const added = edits.rescue(s.rel, text, who, this.o.commit, { parts, was: s.written, position });
       if (parts && added) s.pending = parts;
       return { kept: true };
     } catch (e) {
@@ -654,6 +680,7 @@ export class Live {
       return;
     }
     s.pending = [];
+    s.replay = undefined;
     s.held = undefined;
     s.sequence++;
     if (!s.windows.size) this.sessions.delete(rel);
@@ -694,6 +721,7 @@ export class Live {
     clearTimeout(s.timer);
     s.timer = undefined;
     s.pending = [];
+    s.replay = undefined;
     s.held = undefined;
     const text = now?.toString("utf8");
     if (text === undefined || split(text).props.sealed) return this.end(s);
