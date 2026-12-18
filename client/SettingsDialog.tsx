@@ -73,7 +73,7 @@ export function SettingsDialog({
           id: "general",
           label: "General",
           icon: "settings-gear",
-          body: <GeneralSettings settings={shared} set={set} />,
+          body: <GeneralSettings settings={shared} set={set} preview />,
         },
         {
           id: "malachite",
