@@ -575,6 +575,76 @@ for (const mixed of [false, true])
     }
   });
 
+test("repeated replacements keep a stale draft visible and preserve a later request for an interior prefix", {
+  skip: skip || (process.getuid?.() === 0 && "root can still write the folder"),
+}, async () => {
+  const t = await shared({ writeMs: 60_000, retryMs: 60_000 });
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bob-window-1"),
+      cat = await t.window("Cat", "cat-window-1"),
+      path = "a.md",
+      { from, to } = drop(NOTE, "two"),
+      early = NOTE.replace("two", "tw Bo;o"),
+      middle = NOTE.replace("two", "199"),
+      late = middle.replace("199", "19 Cat;9"),
+      last = NOTE.replace("two", "299"),
+      keepBo = () => bo.post("keep", { path, version: 0, text: early }),
+      keepCat = () => cat.post("keep", { path, version: 100, text: late });
+    for (const w of [ada, bo, cat]) await w.join(path);
+    fs.chmodSync(t.root, 0o555);
+    for (let i = 0; i < 200; i++) {
+      const slice = new Slice(Fragment.from(schema.text(String(100 + i))), 0, 0);
+      const step = new ReplaceStep(from + 1, to - 1, slice).toJSON();
+      assert.equal((await ada.steps(path, 1, i, [step])).json.version, i + 1);
+    }
+    assert.equal((await ada.post("save", { path })).json.saved, false);
+    assert.equal((await bo.steps(path, 1, 0, [type(NOTE, "tw", " Bo;")])).status, 409);
+    assert.deepEqual((await keepBo()).json, { kept: true });
+    const first = await t.versions();
+    assert.deepEqual(
+      first.map((v) => [v.author, t.at(v)]),
+      [
+        ["Owner", NOTE],
+        ["Bo", early],
+        ["Ada", last],
+      ],
+    );
+    assert.equal((await keepBo()).json.kept, true);
+    assert.deepEqual(await t.versions(), first);
+    // Cat was silent until after the first recovery became durable.
+    assert.equal((await cat.steps(path, 1, 100, [type(middle, "19", " Cat;")])).status, 409);
+    assert.deepEqual((await keepCat()).json, { kept: true });
+    const versions = await t.versions();
+    assert.deepEqual(versions.slice(0, first.length), first);
+    assert.deepEqual(
+      versions.slice(first.length).map((v) => [v.author, t.at(v)]),
+      [
+        ["Ada", middle],
+        ["Cat", late],
+        ["Ada", last],
+      ],
+    );
+    assert.deepEqual(
+      versions.map((v) => v.id),
+      t.git("log", "--reverse", "--format=%h", "--abbrev=12", "--", path).trim().split("\n"),
+    );
+    for (const v of versions) {
+      const diff = await (await t.own("GET", `/api/version-diff?path=${path}&id=${v.id}`)).json();
+      assert.equal(diff.before, t.at(v));
+    }
+    assert.equal(t.text(), NOTE);
+    fs.chmodSync(t.root, 0o755);
+    assert.equal((await ada.post("save", { path })).json.saved, true);
+    assert.equal(t.text(), last);
+    for (const keep of [keepCat, keepBo]) assert.equal((await keep()).json.kept, true);
+    assert.deepEqual(await t.versions(), versions);
+  } finally {
+    fs.chmodSync(t.root, 0o755);
+    await t.close();
+  }
+});
+
 for (const kind of ["deletions", "replacements", "mixed steps"])
   for (const laterFirst of [false, true])
     test(`two drafts across pending ${kind}, ${laterFirst ? "later" : "earlier"} first`, {

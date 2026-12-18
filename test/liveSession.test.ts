@@ -414,6 +414,58 @@ test("what was missed while the connection was gone comes in, and what was typed
   world.stop();
 });
 
+test("a quiet window uses the current session's head to recover a missing save or a gap beyond the log", async (t) => {
+  const world = new World({ writeMs: 60_000, logMax: 1 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type(" first", "alpha");
+  await world.tick();
+  assert.equal((await a.session.save()).saved, true);
+  const saved = b.stream.events.splice(0).find((e) => e.type === "live-saved");
+  assert.ok(saved);
+  assert.equal(b.head, "saving");
+  const head = { ...saved, type: "live-head", saved: true };
+  b.session.event({ ...head, session: "old-session" });
+  assert.equal(b.head, "saving");
+  b.session.event(head);
+  assert.equal(b.head, "saved");
+  b.online = false; // drop events without a disconnect or a rejoin
+  for (const word of ["beta", "gamma"]) {
+    a.type(" more", word);
+    await world.tick();
+  }
+  assert.equal((await a.session.save()).saved, true);
+  await world.tick();
+  b.online = true;
+  assert.equal(b.live.version, 1);
+  const latest = { ...head, version: 3, sequence: 2 };
+  b.session.event({ ...latest, session: "old-session" });
+  await world.tick();
+  assert.deepEqual(b.asks, ["join"]);
+  b.session.event(latest);
+  await world.tick();
+  assert.deepEqual([b.text, b.live.version, b.live.written, b.head], [world.file, 3, 3, "saved"]);
+  b.session.event(head);
+  b.session.event(latest);
+  await world.tick();
+  assert.deepEqual(b.asks, ["join", "join", "steps"]);
+  assert.equal(world.written.length, 2);
+  // The head can include this window's own batch before its reply arrives.
+  const reply = gate();
+  b.delay = { route: "steps", until: reply.promise };
+  b.type(" here", "alpha");
+  await world.tick();
+  b.session.event({ ...latest, version: 4, saved: false });
+  await world.tick();
+  assert.deepEqual(b.asks, ["join", "join", "steps", "steps"]);
+  reply.resolve();
+  await world.tick();
+  assert.equal(b.live.version, 4);
+  assert.equal(b.text, a.text);
+});
+
 test("steps the server took without saying so are not sent twice", async () => {
   const world = new World(),
     a = world.open("Ada", "win-ada-0001"),

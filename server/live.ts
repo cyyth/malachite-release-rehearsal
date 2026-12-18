@@ -30,8 +30,8 @@ const WINDOW_ID = /^[\w-]{8,64}$/;
 const WRITE_MS = 700;
 /** How long the file is left when it can't be written now (no version can be made, the disk is full). */
 const RETRY_MS = 5000;
-/** How often the windows are looked over. */
-const SWEEP_MS = 2000;
+/** How often the windows are checked and told the current live version. */
+const SWEEP_MS = 1000;
 /** A window that hasn't answered the server's `alive` for this long has lost its connection. */
 const LOST_MS = 30_000;
 /** How long a person who lost the connection is still shown. */
@@ -79,8 +79,14 @@ type Session = {
   written: Buffer;
   /** What was typed since the last write, in order, each part with the version it was made on. */
   pending: (Part & { from: number })[];
-  /** One rolling base, recent steps and the versions before batches that can displace a draft. */
-  replay?: { base: Node; steps: unknown[]; boundaries: number[] };
+  /** One rolling base and the steps since it. Each step's prefix needs its
+   * author only inside a turn and until that prefix is queued in Versions. */
+  replay?: {
+    base: Node;
+    steps: unknown[];
+    prefixes: (Who | null | undefined)[];
+    conflicts: Map<string, number>;
+  };
   timer: NodeJS.Timeout | undefined;
   /** Why the file isn't written, while it can't be. */
   held: string | undefined;
@@ -118,13 +124,15 @@ const read = (abs: string): Buffer | null => {
 const words = (e: unknown) => (e as Error).message ?? String(e);
 const same = (a: Who | null, b: Who | null) => a?.guest === b?.guest;
 
-/** The first keep commits the whole pending sequence. Other windows may still have
- * drafts from either side of it, so preserve those boundaries now, in one replay. */
-function withDraft(s: Session, version: number, draft: Part): Session["pending"] | undefined {
+/** Split turns at the requested version and other windows' outstanding
+ * conflicts. A later request can still reconstruct another prefix from the
+ * same log without changing the order of the versions already committed. */
+function withDraft(s: Session, version: number, draft: Part) {
   const { replay, pending } = s;
-  if (!replay || version >= s.order.version || pending.at(-1)?.queued) return;
+  if (!replay || version >= s.order.version) return;
   const start = s.order.version - replay.steps.length,
-    boundaries = new Set([...replay.boundaries, version]),
+    boundaries = new Set([...replay.conflicts.values(), version]),
+    included: number[] = [],
     parts: Session["pending"] = [];
   let doc = replay.base,
     from = start,
@@ -132,15 +140,21 @@ function withDraft(s: Session, version: number, draft: Part): Session["pending"]
   for (const at of [...boundaries].sort((a, b) => a - b)) {
     // Keep the original parts by reference: even a failed commit queues them.
     while (i + 1 < pending.length && pending[i + 1].from <= at) parts.push(pending[i++]);
-    const part = pending[i];
-    if (!part.queued && part.from < at && at >= start) {
+    const by = replay.prefixes[at - start];
+    if (by !== undefined) {
       doc = applySteps(doc, replay.steps.slice(from - start, at - start))!;
       from = at;
-      parts.push({ by: part.by, text: serialize(doc), from: part.from });
+      parts.push({ by, text: serialize(doc), from: at });
+      included.push(at - start);
     }
     if (at === version) parts.push({ ...draft, from: version });
   }
-  return parts.concat(pending.slice(i));
+  // Return history to the live text under its author, even when an earlier
+  // recovery already queued it and only the file write is outstanding.
+  const last = pending.at(-1)!;
+  if (last.queued) parts.push({ by: last.by, text: last.text, from: last.from });
+  else parts.push(...pending.slice(i));
+  return { parts, included };
 }
 
 export class Live {
@@ -227,6 +241,7 @@ export class Live {
     if (!s) return;
     s.windows.delete(w.id);
     s.scoped.delete(w.id);
+    s.replay?.conflicts.delete(w.id);
     if (s.windows.size) return;
     this.write(rel); // nobody has it open any more: what they typed is written, and the note is let go
     if (!s.pending.length) this.sessions.delete(rel);
@@ -248,6 +263,22 @@ export class Live {
       } else if (!w.res && now - w.lostAt > this.goneMs) this.windows.delete(w.id);
     }
     for (const [k, h] of this.hits) if (now - h.since > RATE_MS) this.hits.delete(k);
+    // A stream can lose the last steps and save without closing. A quiet
+    // reader then has no next edit to reveal the gap. Send only the cursor.
+    for (const s of this.sessions.values()) {
+      if (!s.order.version && s.order.epoch === 1) continue;
+      for (const id of s.scoped) {
+        const w = this.windows.get(id);
+        if (w?.res && !w.res.writableNeedDrain)
+          this.event(s, w, {
+            type: "live-head",
+            path: s.rel,
+            version: s.order.version,
+            sequence: s.sequence,
+            saved: !s.pending.length && !s.held,
+          });
+      }
+    }
     this.tellWho();
   }
 
@@ -311,7 +342,8 @@ export class Live {
   private send(w: Window, e: Record<string, unknown>) {
     const res = w.res;
     // a stream that has ended or is gone (the server is closing) is told nothing
-    if (res && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(e)}\n\n`);
+    if (res && !res.writableEnded && !res.destroyed && !res.socket?.destroyed)
+      res.write(`data: ${JSON.stringify(e)}\n\n`);
   }
 
   // ── what a window asks ──
@@ -514,6 +546,9 @@ export class Live {
       case "resync":
         return this.resync(s);
       case "behind":
+        // The rejected edit may need a version of its own. An empty catch-up
+        // request isn't an edit, and a window has just one batch in flight.
+        if (body.steps.length) s.replay?.conflicts.set(w.id, version);
         return new Reply(409, { version: result.version, steps: result.steps });
       case "duplicate":
       case "current":
@@ -521,30 +556,21 @@ export class Live {
     }
     const from = version;
     const last = s.pending.at(-1);
-    // A replacement can lose a peer's insertion without changing the block count.
-    // Keep the accepted steps, not a copy of the note for every possible split.
     // Keep at least the last whole batch, even when it fills the log by itself.
-    if (!s.replay || body.steps.length >= this.logMax) s.replay = { base: before, steps: [], boundaries: [] };
+    if (!s.replay || body.steps.length >= this.logMax)
+      s.replay = { base: before, steps: [], prefixes: [], conflicts: new Map() };
     const replay = s.replay;
+    replay.conflicts.delete(w.id);
     const excess = replay.steps.length + body.steps.length - this.logMax;
     if (excess > 0) {
       replay.base = applySteps(replay.base, replay.steps.splice(0, excess))!;
-      const start = s.order.version - this.logMax;
-      while (replay.boundaries[0] < start) replay.boundaries.shift();
+      replay.prefixes.splice(0, excess);
     }
-    // A lone backspace has no insertion point inside it. Several in one batch
-    // can replace a whole paragraph. Only the start of the batch is a peer base.
-    const batch = body.steps.length > 1;
-    if (
-      body.steps.some(
-        (step) =>
-          step.stepType === "replaceAround" ||
-          (step.stepType === "replace" && step.to > step.from && (batch || step.slice || step.to - step.from > 1)),
-      )
-    )
-      replay.boundaries.push(from);
+    const continues = last && !last.queued && same(last.by, who);
+    // At an author change the previous part already contains the prefix.
+    for (let i = 0; i < body.steps.length; i++) replay.prefixes.push(i || continues ? who : undefined);
     replay.steps.push(...body.steps);
-    if (last && !last.queued && same(last.by, who)) last.text = text;
+    if (continues) last.text = text;
     else s.pending.push({ by: who, text, from });
     for (const id of s.windows) {
       const o = id === w.id ? undefined : this.windows.get(id);
@@ -631,12 +657,21 @@ export class Live {
       // whole sequence in Versions now, leaving the actual file write on its own timer.
       const position =
           version === undefined ? undefined : JSON.stringify([s.order.id, s.order.epoch, w.id, who?.guest, version]),
-        parts = version === undefined ? undefined : withDraft(s, version, { by: who, text });
-      const added = edits.rescue(s.rel, text, who, this.o.commit, { parts, was: s.written, position });
-      if (parts && added) {
-        // Release queued snapshots, keeping any unqueued parts and the file write.
-        s.pending = parts.filter((part, i) => !part.queued || i === parts.length - 1);
-        s.replay = undefined;
+        recovery = version === undefined ? undefined : withDraft(s, version, { by: who, text });
+      try {
+        const added = edits.rescue(s.rel, text, who, this.o.commit, {
+          parts: recovery?.parts,
+          was: s.written,
+          position,
+        });
+        if (recovery && added)
+          s.pending = recovery.parts.filter((part, i) => !part.queued || i === recovery.parts.length - 1);
+        s.replay?.conflicts.delete(w.id);
+      } finally {
+        // A failed commit also hands these snapshots to Edits. A checkpoint
+        // or retry can finish it without submitting those prefixes again.
+        if (recovery?.parts.at(-1)?.queued)
+          for (const index of recovery.included) s.replay!.prefixes[index] = undefined;
       }
       return { kept: true };
     } catch (e) {
