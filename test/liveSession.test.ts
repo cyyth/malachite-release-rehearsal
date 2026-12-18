@@ -1575,3 +1575,30 @@ test("a write refused when the last window leaves is retried", async () => {
   await eventually(world, () => world.file === a.text, "the pending server write after the last window left");
   world.stop();
 });
+
+test("a failed leave flush stays subscribed and a late failure cannot undo the retry", async (t) => {
+  const world = new World({ writeMs: 60_000 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  world.failWrite = true;
+  a.type(" hold", "alpha");
+  await world.tick();
+  await a.session.part();
+  await world.tick();
+  assert.deepEqual([a.head, b.head, world.file], ["not saved", "not saved", NOTE]);
+  const failure = b.heard.find((e) => e.type === "live-held");
+  assert.ok(failure);
+  world.failWrite = false;
+  assert.equal((await b.session.save()).saved, true);
+  await world.tick();
+  b.session.event(failure);
+  for (const type of ["live-held", "live-resync", "live-gone"])
+    b.session.event({ ...failure, type, session: "old-session", epoch: 2, sequence: 99, text: NOTE });
+  assert.deepEqual(
+    [a.head, b.head, b.status.gone, world.file, world.written.length],
+    ["saved", "saved", false, a.text, 1],
+  );
+  assert.equal(a.asks.at(-1), "leave");
+});

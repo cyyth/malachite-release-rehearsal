@@ -1297,3 +1297,44 @@ test("a guest sees the author without a path for a hidden note", { skip }, async
     await t.close();
   }
 });
+
+test("scoped retries return the same acknowledgment without another event or version", { skip }, async () => {
+  const t = await shared({ writeMs: 60_000 });
+  try {
+    const a = await t.window("Ada", "ada-window-1"),
+      b = await t.window("Bo", "bo-window-1");
+    const path = "a.md",
+      join = { path, scoped: true, receipt: true };
+    const { session } = (await a.post("join", join)).json;
+    assert.equal((await b.post("join", join)).json.session, session);
+    const steps = [type(NOTE, "one", " by Ada")];
+    const batch = { path, session, epoch: 1, version: 0, batch: "batch-1", steps };
+    assert.equal((await b.post("steps", { ...batch, window: a.id })).status, 403);
+    assert.equal((await a.post("steps", { ...batch, session: undefined })).status, 409);
+    for (const route of ["steps", "save", "keep"])
+      assert.equal((await a.post(route, { ...batch, session: "stale" })).status, 409);
+    for (let i = 0; i < 2; i++) assert.deepEqual(await a.post("steps", batch), { status: 200, json: { version: 1 } });
+    await until(() => b.of("live-steps").length === 1);
+    assert.equal(b.of("live-steps")[0].session, session);
+    assert.equal((await b.post("join", join)).json.receipt, undefined);
+    assert.deepEqual((await a.post("join", join)).json.receipt, {
+      session,
+      epoch: 1,
+      version: 0,
+      count: 1,
+      batch: batch.batch,
+    });
+    const before = await t.versions();
+    assert.deepEqual(await a.post("save", { path, session }), { status: 200, json: { saved: true } });
+    await until(() => b.of("live-saved").length === 1);
+    assert.equal(b.of("live-steps").length, 1);
+    assert.equal(t.text(), withSteps(NOTE, steps));
+    const added = (await t.versions()).slice(before.length);
+    assert.deepEqual(
+      added.map((v) => [v.author, t.at(v)]),
+      [["Ada", t.text()]],
+    );
+  } finally {
+    await t.close();
+  }
+});
