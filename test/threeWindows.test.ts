@@ -65,6 +65,14 @@ test("only an exact peer insertion before restart can split a typed word", () =>
   const letters = run(parts);
   const proof = (steps: Letter[], disk = file) => interleaving("owner9;", words, [steps], disk);
   assert.equal(proof(letters), file.trim());
+  // Neither end may omit part of a submission, even when the file
+  // contains exactly one copy of the shorter run.
+  assert.equal(proof(letters.with(0, { ...letters[0], base: letters[0].base - 1 })), undefined);
+  const last = letters.at(-1)!;
+  assert.equal(
+    proof([...letters, { ...last, at: last.at + 1, version: last.version + 1, char: " " }], file + " "),
+    undefined,
+  );
   const alternating = [" ow", " ad", "ne", "a11;", "r9;"];
   assert.equal(proof(run(alternating), alternating.join("")), alternating.join("").trim());
   for (const bad of [file.replace("ner", "nr"), file.replace("ner", "enr"), file.replace("ada", "aa"), file + file])

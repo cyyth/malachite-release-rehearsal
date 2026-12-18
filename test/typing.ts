@@ -210,11 +210,10 @@ function checkMarkdown(doc: Node, disk: string) {
   const differences = visible.filter(({ line }, i) => line !== lines[i]);
   assert.equal(differences.length, 1, "unexpected Markdown differences");
   for (const [i, { line, node }] of visible.entries()) {
-    assert.deepEqual(reopened[i], {
-      type: node.type.name,
-      text: node.type === schema.nodes.heading ? node.textContent : line,
-    });
+    // A different, newly typed paragraph may still show its final space.
+    // Only consult the parser for the block that needs the source exception.
     if (line === lines[i]) continue;
+    assert.deepEqual(reopened[i], { type: "paragraph", text: line });
     assert.ok(
       node.type === schema.nodes.paragraph &&
         node.textContent === line &&
@@ -287,6 +286,27 @@ function caret(doc: Node, pos: number): Caret {
   return { block: at.index(0), left: text.slice(0, at.parentOffset), right: text.slice(at.parentOffset) };
 }
 
+// In the append-only case we can check a recorded input caret against
+// a whole server prefix plus the writer's pending local transactions.
+type Row = { base: string; enter?: Letter; chars: Letter[] };
+function atEdge(rows: Row[], block: number, version: number, key: Key) {
+  const seen = (p: Letter) => p.by === key.by || p.version <= version;
+  // An append at this edge would map across a peer's unseen split.
+  const split = rows[block + 1]?.enter;
+  if (split && !seen(split)) return false;
+  let paragraph = -1,
+    left = "";
+  for (const row of rows.slice(0, block + 1)) {
+    // Until Enter arrives its paragraph is still part of the old one.
+    if (!row.enter || seen(row.enter)) {
+      paragraph++;
+      left = row.base;
+    }
+    for (const p of row.chars) if (seen(p)) left += p.char;
+  }
+  return key.block === paragraph && key.left === left && key.right === "";
+}
+
 export function replayTyping(
   root: string,
   original: string,
@@ -298,6 +318,7 @@ export function replayTyping(
   let doc = parse(original),
     marks: Marks = new Array(doc.content.size);
   const letters: Letter[] = [];
+  const documents = new Map<number, Node>();
   const sessions = new Set<string>();
   const authors = new Map<string, string>();
   const before = new Map<Letter, Caret>(),
@@ -356,6 +377,7 @@ export function replayTyping(
         id + " unbound writer " + by,
       );
       authors.set(by, window);
+      documents.set(call, doc);
       for (const json of steps) {
         const step = Step.fromJSON(schema, json);
         assert.ok(step instanceof ReplaceStep && step.from === step.to, id + " unexpected replacement");
@@ -424,25 +446,18 @@ export function replayTyping(
 
   const input = identify(letters, keys, index);
   const used = new Map<string, Letter[]>();
-  function verify(run: Letter[]) {
+  function checkPositions(run: Letter[]) {
     const base = before.get(run[0])!.left;
-    const projected = new Map<string, string>();
-    const visible = new Map<string, number>();
-    // Enumerate only whole batch boundaries. The same boundary can have
-    // two views when a restart changes indentation or removes empty blocks.
-    const views = run.flatMap((l, start) => {
-      if (start && index.get(run[start - 1]) === index.get(l)) return [];
-      const old = offline.get(l);
-      const current = { start, context: before.get(l)! };
-      return old ? [{ start, context: old }, current] : [current];
-    });
-    const first = /^ *$/.test(base) ? run.findIndex((l) => l.char !== " ") : 0;
+    const first = /^ *$/.test(base) && !marks.includes(run[0]) ? run.findIndex((l) => l.char !== " ") : 0;
     const start = marks.indexOf(run[first]);
     assert.ok(
       start >= 0 && run.slice(first).every((l, i) => marks[start + i] === l),
       "split moved or disappeared on disk",
     );
-    for (const [i, l] of run.entries()) {
+  }
+  function account(run: Letter[]) {
+    const projected = new Map<string, string>();
+    for (const l of run) {
       const key = input.get(l);
       const where = l.by + " " + l.session + " v" + l.version + " at " + l.at;
       assert.ok(key && key.left !== null, where + " missing or ambiguous key");
@@ -454,13 +469,46 @@ export function replayTyping(
         where + " reused input " + key.word,
       );
       projected.set(key.word, (projected.get(key.word) ?? "") + l.char);
+    }
+    for (const [word, text] of projected) {
+      const raw = keys.filter((k) => k.word === word);
+      assert.ok(
+        raw.every((k, i) => !i || k.after >= raw[i - 1].after),
+        "inconsistent submission order for " + word,
+      );
+      assert.equal(raw.map((k) => k.char).join(""), " " + word, "incomplete input " + word);
+      assert.equal(text, " " + word, "incomplete acceptance " + word);
+      used.set(word, run);
+    }
+  }
+
+  function verify(run: Letter[]) {
+    checkPositions(run);
+    account(run);
+    const visible = new Map<string, number>();
+    // Enumerate only whole batch boundaries. The same boundary can have
+    // two views when a restart changes indentation or removes empty blocks.
+    const views = run.flatMap((l, start) => {
+      if (start && index.get(run[start - 1]) === index.get(l)) return [];
+      const old = offline.get(l);
+      const current = { start, context: before.get(l)! };
+      return old ? [{ start, context: old }, current] : [current];
+    });
+    for (const [i, l] of run.entries()) {
+      const key = input.get(l)!;
+      const where = l.by + " " + l.session + " v" + l.version + " at " + l.at;
       // The visible peer batches cannot go backwards. Add only this
       // writer's subsequent local keys to each possible server view.
-      let cut = visible.get(l.by) ?? 0;
+      const prior = visible.get(l.by);
+      // A previous POST by this writer already used its entire base.
+      // No subsequent word can still be on an earlier peer prefix.
+      const submitted = views.findLastIndex(
+        ({ start }) => run[start].by === l.by && index.get(run[start])! < key.after,
+      );
+      let cut = Math.max(prior ?? 0, submitted);
       for (; ; cut++) {
         assert.ok(views[cut]?.start <= i, where + " caret left the typing position for " + key.word);
         const { start, context } = views[cut];
-        if (!start && run[0].version !== run[0].base + 1 && l.by !== run[0].by) continue;
         if (context.block !== key.block || context.right !== key.right) continue;
         const own = run
           .slice(start, i)
@@ -471,15 +519,144 @@ export function replayTyping(
       }
       visible.set(l.by, cut);
     }
-    for (const [word, text] of projected) {
-      const raw = keys.filter((k) => k.word === word);
-      assert.equal(raw.map((k) => k.char).join(""), " " + word, "incomplete input " + word);
-      assert.equal(text, " " + word, "incomplete acceptance " + word);
-      used.set(word, run);
+  }
+
+  const bounds = new Map<string, [number, number]>();
+  for (const [i, l] of letters.entries()) {
+    const k = input.get(l);
+    if (k) bounds.set(k.word, [bounds.get(k.word)?.[0] ?? i, i]);
+  }
+  // A suffix can share a POST with more typing. Include every step of
+  // every touched batch, and both ends of every word those batches touch.
+  function complete(word: string) {
+    const span = bounds.get(word);
+    if (!span) return;
+    let [a, b] = span;
+    for (;;) {
+      const start = a,
+        end = b;
+      while (a && index.get(letters[a - 1]) === index.get(letters[a])) a--;
+      while (b + 1 < letters.length && index.get(letters[b]) === index.get(letters[b + 1])) b++;
+      for (let i = a; i <= b; i++) {
+        const l = letters[i];
+        if (!l.char) continue;
+        const key = input.get(l);
+        if (!key) return;
+        const [from, to] = bounds.get(key.word)!;
+        a = Math.min(a, from);
+        // A queued key can precede peer edits already in its POST's base.
+        while (a && index.get(letters[a - 1])! >= key.after) a--;
+        b = Math.max(b, to);
+      }
+      if (start === a && end === b) return letters.slice(a, b + 1);
     }
   }
-  const prove = (word: string, samples: Map<string, Sample>) =>
-    interleaving(word, samples, [letters], expected, verify);
+
+  // A held batch may contain words in several paragraphs. In this
+  // fixture only appends and Enter at the end of a paragraph can be
+  // projected this way. Keep every accepted character on its own line.
+  function delayed(word: string, samples: Map<string, Sample>) {
+    const all = complete(word);
+    if (!all || all.some((l) => l.session !== all[0].session)) return;
+    const rows: Row[] = documents
+      .get(index.get(all[0])!)!
+      .content.content.map((n) => ({ base: n.textContent, chars: [] }));
+    const last = new Map<string, Sample>();
+    let previous: Key | undefined;
+    const visible = new Map<string, number>();
+    const [first, end] = bounds.get(word)!;
+    let delivered = false;
+    for (const [i, l] of all.entries()) {
+      const { block, right } = before.get(l)!;
+      if (right) return;
+      if (!l.char) {
+        const next = all[i + 1];
+        if (!next || next.char !== " " || next.at !== l.at + 2 || index.get(l) !== index.get(next)) return;
+        rows.splice(block + 1, 0, { base: "", enter: l, chars: [] });
+        continue;
+      }
+      const key = input.get(l)!;
+      const sample = samples.get(key.word);
+      if (!sample || sample.by !== l.by || !(sample.start < sample.end)) return;
+      const prev = last.get(l.by);
+      if (l.char === " ") {
+        if (prev && prev.end >= sample.start) return;
+        last.set(l.by, sample);
+      } else if (prev !== sample) return;
+      // Start at the last observed or submitted base. Choose the earliest
+      // compatible whole prefix so invisible changes never prove delivery.
+      const prior = visible.get(l.by) ?? 0;
+      const submitted = all.findLastIndex(
+        (p) => p.by === l.by && index.get(p)! < key.after && p.version === p.base + 1,
+      );
+      let cut = Math.max(prior, submitted);
+      for (; cut <= i; cut++) {
+        const { base, version } = all[cut];
+        if (version === base + 1 && atEdge(rows, block, base, key)) break;
+      }
+      const where = l.by + " v" + l.version;
+      assert.ok(cut <= i, where + " caret left the typing position for " + key.word);
+      const row = rows[block];
+      for (const p of all.slice(prior, cut)) {
+        if (!p.char || p.by === l.by) continue;
+        const peer = samples.get(input.get(p)!.word)!;
+        assert.ok(
+          (p.char === ";" ? peer.end : peer.start) < (l.char === " " ? sample.start : sample.end),
+          where + " saw future typing",
+        );
+        // Require an observed change between two of the missing word's
+        // input carets that contains a newly delivered peer insertion.
+        if (
+          key.word === word &&
+          previous &&
+          key.left !== previous.left! + previous.char &&
+          row.chars.includes(p) &&
+          p.version > letters[first].version &&
+          p.version < letters[end].version
+        )
+          delivered = true;
+      }
+      if (key.word === word) previous = key;
+      visible.set(l.by, cut);
+      row.chars.push(l);
+    }
+    if (last.size !== 2) return;
+    const run = rows.find((row) => row.chars.includes(letters[first]))!.chars;
+    const combined = run.map((l) => l.char).join("");
+    if (combined.includes(word)) return;
+    const text = onDisk(combined, expected);
+    if (!text) return;
+    assert.ok(delivered, "no peer delivery during typing");
+    checkPositions(run);
+    account(run);
+    // Earlier context can receive later edits. Check its identities in
+    // order, and require contiguous positions for every intervening word.
+    for (const { chars } of rows) {
+      if (chars === run) continue;
+      let start = 0;
+      for (let i = 0; i < chars.length; i++)
+        if (chars[i].char === ";") {
+          const other = chars.slice(start, i + 1);
+          account(other);
+          if (index.get(chars[i])! >= index.get(letters[first])!) checkPositions(other);
+          else {
+            // A later edit may separate an earlier word from its space.
+            const at = marks.indexOf(other[0]);
+            assert.ok(
+              (at >= 0 || !before.get(other[0])!.left) && at < marks.indexOf(other[1]),
+              "lost or reordered context",
+            );
+            checkPositions(other.slice(1));
+          }
+          start = i + 1;
+        }
+      assert.equal(start, chars.length, "incomplete intervening input");
+    }
+    return text;
+  }
+  function prove(word: string, samples: Map<string, Sample>) {
+    return interleaving(word, samples, [letters], expected, verify) ?? delayed(word, samples);
+  }
   return Object.assign(prove, { doc });
 }
 
@@ -495,6 +672,7 @@ export function interleaving(
   const input = samples.get(word);
   if (!input || !(input.start < input.end)) return;
   let match: Letter[] | undefined;
+  let partial = false;
   for (const letters of streams) {
     // A repeated version makes even an otherwise matching run ambiguous.
     if (new Set(letters.map((l) => l.session + "/" + l.version)).size !== letters.length) return;
@@ -556,21 +734,29 @@ export function interleaving(
         if (previous && !mine) break;
         if (mine !== " " + word || !previous || theirs) continue;
         if (combined.includes(word)) break;
+        // A partial POST needs evidence for the rest of the batch.
+        const next = letters[j + 1];
         if (match) return;
+        partial =
+          first.version !== first.base + 1 || (next?.session === letters[j].session && next?.base === letters[j].base);
         match = letters.slice(i, j + 1);
         break;
       }
     }
   }
-  if (!match) return;
+  if (!match || partial) return;
+  const run = onDisk(match.map((l) => l.char).join(""), file);
+  if (run) verify?.(match);
+  return run;
+}
+
+function onDisk(combined: string, file: string) {
   // Markdown may remove indentation at a paragraph start. Inside a line the
   // leading separator is part of the proof.
-  const combined = match.map((l) => l.char).join("");
   const run = combined.trimStart();
   const at = file.indexOf(run);
   if (at < 0 || file.lastIndexOf(run) !== at) return;
   const left = file.slice(0, at);
   if (left && !left.endsWith("\n\n") && !file.includes(combined)) return;
-  verify?.(match);
   return run;
 }
