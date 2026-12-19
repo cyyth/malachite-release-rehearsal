@@ -4,7 +4,7 @@ import type { Presence } from "../shared/types.ts";
 
 export function discs(people: Presence[]) {
   const others = people.map((p) => p.name);
-  return people.map(({ name, color, state, note, since }) => {
+  return people.map(({ actor, name, color, state, note, since }) => {
     const where = note ?? "In the hub";
     const place =
       state === "lost"
@@ -13,15 +13,15 @@ export function discs(people: Presence[]) {
           " · " +
           where
         : where;
-    return { note, place, disc: { name, color, state, others, label: name + " · " + place } };
+    return { note, place, disc: { id: actor, name, color, state, others, label: name + " · " + place } };
   });
 }
 
 export function People({ people, open }: { people: Presence[]; open: (path: string) => void }) {
   if (!people.length) return null;
   const rows = discs(people);
-  const shown = [...new Set(people.map((p) => p.name))].map((name) => {
-    const matches = rows.filter((r) => r.disc.name === name);
+  const shown = [...new Set(people.map((p) => p.actor ?? p.name))].map((name) => {
+    const matches = rows.filter((r) => (r.disc.id ?? r.disc.name) === name);
     return matches.find((r) => r.disc.state === "here") ?? matches.find((r) => r.disc.state === "away") ?? matches[0];
   });
   return (
@@ -41,7 +41,7 @@ export function People({ people, open }: { people: Presence[]; open: (path: stri
       }))}
     >
       {shown.slice(0, 4).map(({ disc }) => (
-        <PersonDisc key={disc.name} {...disc} />
+        <PersonDisc key={disc.id ?? disc.name} {...disc} />
       ))}
       {shown.length > 4 && "+" + (shown.length - 4)}
     </MenuKey>

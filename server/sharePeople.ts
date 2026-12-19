@@ -12,6 +12,7 @@ const NAME_MAX = 60;
 export type Person = {
   /** For others to know them by: says nothing of their cookie. */
   id: string;
+  color?: number;
   name: string;
   /** When the sign-in ends, and the developer code it was made with (a new code ends it). */
   until: number;
@@ -37,6 +38,7 @@ export const personName = (typed: string) => {
 };
 
 export class People {
+  readonly gateway = new Map<string, Person>();
   private by = new Map<string, Person>(); // by their token's hash: the token itself is only in their cookie
   private now: () => number;
   constructor(now: () => number = Date.now) {
@@ -64,7 +66,7 @@ export class People {
 
   /** Who has the hub open now. */
   connected(): Person[] {
-    return [...this.by.values()].filter((p) => p.streams.size);
+    return [...this.by.values(), ...this.gateway.values()].filter((p) => p.streams.size);
   }
 
   /** The sign-ins that are over (their time, or another code than `code`), taken out. */

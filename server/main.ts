@@ -442,8 +442,13 @@ export function serve(
       return no(500, refusal(say("malachite.msg.server-failed", { error: String((e as Error).message ?? e) })));
     }
   };
-  const server = http.createServer((req, res) => void answer(req, res));
-  if (to) {
+  const gateway = process.env.PAPERBOAT_GATEWAY_TOKEN;
+  if (gateway !== undefined && (gateway.length < 32 || to)) throw Error("Invalid gateway configuration");
+  const server = http.createServer((req, res) => {
+    if (gateway) void shared!.gateway(req, res, gateway);
+    else void answer(req, res);
+  });
+  if (to || gateway) {
     live = new Live({
       hub: () => (cur && shared && real(cur.hub.root) === shared.root ? cur.hub : undefined),
       edits: () => (cur && shared && real(cur.hub.root) === shared.root ? cur.edits : undefined),
@@ -451,7 +456,7 @@ export function serve(
       writeMs,
       ...times,
     });
-    shared = share = new Share(to, need().hub.root, {
+    shared = share = new Share(to ?? { at: [], cells: false }, need().hub.root, {
       hello,
       hub: () => cur?.hub,
       isPage: (p) => !!distFile(p),

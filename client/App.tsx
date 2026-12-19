@@ -84,7 +84,7 @@ import { OpenDialogs } from "./OpenDialogs.tsx";
 import { OtherPages } from "./OtherPages.tsx";
 import { useServerEvents } from "./serverEvents.ts";
 import { SharedStates } from "./sharedStates.ts";
-import { guest, sharedHub } from "./guest.ts";
+import { appBase, guest, sharedHub } from "./guest.ts";
 import { onBack, onWay, showsHub, tell, wayNow } from "./connection.ts";
 import { useFocusBack } from "./focusBack.ts";
 import { StartPage } from "./StartPage.tsx";
@@ -702,7 +702,13 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // Only deliberate file picks follow the preference. Links and tab navigation stay in this hub.
   const pickFile = (path: string, keep = false) => {
     const target = fileClick(path, { apps: registry, self: "malachite", click: shared.otherFiles ?? "preview" });
-    if (!guest && target.go === "app") void openApp(target.app.name, path, false);
+    if (appBase && path.toLowerCase().endsWith(".psf"))
+      window.open(
+        appBase.slice(0, -"malachite".length) + "simplicial/?open=" + encodeURIComponent(path),
+        "_blank",
+        "noopener",
+      );
+    else if (!guest && target.go === "app") void openApp(target.app.name, path, false);
     else if (keep) open(path);
     else glance(path);
   };

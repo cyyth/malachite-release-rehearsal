@@ -79,6 +79,7 @@ async function shared({ cells = false, hub = "" } = {}) {
         });
       });
       req.on("error", no);
+      if (method === "DELETE" && body) req.setHeader("Content-Length", Buffer.byteLength(body));
       req.end(body);
     });
   const form = (code: string, name = "Ada") => new URLSearchParams({ name, code }).toString();
@@ -824,5 +825,48 @@ test("without --share: 127.0.0.1 only, with today's Host and Origin answers, and
       assert.equal(page.headers.get(h), null);
   } finally {
     await run.stop();
+  }
+});
+
+test("gateway-only listeners require a matching hub, preserve identity and revoke streams", async () => {
+  const root = makeHub(path.join(tmp, "gateway"), { id: "h_gateway", name: "Shared" });
+  const key = "x".repeat(48);
+  process.env.PAPERBOAT_GATEWAY_TOKEN = key;
+  const app = serve(root, 0, new Control(path.join(tmp, "gateway.sock"), false));
+  delete process.env.PAPERBOAT_GATEWAY_TOKEN;
+  await new Promise((r) => app.server.once("listening", r));
+  const url = "http://127.0.0.1:" + (app.server.address() as { port: number }).port;
+  const headers = {
+    "X-Paperboat-Gateway": key,
+    "X-Paperboat-Hub-Id": "h_gateway",
+    "X-Paperboat-Base": "/h/h_gateway/malachite",
+    "X-Paperboat-Person-Id": "ada",
+    "X-Paperboat-Person-Name": "Ada",
+    "X-Paperboat-Person-Color": "4",
+    "X-Paperboat-Session-Id": "guest1",
+  };
+  try {
+    assert.equal((await fetch(url + "/api/index")).status, 403);
+    assert.equal((await fetch(url, { headers: { ...headers, "X-Paperboat-Gateway": "bad" } })).status, 403);
+    assert.equal((await fetch(url, { headers: { ...headers, "X-Paperboat-Hub-Id": "other" } })).status, 403);
+    const stream = await fetch(url + "/events?window=peer", { headers });
+    assert.equal(stream.status, 200);
+    const person = app.share!.people.connected()[0];
+    assert.deepEqual([person.id, person.name, person.color], ["ada", "Ada", 4]);
+    assert.equal(
+      (
+        await fetch(url + "/_paperboat/revoke", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ sessionId: "guest1" }),
+        })
+      ).status,
+      204,
+    );
+    await stream.text();
+    assert.equal(app.share!.people.connected().length, 0);
+  } finally {
+    app.server.closeAllConnections();
+    app.server.close();
   }
 });
