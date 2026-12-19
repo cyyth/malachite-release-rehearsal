@@ -32,7 +32,7 @@
     "@biomejs/biome": "2.6.10",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#ed677bd1b66fbfdf1617e60ca1135278a422ea20",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#5996f4475544695406a5869df0a34174c06c5e46",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "@codemirror/search": "^6.7.3",
-    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#33cc4ce066fd8ed28d3634ad5d01b6cdd5000fec",
+    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#f89b9ebf68e9284952918a467fb32774e635f8ed",
     "markdown-it": "^15.0.3",
     "prosemirror-markdown": "^1.14.0",
     "prosemirror-model": "^1.25.13",

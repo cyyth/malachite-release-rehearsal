@@ -4,6 +4,7 @@
 import type { Command } from "@paperboatlab/ui";
 import type { SettingsIO } from "@paperboatlab/ui/workspace";
 
+export const appBase = typeof document === "undefined" ? "" : (document.documentElement.dataset.base ?? "");
 const said = typeof document === "undefined" ? undefined : document.documentElement.dataset.guest;
 /** Others' page, and whether cells run from it; null: Malachite's own window. */
 export const guest: { cells: boolean } | null = said ? { cells: said === "cells" } : null;
@@ -68,7 +69,26 @@ const CELL_COMMANDS = /^note\.(runall|restart\..*)$/;
 export const guestCommands = (commands: Command[]): Command[] =>
   !guest
     ? commands
-    : commands
+    : [
+        ...commands,
+        ...(appBase
+          ? [
+              {
+                id: "file.signOut",
+                label: "Sign out of shared hub",
+                menu: "file",
+                group: "session",
+                run: () => {
+                  const form = document.createElement("form");
+                  form.method = "post";
+                  form.action = appBase.slice(0, -"malachite".length) + "auth/sign-out";
+                  document.body.append(form);
+                  form.submit();
+                },
+              },
+            ]
+          : []),
+      ]
         .filter((c) => !OFF.test(c.id))
         .map((c) => (NO_CELLS && CELL_COMMANDS.test(c.id) ? { ...c, enabled: false, why: NO_CELLS } : c));
 

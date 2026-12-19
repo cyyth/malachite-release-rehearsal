@@ -1,4 +1,5 @@
 // The app server's API (server/main.ts), typed for the page.
+import { appBase } from "./guest.ts";
 import type { MakeDry } from "@paperboatlab/ui/packages";
 import { sha256Hex } from "@paperboatlab/ui/pbr";
 import type { Ask, Brought, Installed } from "./hubAsk.ts";
@@ -356,7 +357,7 @@ export const api = {
   ask: (lang: Lang, op: string, args: Record<string, unknown>) =>
     NO_CELLS ? Promise.reject(new Error(NO_CELLS)) : call<unknown>("POST", "/api/ask", { lang, op, args }),
   /** A file's bytes; `v` (its mtime) makes a changed file load again. */
-  raw: (p: string, v?: number) => `/api/raw?path=${q(p)}${v ? `&v=${Math.round(v)}` : ""}`,
+  raw: (p: string, v?: number) => appBase + `/api/raw?path=${q(p)}${v ? `&v=${Math.round(v)}` : ""}`,
   /** Bytes into the hub: a new file gets a free name; `replace` sends the old one to the trash first. */
   upload: async (p: string, body: Blob, replace = false) => {
     const r = await ask(`/api/upload?path=${q(p)}${replace ? "&replace=1" : ""}`, { method: "POST", body });

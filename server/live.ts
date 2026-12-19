@@ -297,6 +297,7 @@ export class Live {
    *  notes two. A window without a connection keeps the notes it had. */
   private people(w: Window): Presence[] {
     const hub = this.o.hub();
+    const colors = new Map(Array.from(this.windows.values(), (x) => [x.who?.guest, x.who?.color]));
     return people(
       { actor: w.who?.guest ?? "", document: w.note },
       Array.from(this.windows.values(), (x) => ({
@@ -307,7 +308,12 @@ export class Live {
         lostAt: x.lostAt,
       })),
       (path, actor) => !w.who || !!actor || (!!hub && canRead(hub, path)),
-    ).map(({ document, ...p }) => ({ ...p, color: this.color(p.name), ...(document && { note: document }) }));
+    ).map(({ document, actor, ...p }) => ({
+      ...(colors.has(actor) && colors.get(actor) ? { actor } : {}),
+      ...p,
+      color: colors.get(actor) ?? this.color(p.name),
+      ...(document && { note: document }),
+    }));
   }
   /** A name's colour, kept in the hub so that it is the same in every window and in the history to come: the order
    *  names first came in, five colours, then round again. */

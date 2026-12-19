@@ -7,6 +7,7 @@
 // name an attacker points at it, DNS rebinding, is refused) and a change's Origin this page's own. The code and the
 // sessions are never in a URL, a log, an error or the hub.
 import dns from "node:dns/promises";
+import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import net from "node:net";
 import os from "node:os";
@@ -122,7 +123,7 @@ export class Share {
     // a hub that holds Paperboat's home would show the code, and every other hub's history, as files of its own
     if (`${real(paperboatHome())}${path.sep}`.startsWith(this.root + path.sep))
       throw bad(`this hub's folder holds Paperboat's own (${paperboatHome()}), which others must not see`);
-    ensureCode(this.root);
+    if (to.at.length) ensureCode(this.root);
     for (const a of to.at) {
       const s = http.createServer((req, res) => void this.admit(s, a, req, res));
       s.maxConnections = 256;
@@ -178,7 +179,7 @@ export class Share {
   }
   /** Sign-ins that are over go: their time, or a new code. */
   private tidy() {
-    this.leave(this.people.ended(readCode(this.root)), { type: "signed-out" });
+    if (this.to.at.length) this.leave(this.people.ended(readCode(this.root)), { type: "signed-out" });
   }
   private here(): Hub | undefined {
     const hub = this.o.hub();
@@ -186,6 +187,66 @@ export class Share {
   }
 
   // ── a request ──
+
+  async gateway(req: http.IncomingMessage, res: http.ServerResponse, secret: string) {
+    const field = (key: string) => String(req.headers["x-paperboat-" + key] ?? "");
+    const token = Buffer.from(field("gateway"));
+    const refuse = () => {
+      res.writeHead(403).end();
+    };
+    if (
+      req.socket.remoteAddress !== "127.0.0.1" ||
+      token.length !== Buffer.byteLength(secret) ||
+      !timingSafeEqual(token, Buffer.from(secret))
+    )
+      return refuse();
+    try {
+      if (req.url === "/_paperboat/revoke" && req.method === "POST") {
+        let body = "";
+        for await (const part of req) {
+          body += part;
+          if (body.length > 512) return refuse();
+        }
+        const { sessionId } = JSON.parse(body);
+        const p = this.people.gateway.get(sessionId);
+        if (p) {
+          this.people.gateway.delete(sessionId);
+          for (const stream of p.streams) stream.end();
+          this.leave([p], { type: "signed-out" });
+        }
+        res.writeHead(204).end();
+        return;
+      }
+      const hub = field("hub-id"),
+        base = field("base"),
+        session = field("session-id"),
+        id = field("person-id");
+      const color = Number(field("person-color")),
+        name = personName(decodeURIComponent(field("person-name")));
+      if (
+        !/^[a-zA-Z0-9_-]+$/.test(hub) ||
+        hub !== this.here()?.id ||
+        base !== "/h/" + hub + "/malachite" ||
+        !session ||
+        !id ||
+        !name ||
+        !Number.isInteger(color) ||
+        color < 1 ||
+        color > 5
+      )
+        return refuse();
+      let person = this.people.gateway.get(session);
+      if (!person) {
+        person = { id, name, color, until: Infinity, code: "", streams: new Set() };
+        this.people.gateway.set(session, person);
+      }
+      if (person.id !== id || person.name !== name || person.color !== color) return refuse();
+      const url = new URL(req.url ?? "/", "http://x");
+      await this.serveGuest(req, res, person, url, req.method === "GET" || req.method === "HEAD", base);
+    } catch (e) {
+      this.fail(res, e);
+    }
+  }
 
   private async admit(
     s: http.Server,
@@ -225,54 +286,73 @@ export class Share {
         return send(res, 401, refusal(say("malachite.msg.share-sign-in")));
       }
       this.doors.asked(req.socket, true);
-      // the sign-in page's own address, opened again by who is in by now
-      if (read && url.pathname === SIGN_IN) return void res.writeHead(303, { location: "/" }).end();
-      if (!this.here()) return this.away(req, res);
-      // a file of the app's page, or a route by its name: the lists have every one, and what they haven't is refused
-      const page =
-        read && url.pathname !== "/events" && !url.pathname.startsWith("/api/") && this.o.isPage(url.pathname);
-      const fields = openRoute(page ? "GET page" : `${req.method} ${url.pathname}`, this.to.cells);
-      const plain: Guest["plain"] = (r) => ({ ...r, error: this.withoutPlaces(r.error) });
-      const guest: Guest = {
-        answers,
-        check: (u, body) => {
-          const hub = this.here(); // another one may have opened while the body came
-          if (!hub) throw new HubError(say("malachite.msg.share-hub-closed"), 503);
-          checkFields(fields, u, body, hub);
-        },
-        page: (html) => html.replace(/<html\b/, `<html data-guest="${this.to.cells ? "cells" : "no-cells"}"`),
-        plain,
-        listen: () => {
-          res.writeHead(200, {
-            "content-type": "text/event-stream",
-            "cache-control": "no-cache",
-            connection: "keep-alive",
-          });
-          res.write(`: malachite\n\n${this.o.hello}`);
-          person.streams.add(res);
-          res.once("close", () => {
-            person.streams.delete(res);
-            this.o.live?.closed(res);
-          });
-          this.o.live?.open(res, new URL(req.url ?? "/", "http://x").searchParams.get("window"), {
-            name: person.name,
-            guest: person.id,
-          });
-        },
-      };
-      // what the hub keeps of it is under their name
-      const check: Check = (rel, how) => {
-        const hub = this.here();
-        if (hub) checkPath(hub, rel, how);
-      };
-      await actAs({ name: person.name, guest: person.id }, check, () => this.o.answer(req, res, guest));
+      await this.serveGuest(req, res, person, url, read);
     } catch (e) {
-      if (res.destroyed || res.socket?.destroyed) return; // they went away before the answer: nothing to say, and no error
-      if (e instanceof HubError) return send(res, e.status, { error: this.withoutPlaces(e.message), id: e.id });
-      console.error(`malachite: share: ${(e as Error).message}`);
-      if (res.headersSent) res.destroy();
-      else send(res, 500, refusal(say("malachite.msg.server-failed", { error: "the terminal running it says why" })));
+      this.fail(res, e);
     }
+  }
+  private async serveGuest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    person: Person,
+    url: URL,
+    read: boolean,
+    base = "",
+  ) {
+    // the sign-in page's own address, opened again by who is in by now
+    if (read && url.pathname === SIGN_IN) return void res.writeHead(303, { location: "/" }).end();
+    if (!this.here()) return this.away(req, res);
+    // a file of the app's page, or a route by its name: the lists have every one, and what they haven't is refused
+    const page = read && url.pathname !== "/events" && !url.pathname.startsWith("/api/") && this.o.isPage(url.pathname);
+    const fields = openRoute(page ? "GET page" : `${req.method} ${url.pathname}`, this.to.cells);
+    const plain: Guest["plain"] = (r) => ({ ...r, error: this.withoutPlaces(r.error) });
+    const guest: Guest = {
+      answers,
+      check: (u, body) => {
+        const hub = this.here(); // another one may have opened while the body came
+        if (!hub) throw new HubError(say("malachite.msg.share-hub-closed"), 503);
+        checkFields(fields, u, body, hub);
+      },
+      page: (html) =>
+        html.replace(
+          /<html\b/,
+          `<html data-guest="${this.to.cells ? "cells" : "no-cells"}"${base ? ` data-base="${base}"` : ""}`,
+        ),
+      plain,
+      listen: () => {
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        });
+        res.write(`: malachite\n\n${this.o.hello}`);
+        person.streams.add(res);
+        res.once("close", () => {
+          person.streams.delete(res);
+          this.o.live?.closed(res);
+        });
+        this.o.live?.open(res, new URL(req.url ?? "/", "http://x").searchParams.get("window"), {
+          name: person.name,
+          guest: person.id,
+          color: person.color,
+        });
+      },
+    };
+    // what the hub keeps of it is under their name
+    const check: Check = (rel, how) => {
+      const hub = this.here();
+      if (hub) checkPath(hub, rel, how);
+    };
+    await actAs({ name: person.name, guest: person.id, color: person.color }, check, () =>
+      this.o.answer(req, res, guest),
+    );
+  }
+  private fail(res: http.ServerResponse, e: unknown) {
+    if (res.destroyed || res.socket?.destroyed) return; // they went away before the answer: nothing to say, and no error
+    if (e instanceof HubError) return send(res, e.status, { error: this.withoutPlaces(e.message), id: e.id });
+    console.error(`malachite: share: ${(e as Error).message}`);
+    if (res.headersSent) res.destroy();
+    else send(res, 500, refusal(say("malachite.msg.server-failed", { error: "the terminal running it says why" })));
   }
 
   /** The hub's folder, the user's home and Paperboat's in a message: by what they are, never where. */

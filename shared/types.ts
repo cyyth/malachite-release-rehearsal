@@ -9,7 +9,14 @@ export type { Lang, Props };
 /** Someone in the hub, as a window is told: one for each person in each note. Filled for the note the window shows
  *  (`here`), outlined for another (`away`), dashed without a connection (`lost`); `note`: the one they have open;
  *  `since`: when a lost person's connection went. */
-export type Presence = { name: string; color: number; state: "here" | "away" | "lost"; note?: string; since?: number };
+export type Presence = {
+  actor?: string;
+  name: string;
+  color: number;
+  state: "here" | "away" | "lost";
+  note?: string;
+  since?: number;
+};
 
 /** A file or folder in the hub's tree. `minor`: not one of the user's own files (`Hub.minor`): All files shows it,
  *  Important files leaves it out. */

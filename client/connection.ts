@@ -11,7 +11,7 @@ import {
   SERVER_HEADER,
   serverReplaced,
 } from "@paperboatlab/ui/workspace";
-import { GONE, type Gone, guest, goneBy, sharedHub } from "./guest.ts";
+import { appBase, GONE, type Gone, guest, goneBy, sharedHub } from "./guest.ts";
 import { toast } from "./help.ts";
 
 /** "lost": nothing answers; "other": something else does, or another hub; a guest's: signed out, the hub closed. */
@@ -56,7 +56,7 @@ const stream = () => {
   const q = new URLSearchParams();
   if (windowId) q.set("window", windowId);
   if (turn) q.set("again", String(turn));
-  return q.size ? "/events?" + q : "/events";
+  return appBase + (q.size ? "/events?" + q : "/events");
 };
 /** An event to the page as if the server had sent it. */
 export const tell = (e: Record<string, unknown>) => {
@@ -112,7 +112,7 @@ export const serverName = stream;
 async function who(): Promise<{ way: Way; id?: string; moved?: boolean }> {
   let r: Response, j: { id?: string; workspace?: Hub } | undefined;
   try {
-    r = await fetch("/api/workspace", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    r = await fetch(appBase + "/api/workspace", { cache: "no-store", signal: AbortSignal.timeout(5000) });
     j = await r.json().catch(() => undefined);
   } catch {
     return { way: "lost" };
@@ -215,7 +215,7 @@ export async function ask(input: string, init: RequestInit = {}): Promise<Respon
     pending.add(ctl);
   let r: Response;
   try {
-    r = await fetch(input, { ...init, headers, signal: ctl.signal });
+    r = await fetch(appBase + input, { ...init, headers, signal: ctl.signal });
     const body = await r.blob(); // whole, or no answer: the network may go in the middle of it
     r = new Response(body.size ? body : null, { status: r.status, statusText: r.statusText, headers: r.headers });
   } catch {

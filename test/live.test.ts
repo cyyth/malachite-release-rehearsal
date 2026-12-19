@@ -1930,3 +1930,63 @@ test("scoped retries return the same acknowledgment without another event or ver
     await t.close();
   }
 });
+
+test("gateway guests persist both edits before disconnect and see them after restart", async () => {
+  const root = makeHub(path.join(tmp, "gateway"), { id: "h_gateway", name: "Shared" });
+  const file = path.join(root, "Pump.md");
+  fs.writeFileSync(file, NOTE);
+  const expected = NOTE.replace("one", "one Ada").replace("two", "two Bo");
+  const key = "g".repeat(48);
+  for (const restart of [false, true]) {
+    const env = process.env;
+    process.env = { ...env, PAPERBOAT_GATEWAY_TOKEN: key };
+    const app = (() => {
+      try {
+        return serve(root, 0, new Control(path.join(tmp, "gateway.sock"), false), undefined, { writeMs: 100 });
+      } finally {
+        process.env = env;
+      }
+    })();
+    await new Promise((r) => app.server.once("listening", r));
+    const url = "http://127.0.0.1:" + (app.server.address() as { port: number }).port;
+    const guest = async (name: string) => {
+      const headers = {
+        "X-Paperboat-Gateway": key,
+        "X-Paperboat-Hub-Id": "h_gateway",
+        "X-Paperboat-Base": "/h/h_gateway/malachite",
+        "X-Paperboat-Person-Id": name,
+        "X-Paperboat-Person-Name": name,
+        "X-Paperboat-Person-Color": name === "Ada" ? "1" : "2",
+        "X-Paperboat-Session-Id": "session-" + name,
+      };
+      const window = name + "-window";
+      const stream = await fetch(url + "/events?window=" + window, { headers });
+      assert.equal(stream.status, 200);
+      const post = async (route: string, data = {}) => {
+        const res = await fetch(url + "/api/live/" + route, {
+          headers,
+          method: "POST",
+          body: JSON.stringify({ window, path: "Pump.md", ...data }),
+        });
+        assert.equal(res.status, 200);
+        return res.json();
+      };
+      const joined = await post("join");
+      assert.equal(joined.text, restart ? expected : NOTE);
+      return (version: number, step: unknown) => post("steps", { epoch: joined.epoch, version, steps: [step] });
+    };
+    try {
+      const ada = await guest("Ada");
+      if (!restart) {
+        const bo = await guest("Bo");
+        assert.deepEqual(await ada(0, type(NOTE, "one", " Ada")), { version: 1 });
+        assert.deepEqual(await bo(1, type(NOTE.replace("one", "one Ada"), "two", " Bo")), { version: 2 });
+        await until(() => fs.readFileSync(file, "utf8") === expected);
+      }
+    } finally {
+      app.server.closeAllConnections();
+      await new Promise<void>((resolve) => app.server.close(() => resolve()));
+    }
+    assert.equal(fs.readFileSync(file, "utf8"), expected);
+  }
+});

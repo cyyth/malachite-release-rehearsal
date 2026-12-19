@@ -15,7 +15,10 @@ cp node_modules/@paperboatlab/ui/src/marks/malachite/icon.png "$top/icon.png"  #
 kit=$top/node_modules/@paperboatlab/ui
 mkdir -p "$kit/src"
 cp node_modules/@paperboatlab/ui/{package.json,LICENSE} "$kit/"
-cp node_modules/@paperboatlab/ui/src/{trash-server,app-server,messages-server,write-server}.{js,d.ts} "$kit/src/"
+cp node_modules/@paperboatlab/ui/src/{trash-server,app-server,messages-server,sign-in-server,write-server}.{js,d.ts} "$kit/src/"
+mkdir -p "$kit/src/marks/paperboat" "$kit/src/fonts"
+cp node_modules/@paperboatlab/ui/src/marks/paperboat/horizontal.svg "$kit/src/marks/paperboat/"
+cp node_modules/@paperboatlab/ui/src/fonts/{schibsted-grotesk,ibm-plex-mono-500}*.woff2 "$kit/src/fonts/"
 mkdir -p "$kit/src/annotate"
 cp node_modules/@paperboatlab/ui/src/annotate/shotRule.{js,d.ts} "$kit/src/annotate/"  # app-server's screenshot rule (writeShots)
 node scripts/pack-deps.ts "$top/node_modules"
