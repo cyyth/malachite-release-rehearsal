@@ -78,6 +78,9 @@ export function serve(
     live: times,
   }: { historyIdleMs?: number; share?: ShareTo; writeMs?: number; live?: LiveTimes } = {},
 ) {
+  const gateway = process.env.PAPERBOAT_GATEWAY_TOKEN;
+  if (gateway !== undefined && (gateway.length < 32 || to)) throw Error("Invalid gateway configuration");
+  const sharing = !!(to || gateway);
   const clients = new Set<http.ServerResponse>();
   let share: Share | undefined;
   let shared: Share | undefined; // the same, for what was made before it
@@ -150,7 +153,7 @@ export function serve(
       }
     };
     // one version, now: whatever changed since the last one (null when nothing did)
-    const edits = to && !hub.example ? new Edits(hub, history) : undefined;
+    const edits = sharing && !hub.example ? new Edits(hub, history) : undefined;
     const save = (rest?: Who) => (edits ? edits.version(rest) : history.save());
     let saidFull = false; // no version for want of room: said once, until one is made again
     let failure: unknown; // why the last version couldn't be made
@@ -442,13 +445,11 @@ export function serve(
       return no(500, refusal(say("malachite.msg.server-failed", { error: String((e as Error).message ?? e) })));
     }
   };
-  const gateway = process.env.PAPERBOAT_GATEWAY_TOKEN;
-  if (gateway !== undefined && (gateway.length < 32 || to)) throw Error("Invalid gateway configuration");
   const server = http.createServer((req, res) => {
     if (gateway) void shared!.gateway(req, res, gateway);
     else void answer(req, res);
   });
-  if (to || gateway) {
+  if (sharing) {
     live = new Live({
       hub: () => (cur && shared && real(cur.hub.root) === shared.root ? cur.hub : undefined),
       edits: () => (cur && shared && real(cur.hub.root) === shared.root ? cur.edits : undefined),
