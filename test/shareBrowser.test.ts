@@ -18,7 +18,7 @@ const MOD = CTRL === "⌘" ? "Meta" : "Control";
 const NAME = "hub.test";
 const here = skip || (process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it");
 
-async function setup(cells = false, logMax?: number) {
+async function setup(cells = false, logMax?: number, httpOnly = false) {
   const tmp = tempDir("mlc-shared-");
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_shared", name: "lab" });
   const file = path.join(hub, "a.md");
@@ -38,6 +38,8 @@ async function setup(cells = false, logMax?: number) {
   /** Someone's browser, signed in, with the note open. */
   const person = async (name: string, at = "?open=a.md") => {
     const page = await (await app.browser.newContext()).newPage();
+    // Tests that delay individual fetches or suppress SSE events also exercise the fallback.
+    if (httpOnly) await page.addInitScript(() => Object.defineProperty(window, "WebSocket", { value: undefined }));
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("response", (r) => {
       if (r.status() >= 400 && r.status() !== 409) refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
@@ -54,6 +56,8 @@ async function setup(cells = false, logMax?: number) {
   };
   return { ...app, hub, file, errors, refused, person, shared: url };
 }
+const httpShare = () => setup(false, undefined, true);
+
 async function at(page: Page, line: string) {
   await page.locator(".pm-doc").getByText(line).click();
   await page.keyboard.press(END);
@@ -62,6 +66,112 @@ const type = (page: Page, text: string) => page.keyboard.type(text, { delay: 10 
 const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
+
+test("two socket editors converge on prose, fenced code and an embedded card after a lost reply and reopen", {
+  skip: here,
+  timeout: 75000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    const http: string[] = [];
+    for (const p of [a, b]) {
+      p.on("request", (r) => {
+        if (r.url().endsWith("/api/live/steps")) http.push(r.url());
+      });
+      await p.addInitScript(() => {
+        window.WebSocket = class extends WebSocket {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            const data = document.documentElement.dataset;
+            this.addEventListener("open", () => {
+              data.opens = String(Number(data.opens ?? 0) + 1);
+            });
+            this.addEventListener("message", (e) => {
+              const msg = JSON.parse(e.data);
+              if (msg.type === "event" && msg.event.type === "live-steps") data.push = "yes";
+              if (msg.type === "response" && msg.status === 200) {
+                data.accepted = "yes";
+                if (data.lose) {
+                  delete data.lose;
+                  e.stopImmediatePropagation();
+                  this.close();
+                }
+              }
+            });
+          }
+        };
+      });
+      await p.reload();
+      await p.locator("html[data-opens]").waitFor({ timeout: 5000 });
+      await shows(p, "alpha line");
+    }
+    await at(a, "alpha line");
+    const code = async (p: Page) => {
+      await p.locator(".pm-code-src").click();
+      await p.keyboard.press(END);
+    };
+    await code(b);
+    await Promise.all([a.keyboard.insertText(" prose"), b.keyboard.insertText(" + 7")]);
+    for (const p of [a, b]) {
+      await shows(p, "alpha line prose");
+      await p.locator(".pm-code-src").getByText("1 + 1 + 7").waitFor();
+      await p.locator("html[data-accepted]").waitFor({ timeout: 5000 });
+    }
+    await b.keyboard.press(MOD + "+z");
+    const prose = NOTE.replace("alpha line", "alpha line prose");
+    await waitForFile(t.file, prose);
+    await code(a);
+    await code(b);
+    await Promise.all([a.keyboard.insertText(" + 4"), b.keyboard.insertText(" + 8")]);
+    await waitForFile(t.file, (s) => /1 \+ 1 (\+ 4 \+ 8|\+ 8 \+ 4)\n/.test(s));
+    const both = fs.readFileSync(t.file, "utf8");
+    for (const p of [a, b]) {
+      await p.locator(".pm-code-src").getByText(both.split("\n")[9]).waitFor({ timeout: 5000 });
+      await p.locator("html[data-push]").waitFor({ timeout: 5000 });
+    }
+    await b.keyboard.press(MOD + "+z");
+    const one = prose.replace("1 + 1", "1 + 1 + 4");
+    await waitForFile(t.file, one);
+    await a.locator(".pm-embed .runcard").click({ position: { x: 4, y: 4 } });
+    await a.locator(".search.line").waitFor({ timeout: 3000 });
+    await a.keyboard.type("lab notes");
+    await at(b, "beta line");
+    await Promise.all([
+      a
+        .locator(".search.line")
+        .getByRole("option", { name: /^Lab notes/ })
+        .first()
+        .click(),
+      b.keyboard.insertText(" tail"),
+    ]);
+    const card = one.replace("fit.jl", "Lab notes").replace("beta line", "beta line tail");
+    await waitForFile(t.file, card);
+    await b.locator(".pm-embed .notebody").waitFor({ timeout: 5000 });
+    assert.deepEqual(http, []);
+    await at(a, "middle line");
+    await a.evaluate(() => (document.documentElement.dataset.lose = "yes"));
+    await a.keyboard.insertText(" once");
+    await a.locator('html[data-opens="2"]').waitFor({ timeout: 6000 });
+    await shows(b, "middle line once");
+    await at(b, "beta line tail");
+    await b.keyboard.insertText(" later");
+    const final = card.replace("middle line", "middle line once").replace("tail", "tail later");
+    await waitForFile(t.file, final);
+    for (const p of [a, b]) {
+      await shows(p, "beta line tail later");
+      await p.reload();
+      await shows(p, "middle line once");
+      await p.locator(".pm-code-src").getByText("1 + 1 + 4").waitFor();
+      await p.locator(".pm-embed .notebody").waitFor({ timeout: 5000 });
+    }
+    assert.equal(fs.readFileSync(t.file, "utf8"), final);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
 
 test("two people on one note: the other's edit shows as they type, the caret and undo stay one's own", {
   skip: here,
@@ -121,7 +231,7 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
   skip: here,
   timeout: 120_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
@@ -276,7 +386,7 @@ test("a late join gets empty lines and overtaking edits, and a pending undo goes
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada");
     await at(a, "alpha line");
@@ -324,7 +434,7 @@ test("undoing a replacement around a peer's letter restores the original once", 
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
@@ -360,7 +470,7 @@ test("typing while an older version is being kept reaches the peer and disk", {
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
@@ -392,7 +502,7 @@ test("typing while an older version is being kept reaches the peer and disk", {
 });
 
 test("the replacement waits for a second keep before showing saved", { skip: here, timeout: 60_000 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     let releaseFirst!: () => void, releaseSecond!: () => void;
     const a = await t.person("Ada"),
@@ -532,7 +642,7 @@ test("an accepted request with a lost reply stays on disk once after the last wi
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada");
     await a.evaluate(() => {
@@ -634,7 +744,7 @@ test("a read-only source window catches up after losing the final steps and save
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const ada = await t.person("Ada"),
       grace = await t.person("Grace");
@@ -1057,7 +1167,7 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
   skip: here,
   timeout: 90_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     // Without an event stream Grace learns of the sign-out on joining the note.
     // Hold that request until she has typed so the dialog can't interrupt her keystrokes.

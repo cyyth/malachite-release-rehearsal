@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { once } from "node:events";
+import WebSocket from "ws";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -849,10 +851,17 @@ test("gateway-only listeners require a matching hub, preserve identity and revok
     assert.equal((await fetch(url + "/api/index")).status, 403);
     assert.equal((await fetch(url, { headers: { ...headers, "X-Paperboat-Gateway": "bad" } })).status, 403);
     assert.equal((await fetch(url, { headers: { ...headers, "X-Paperboat-Hub-Id": "other" } })).status, 403);
-    const stream = await fetch(url + "/events?window=peer", { headers });
+    const stream = await fetch(url + "/events?window=peer-window", { headers });
     assert.equal(stream.status, 200);
     const person = app.share!.people.connected()[0];
     assert.deepEqual([person.id, person.name, person.color], ["ada", "Ada", 4]);
+    const socketURL = url.replace("http:", "ws:") + "/api/live/socket?window=peer-window";
+    await assert.rejects(
+      once(new WebSocket(socketURL, { headers: { ...headers, "X-Paperboat-Gateway": "bad" } }), "open"),
+    );
+    const ws = new WebSocket(socketURL, { headers });
+    await once(ws, "open");
+    const revoked = once(ws, "close");
     assert.equal(
       (
         await fetch(url + "/_paperboat/revoke", {
@@ -864,6 +873,7 @@ test("gateway-only listeners require a matching hub, preserve identity and revok
       204,
     );
     await stream.text();
+    await revoked;
     assert.equal(app.share!.people.connected().length, 0);
   } finally {
     app.server.closeAllConnections();

@@ -37,6 +37,7 @@
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "8.18.2",
     "@xyflow/react": "^12.12.1",
     "esbuild": "^0.25.0",
     "marked": "^16.4.1",
@@ -55,11 +56,12 @@
   },
   "dependencies": {
     "@codemirror/search": "^6.7.3",
-    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#f89b9ebf68e9284952918a467fb32774e635f8ed",
+    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#a546e3acab3e608200a51a4fcee9e7ab6096190d",
     "markdown-it": "^15.0.3",
     "prosemirror-markdown": "^1.14.0",
     "prosemirror-model": "^1.25.13",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-transform": "^1.12.7"
+    "prosemirror-transform": "^1.12.7",
+    "ws": "8.23.4"
   }
 }

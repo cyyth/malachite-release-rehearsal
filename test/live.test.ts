@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { once } from "node:events";
+import WebSocket from "ws";
 import http from "node:http";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -224,6 +226,54 @@ async function shared(live: LiveTimes = {}, people?: string[]) {
     },
   };
 }
+
+test("socket edits require the signed-in stream, writable note and current session for each batch", {
+  skip,
+  timeout: 15000,
+}, async () => {
+  const t = await shared();
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    const url = t.there.replace("http:", "ws:") + "/api/live/socket?window=" + ada.id;
+    const connect = (cookie: string, origin = t.there) => new WebSocket(url, { headers: { cookie, origin } });
+    await assert.rejects(once(connect(""), "open"));
+    await assert.rejects(once(connect(bo.cookie!), "open"));
+    await assert.rejects(once(connect(ada.cookie!, "http://other.invalid"), "open"));
+    const { session } = (await ada.post("join", { path: "a.md", scoped: true })).json;
+    const ws = connect(ada.cookie!);
+    await once(ws, "open");
+    const batch = {
+      window: ada.id,
+      path: "a.md",
+      session,
+      epoch: 1,
+      version: 0,
+      batch: "one",
+      steps: [type(NOTE, "one", " edited")],
+    };
+    const send = async (changes: Record<string, unknown>) => {
+      const response = once(ws, "message");
+      ws.send(JSON.stringify({ type: "request", id: "1", route: "steps", body: { ...batch, ...changes } }));
+      return JSON.parse(String((await response)[0]));
+    };
+    assert.equal((await send({ window: bo.id })).status, 403);
+    assert.equal((await send({ path: ".hidden.md" })).status, 403);
+    assert.equal((await send({ path: "b.md" })).status, 409);
+    assert.equal((await send({ session: "old" })).status, 409);
+    assert.equal(t.text(), NOTE);
+    assert.deepEqual((await send({})).body, { version: 1 });
+    assert.deepEqual((await send({})).body, { version: 1 });
+    await until(() => t.text() === NOTE.replace("one", "one edited"));
+    newCode(t.root);
+    const closed = once(ws, "close");
+    ws.send(JSON.stringify({ type: "request", id: "2", route: "steps", body: { ...batch, version: 1, batch: "two" } }));
+    await closed;
+    assert.equal(t.text(), NOTE.replace("one", "one edited"));
+  } finally {
+    await t.close();
+  }
+});
 
 test("two windows in one note: each change is taken once, in the order the server took it; the others hear it; the server writes the file", {
   skip,

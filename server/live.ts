@@ -159,6 +159,15 @@ function withDraft(s: Session, version: number, draft: Part) {
 
 export class Live {
   private windows = new Map<string, Window>();
+  // Each transport expires with the exact authenticated event stream that opened the window.
+  readonly sockets = new Map<
+    http.ServerResponse,
+    { send: (event: Record<string, unknown>) => boolean; close: () => void }
+  >();
+  stream(id: string, who: Who) {
+    const w = this.windows.get(id);
+    return w && same(w.who, who) ? w.res : null;
+  }
   private sessions = new Map<string, Session>();
   // The last accepted batch for each window and note can outlive both the stream and the note's step log.
   private receipts = new Receipts(LOG_MAX);
@@ -225,6 +234,7 @@ export class Live {
   drop(who: Who) {
     for (const w of [...this.windows.values()])
       if (same(w.who, who)) {
+        if (w.res) this.sockets.get(w.res)?.close();
         this.leaveAll(w);
         w.res = null;
         this.windows.delete(w.id);
@@ -348,8 +358,9 @@ export class Live {
   private send(w: Window, e: Record<string, unknown>) {
     const res = w.res;
     // a stream that has ended or is gone (the server is closing) is told nothing
-    if (res && !res.writableEnded && !res.destroyed && !res.socket?.destroyed)
-      res.write(`data: ${JSON.stringify(e)}\n\n`);
+    if (!res || res.writableEnded || res.destroyed || res.socket?.destroyed) return;
+    if (e.type === "live-steps" && this.sockets.get(res)?.send(e)) return;
+    res.write(`data: ${JSON.stringify(e)}\n\n`);
   }
 
   // ── what a window asks ──
