@@ -481,7 +481,7 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 .pm-doc .ProseMirror-selectednode { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
 .pm-doc li > p { margin: 0; }
 .pm-doc .pm-raw pre { background: none; box-shadow: none; padding: 0; }
-.search .pm-glyph { display: inline-grid; place-items: center; width: 16px; height: 16px; font: 600 10px var(--font-mono); color: var(--text-muted); }
+.search .pm-glyph { display: inline-grid; place-items: center; min-width: 16px; height: 16px; font: 600 10px var(--font-mono); color: var(--text-muted); }
 .search-row[aria-selected="true"] .pm-glyph { color: var(--accent-text); }
 /* the equation in place: its LaTeX on top, the drawn equation below, while the caret is in it */
 .pm-doc .pm-math { margin: 12px 0; border-radius: var(--radius-sm); }

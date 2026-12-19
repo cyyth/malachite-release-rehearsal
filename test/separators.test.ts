@@ -1,9 +1,11 @@
 // Separators (malachite#490): `---`, `***` and `___` in a note are a separator line, drawn in the design's line colour
 // with clear space around it in the editor, a sealed note's reading view, an embedded note and Malachite reader's export;
-// on an empty line the three make one as they are typed (the caret on a new line under it; Backspace or one undo gives the
-// characters back); '/' offers Separator (found by separator, divider, line, hr); a separator is selected, deleted,
-// dragged and passed with the arrow keys like any block; the file stays plain Markdown (a new one is `---` with an empty
-// line before and after, an existing `***` or `___` stays as written); and what only looks like one is left alone
+// on an empty line --- and ___ make one as they are typed (*** starts bold italic; existing *** in files still parses,
+// renders and round-trips as a separator; the caret goes on a new line under a typed separator; Backspace or one undo
+// gives the characters back); '/' offers Separator (found by separator, divider, line, hr); a separator is selected,
+// deleted, dragged and passed with the arrow keys like any block; the file stays plain Markdown (a new one is `---`
+// with an empty line before and after, an existing `***` or `___` stays as written); and what only looks like one is
+// left alone
 // (front matter, a heading underlined with ---, code, a table). The first tests are plain, the rest need the built page
 // and a Chrome (set CHROME), as keys.test.ts. PB_SHOTS=<dir> keeps screenshots, light and dark.
 import assert from "node:assert/strict";
@@ -154,13 +156,13 @@ const separatorSelected = async (page: Page, why: string) => {
   assert.equal(await selectedTag(page), "hr", why);
 };
 
-test("Separators: --- *** ___ on an empty line make a separator, the caret on a new line under it; the file says ---", {
+test("Separators: --- and ___ on an empty line make a separator, the caret on a new line under it; the file says ---", {
   skip,
   timeout: 120_000,
 }, async () => {
   const { browser, url, close, file, saved } = await setup("septype", { "t.md": NOTE });
   try {
-    for (const marker of ["---", "***", "___"]) {
+    for (const marker of ["---", "___"]) {
       fs.writeFileSync(file("t.md"), NOTE);
       const { page, errors } = await open(browser, url, "t.md");
       const doc = page.locator(".pm-doc");
@@ -214,7 +216,7 @@ test("Separators: typed after text, in a list or with more typed, --- is text; a
     await page.keyboard.press("Backspace");
     await page.keyboard.press("Backspace");
     await page.keyboard.press("Backspace");
-    await page.keyboard.type("***");
+    await page.keyboard.type("___");
     assert.equal(await doc.locator("hr").count(), 1);
     await saved("t.md", "Start.---\n\n- item\n- \\---\n\n---\n");
     assert.deepEqual(errors, []);
@@ -229,7 +231,7 @@ test("Separators: Backspace right after one, or one Ctrl Z, gives the typed char
 }, async () => {
   const { browser, url, close, file, saved } = await setup("sepundo", { "t.md": NOTE });
   try {
-    for (const marker of ["---", "***", "___"]) {
+    for (const marker of ["---", "___"]) {
       for (const key of ["Backspace", "ControlOrMeta+z"]) {
         fs.writeFileSync(file("t.md"), NOTE);
         const { page, errors } = await open(browser, url, "t.md");

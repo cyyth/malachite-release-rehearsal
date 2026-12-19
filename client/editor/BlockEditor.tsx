@@ -5,12 +5,16 @@ import {
   describe,
   ActionKey,
   ActionMenu,
+  CursorIndicator,
+  FormatBar,
   Search,
   loadMath,
   mathHtml,
   mathLoaded,
   pageZoom,
   useDismiss,
+  type CursorRect,
+  type FormatBarEntry,
   type MenuEntry,
   type SearchItem,
 } from "@paperboatlab/ui";
@@ -60,7 +64,16 @@ import { GapCursor, gapKeys, gapPlugins } from "./gap.ts";
 import { EquationView, equationKeys, equationPlugin } from "./equation.ts";
 import { GridView, gridKeys, gridPaste, gridPlugins, setGridSay } from "./tableBlock.tsx";
 import type { TableOptions } from "../SourceTableBar.tsx";
-import { Handles, blockEscape, blockKeys, blockSelection, overlayEscape } from "./handles.tsx";
+import { Handles, blockEscape, blockKeys, blockSelection, overlayEscape, selectedBlocks } from "./handles.tsx";
+import {
+  cursorBadgesFor,
+  handleInlineText,
+  inlineFormatKeys,
+  inlineFormatPlugin,
+  selectionInlineMarks,
+  toggleInlineMark,
+  type CursorBadgeInfo,
+} from "./inlineFormat.ts";
 import { mediaOf } from "../files.tsx";
 import {
   EmbedView,
@@ -184,6 +197,275 @@ export function reloadStep(state: EditorState, text: string): Transaction | null
   if (!tr.docChanged) return null;
   return closeHistory(tr).setMeta("reload", true);
 }
+type CursorUiState = {
+  caret: CursorRect | null;
+  bounds: CursorRect | null;
+  info: CursorBadgeInfo | null;
+  selection: CursorRect | null;
+  marks: { bold: boolean; italic: boolean; strike: boolean; code: boolean };
+  sameParent: boolean;
+  selectionKey: string;
+};
+
+const EMPTY_CURSOR_UI: CursorUiState = {
+  caret: null,
+  bounds: null,
+  info: null,
+  selection: null,
+  marks: { bold: false, italic: false, strike: false, code: false },
+  sameParent: false,
+  selectionKey: "",
+};
+
+const sameRect = (a: CursorRect | null, b: CursorRect | null): boolean =>
+  a === b || (!!a && !!b && a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right);
+
+const sameBadgeInfo = (a: CursorBadgeInfo | null, b: CursorBadgeInfo | null): boolean =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.tone === b.tone &&
+    a.announce === b.announce &&
+    a.badges.length === b.badges.length &&
+    a.badges.every(
+      (x, i) =>
+        x.id === b.badges[i].id &&
+        x.label === b.badges[i].label &&
+        x.style === b.badges[i].style &&
+        x.tone === b.badges[i].tone,
+    ));
+
+const sameCursorUi = (a: CursorUiState, b: CursorUiState): boolean =>
+  sameRect(a.caret, b.caret) &&
+  sameRect(a.bounds, b.bounds) &&
+  sameBadgeInfo(a.info, b.info) &&
+  sameRect(a.selection, b.selection) &&
+  a.marks.bold === b.marks.bold &&
+  a.marks.italic === b.marks.italic &&
+  a.marks.strike === b.marks.strike &&
+  a.marks.code === b.marks.code &&
+  a.sameParent === b.sameParent &&
+  a.selectionKey === b.selectionKey;
+
+const isOutside = (rect: CursorRect, bounds: CursorRect | null): boolean =>
+  !!bounds &&
+  (rect.bottom < bounds.top || rect.top > bounds.bottom || rect.right < bounds.left || rect.left > bounds.right);
+
+/** Viewport rect of the current non-empty ProseMirror text selection, or null when unmeasurable. */
+function measureSelection(v: EditorView, from: number, to: number): CursorRect | null {
+  const domSel = typeof window !== "undefined" ? window.getSelection() : null;
+  if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+    const range = domSel.getRangeAt(0);
+    if (v.dom.contains(range.commonAncestorContainer)) {
+      const r = range.getBoundingClientRect();
+      if (r.width > 0 || r.height > 0) return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    }
+  }
+  try {
+    const a = v.coordsAtPos(from);
+    const b = v.coordsAtPos(to);
+    return {
+      top: Math.min(a.top, b.top),
+      bottom: Math.max(a.bottom, b.bottom),
+      left: Math.min(a.left, b.left),
+      right: Math.max(a.right, b.right),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Snapshot of caret/selection geometry and active formatting state for CursorIndicator and FormatBar. */
+function readCursorUi(v: EditorView): CursorUiState {
+  if (v.isDestroyed || !v.editable || !v.hasFocus()) return EMPTY_CURSOR_UI;
+  const { state } = v;
+  const { selection } = state;
+  if (!(selection instanceof TextSelection)) return EMPTY_CURSOR_UI;
+  if (selectedBlocks(state) !== null) return EMPTY_CURSOR_UI;
+
+  if (selection.empty) {
+    const info = cursorBadgesFor(state);
+    if (!info) return EMPTY_CURSOR_UI;
+    const scrollEl = v.dom.closest(".edit") ?? v.dom.parentElement;
+    const sr = scrollEl?.getBoundingClientRect();
+    const bounds: CursorRect | null =
+      sr && sr.width > 0 && sr.height > 0 ? { top: sr.top, bottom: sr.bottom, left: sr.left, right: sr.right } : null;
+    let caret: CursorRect | null = null;
+    try {
+      const c = v.coordsAtPos(selection.from);
+      const rect: CursorRect = { top: c.top, bottom: c.bottom, left: c.left, right: c.right };
+      if (!isOutside(rect, bounds)) caret = rect;
+    } catch {
+      caret = null;
+    }
+    if (!caret) return EMPTY_CURSOR_UI;
+    return {
+      ...EMPTY_CURSOR_UI,
+      caret,
+      bounds,
+      info,
+    };
+  }
+
+  const { $from, $to, from, to } = selection;
+  if ($from.parent.type.spec.code || $to.parent.type.spec.code) return EMPTY_CURSOR_UI;
+  const scrollEl = v.dom.closest(".edit") ?? v.dom.parentElement;
+  const sr = scrollEl?.getBoundingClientRect();
+  const bounds: CursorRect | null =
+    sr && sr.width > 0 && sr.height > 0 ? { top: sr.top, bottom: sr.bottom, left: sr.left, right: sr.right } : null;
+  const measured = measureSelection(v, from, to);
+  const selRect = measured && !isOutside(measured, bounds) ? measured : null;
+  if (!selRect) return EMPTY_CURSOR_UI;
+  return {
+    caret: null,
+    bounds,
+    info: null,
+    selection: selRect,
+    marks: selectionInlineMarks(state),
+    sameParent: $from.sameParent($to),
+    selectionKey: `${from}:${to}`,
+  };
+}
+
+/** Isolated overlay leaf for CursorIndicator + FormatBar so caret/selection updates never re-render BlockEditor. */
+function CursorOverlays({
+  view,
+  readOnly,
+  popoverOpen,
+  hasLinks,
+  onLink,
+  onMath,
+  dismissRef,
+  syncRef,
+}: {
+  view: EditorView | null;
+  readOnly: boolean;
+  popoverOpen: boolean;
+  hasLinks: boolean;
+  onLink: (v: EditorView, from: number, to: number, selected: string | undefined) => void;
+  onMath: (v: EditorView, from: number, to: number) => void;
+  dismissRef: { current: () => boolean };
+  syncRef: { current: (v: EditorView) => void };
+}) {
+  const [ui, setUi] = useState<CursorUiState>(EMPTY_CURSOR_UI);
+  const [dismissed, setDismissed] = useState(false);
+  const uiRef = useRef<CursorUiState>(EMPTY_CURSOR_UI);
+  const popoverRef = useRef(popoverOpen);
+  popoverRef.current = popoverOpen;
+
+  const sync = (v: EditorView) => {
+    const next = popoverRef.current ? EMPTY_CURSOR_UI : readCursorUi(v);
+    if (next.selectionKey !== uiRef.current.selectionKey) setDismissed(false);
+    if (!sameCursorUi(uiRef.current, next)) {
+      uiRef.current = next;
+      setUi(next);
+    }
+  };
+  syncRef.current = sync;
+
+  useEffect(() => {
+    if (view && !view.isDestroyed) sync(view);
+  }, [view, popoverOpen, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const formatBarOpen = !readOnly && !popoverOpen && !dismissed && ui.selection !== null;
+  dismissRef.current = () => {
+    if (!formatBarOpen) return false;
+    setDismissed(true);
+    return true;
+  };
+
+  const formatItems: FormatBarEntry[] = formatBarOpen
+    ? [
+        {
+          id: "bold",
+          label: "B",
+          title: "Bold",
+          style: "bold",
+          active: ui.marks.bold,
+          onSelect: () => {
+            if (view && !view.isDestroyed) toggleInlineMark(view, "bold");
+          },
+        },
+        {
+          id: "italic",
+          label: "I",
+          title: "Italic",
+          style: "italic",
+          active: ui.marks.italic,
+          onSelect: () => {
+            if (view && !view.isDestroyed) toggleInlineMark(view, "italic");
+          },
+        },
+        {
+          id: "strike",
+          label: "S",
+          title: "Strikethrough",
+          style: "strike",
+          active: ui.marks.strike,
+          onSelect: () => {
+            if (view && !view.isDestroyed) toggleInlineMark(view, "strike");
+          },
+        },
+        {
+          id: "code",
+          label: "</>",
+          title: "Inline code",
+          style: "mono",
+          active: ui.marks.code,
+          onSelect: () => {
+            if (view && !view.isDestroyed) toggleInlineMark(view, "code");
+          },
+        },
+        ...(ui.sameParent
+          ? ([
+              "-",
+              ...(hasLinks
+                ? [
+                    {
+                      id: "link",
+                      label: "[[",
+                      title: "Link",
+                      style: "mono" as const,
+                      onSelect: () => {
+                        if (!view || view.isDestroyed) return;
+                        const { from, to } = view.state.selection;
+                        const selected = view.state.doc.textBetween(from, to, " ").trim();
+                        onLink(view, from, to, selected || undefined);
+                      },
+                    },
+                  ]
+                : []),
+              {
+                id: "math",
+                label: "$",
+                title: "Inline math",
+                style: "mono" as const,
+                onSelect: () => {
+                  if (!view || view.isDestroyed) return;
+                  const { from, to } = view.state.selection;
+                  onMath(view, from, to);
+                },
+              },
+            ] satisfies FormatBarEntry[])
+          : []),
+      ]
+    : [];
+
+  return (
+    <>
+      <CursorIndicator
+        anchor={ui.caret}
+        badges={ui.info?.badges}
+        tone={ui.info?.tone ?? "accent"}
+        visible={!readOnly && !popoverOpen && !formatBarOpen && Boolean(ui.caret && ui.info)}
+        placement={ui.bounds ? { bounds: ui.bounds } : undefined}
+        announce={!readOnly && !popoverOpen && !formatBarOpen && ui.info ? ui.info.announce : undefined}
+      />
+      <FormatBar anchor={ui.selection} items={formatItems} visible={formatBarOpen} onClose={() => setDismissed(true)} />
+    </>
+  );
+}
+
 type Rect = { top: number; bottom: number; left: number; limit?: number };
 /** Where a popover opens at the caret: its line's top and bottom, the caret's left, the pane's bottom. */
 function caretAt(v: EditorView, pos: number): Rect {
@@ -308,6 +590,7 @@ function oneStep(view: EditorView, fn: (v: EditorView) => void) {
     dispatch(t: Transaction) {
       for (const step of t.steps) tr.step(step);
       if (t.selectionSet) tr.setSelection(Selection.fromJSON(tr.doc, t.selection.toJSON()));
+      if (t.storedMarksSet) tr.setStoredMarks(t.storedMarks);
       state = state.apply(t);
     },
     focus() {},
@@ -589,7 +872,9 @@ export function BlockEditor({
   };
 }) {
   // inline: '$' opens the formula's popover at the caret; '[[' the link picker (the kit's Search, at the caret)
-  const [mathPop, setMathPop] = useState<{ pos: number; has: boolean; tex: string; at: Rect } | null>(null);
+  const [mathPop, setMathPop] = useState<{ pos: number; has: boolean; tex: string; at: Rect; typed?: boolean } | null>(
+    null,
+  );
   const [linkPop, setLinkPop] = useState<{
     from: number;
     to: number;
@@ -597,6 +882,10 @@ export function BlockEditor({
     edit: boolean;
     /** `![[`: what is picked is embedded, the '!' in front of the brackets part of it. */
     embed: boolean;
+    /** True when opened by typing '[[' or '![[' (Esc restores the second '['). */
+    typed: boolean;
+    /** Optional alias from a FormatBar text selection. */
+    alias?: string;
     targets: EmbedTarget[];
   } | null>(null);
   const linked = useRef(false),
@@ -604,10 +893,18 @@ export function BlockEditor({
     tocRef = useRef(toc);
   linksRef.current = links;
   tocRef.current = toc;
-  const openLink = (v: EditorView, from: number, to: number, edit: boolean, embed = false) => {
+  const openLink = (
+    v: EditorView,
+    from: number,
+    to: number,
+    edit: boolean,
+    embed = false,
+    typed = true,
+    alias?: string,
+  ) => {
     linked.current = false;
     void (linksRef.current?.targets() ?? Promise.resolve([])).then((targets) =>
-      setLinkPop({ from, to, edit, embed, targets, at: caretAt(v, from) }),
+      setLinkPop({ from, to, edit, embed, typed, alias, targets, at: caretAt(v, from) }),
     );
   };
   const act = useRef<InlineActs>({ math: () => {}, link: () => {}, follow: () => {} });
@@ -670,6 +967,8 @@ export function BlockEditor({
   // the '/' menu: typed at a line's start or after a space, it opens on the line; a pick removes the '/' and makes the
   // block; Esc keeps the '/' as typed
   const [slash, setSlash] = useState<{ at: number; line: ReturnType<typeof lineAt> } | null>(null);
+  const dismissFormatBarRef = useRef<() => boolean>(() => false);
+  const syncCursorUiRef = useRef<(v: EditorView) => void>(() => {});
   const drop = (v: EditorView, files: File[], at: number | null) => {
     const up = embedsRef.current?.upload;
     if (!files.length || !up || readOnly) return false;
@@ -689,6 +988,47 @@ export function BlockEditor({
         return !!runAllRef.current;
       },
     };
+    const cursorSyncPlugin = new Plugin({
+      props: {
+        handleDOMEvents: {
+          focus: (v) => {
+            syncCursorUiRef.current(v);
+            return false;
+          },
+          blur: (v) => {
+            syncCursorUiRef.current(v);
+            return false;
+          },
+        },
+      },
+      view(editorView) {
+        let raf = 0;
+        const schedule = () => {
+          if (raf) cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(() => {
+            raf = 0;
+            if (!editorView.isDestroyed) syncCursorUiRef.current(editorView);
+          });
+        };
+        const scrollEl = editorView.dom.closest(".edit") ?? editorView.dom.parentElement;
+        scrollEl?.addEventListener("scroll", schedule, { passive: true });
+        addEventListener("resize", schedule);
+        return {
+          update(v) {
+            if (raf) {
+              cancelAnimationFrame(raf);
+              raf = 0;
+            }
+            syncCursorUiRef.current(v);
+          },
+          destroy() {
+            if (raf) cancelAnimationFrame(raf);
+            scrollEl?.removeEventListener("scroll", schedule);
+            removeEventListener("resize", schedule);
+          },
+        };
+      },
+    });
     const mounted = [
       overlayEscape,
       keymap(runAllKeys),
@@ -710,6 +1050,9 @@ export function BlockEditor({
       equationPlugin,
       tocKeys,
       tocPlugin,
+      inlineFormatKeys(() => dismissFormatBarRef.current()),
+      inlineFormatPlugin,
+      cursorSyncPlugin,
       blockEscape,
       ...plugins(!!session),
     ];
@@ -792,6 +1135,11 @@ export function BlockEditor({
           if (block) from = sel.to;
           const tr = v.state.tr.insert(from, schema.nodes.paragraph.create());
           v.dispatch(tr.setSelection(TextSelection.create(tr.doc, ++from)));
+          if ("*~".includes(text)) {
+            if (handleInlineText(v, from, from, text)) return true;
+            v.dispatch(v.state.tr.insertText(text).scrollIntoView());
+            return true;
+          }
           if (!"/$[`".includes(text)) {
             v.dispatch(v.state.tr.insertText(text).scrollIntoView());
             return true;
@@ -841,7 +1189,7 @@ export function BlockEditor({
         // '$' (not escaped, not a second one): the formula's popover, the '$' not typed
         if (text === "$") {
           if (/[\\$]$/.test(before)) return false;
-          setTimeout(() => setMathPop({ pos: from, has: false, tex: "", at: caretAt(v, from) }));
+          setTimeout(() => setMathPop({ pos: from, has: false, tex: "", at: caretAt(v, from), typed: true }));
           return true;
         }
         // '[[': the link picker, over the first '[' (the second isn't typed); '![[': the same picker, over the '!' and
@@ -1053,7 +1401,58 @@ export function BlockEditor({
         insert: (v: EditorView) => insertEmbed(v, { wiki: false, target: "", draft: true, accept }),
       }))
     : [];
-  const kinds: BlockKind[] = [...blockKinds(), ...embed, ...media, ...diagram, ...runnable];
+  const inlineExtras: BlockKind[] = [
+    {
+      id: "inline-math",
+      label: "Math",
+      group: "Inline",
+      glyph: "$",
+      shortcut: "$",
+      keys: "latex formula",
+      insert: (b) => {
+        const pos = b.state.selection.from;
+        setTimeout(() => {
+          const real = viewRef.current;
+          if (real && !real.isDestroyed) setMathPop({ pos, has: false, tex: "", at: caretAt(real, pos), typed: false });
+        });
+      },
+    },
+    ...(links
+      ? [
+          {
+            id: "inline-link",
+            label: "Link",
+            group: "Inline",
+            glyph: "[[",
+            shortcut: "[[",
+            keys: "wikilink note",
+            insert: (b: EditorView) => {
+              const pos = b.state.selection.from;
+              setTimeout(() => {
+                const real = viewRef.current;
+                if (real && !real.isDestroyed) openLink(real, pos, pos, false, false, false);
+              });
+            },
+          },
+          {
+            id: "inline-embed",
+            label: "Embed",
+            group: "Inline",
+            icon: "file" as IconName,
+            shortcut: "![[",
+            keys: "transclude",
+            insert: (b: EditorView) => {
+              const pos = b.state.selection.from;
+              setTimeout(() => {
+                const real = viewRef.current;
+                if (real && !real.isDestroyed) openLink(real, pos, pos, false, true, false);
+              });
+            },
+          },
+        ]
+      : []),
+  ];
+  const kinds: BlockKind[] = [...blockKinds(), ...inlineExtras, ...embed, ...media, ...diagram, ...runnable];
   kindsRef.current = kinds;
   const items: SearchItem[] = kinds.map((k: BlockKind) => ({
     id: k.id,
@@ -1067,10 +1466,11 @@ export function BlockEditor({
         at = slash?.at;
       if (!v || at === undefined) return;
       oneStep(v, (b) => {
-        // the '/' goes, with the space typed before it
+        // the '/' goes (for block kinds, with the space typed before it; inline kinds preserve the preceding space)
         if (b.state.doc.textBetween(at, at + 1) === "/") {
           const $at = b.state.doc.resolve(at),
-            from = $at.parentOffset > 0 && b.state.doc.textBetween(at - 1, at) === " " ? at - 1 : at;
+            keepSpace = k.group === "Inline",
+            from = !keepSpace && $at.parentOffset > 0 && b.state.doc.textBetween(at - 1, at) === " " ? at - 1 : at;
           b.dispatch(b.state.tr.delete(from, at + 1));
         }
         k.insert(b);
@@ -1089,7 +1489,11 @@ export function BlockEditor({
     }
     const old = l.edit ? v.state.doc.nodeAt(l.from) : null,
       words = old ? ((v.nodeDOM(l.from) as HTMLElement | null)?.firstChild?.textContent ?? "") : "";
-    const alias = old ? /\|([^\]]*)\]\]$/.exec(old.attrs.src as string)?.[1] : undefined; // a re-picked link keeps its words
+    const alias = old
+      ? /\|([^\]]*)\]\]$/.exec(old.attrs.src as string)?.[1]
+      : l.alias && l.alias !== target
+        ? l.alias
+        : undefined; // a re-picked link keeps its words; a selection becomes the alias
     const node = target
       ? schema.nodes.lit.create({
           src: `${l.embed ? "!" : ""}[[${target}${alias !== undefined ? `|${alias}` : ""}]]`,
@@ -1105,11 +1509,12 @@ export function BlockEditor({
   /** Nothing picked: the '[[' as typed. */
   const restore = (l = linkPop) => {
     const v = viewRef.current;
-    if (v && l && !l.edit) {
+    if (v && l && !l.edit && l.typed) {
       const tr = v.state.tr.insertText("[", l.to);
       v.dispatch(tr.setSelection(TextSelection.create(tr.doc, l.to + 1)));
     }
   };
+  const popoverOpen = Boolean(slash || linkPop || pick || mathPop || ctx || finding);
   return (
     <>
       {finding && view && (
@@ -1271,9 +1676,9 @@ export function BlockEditor({
             setMathPop(null);
             if (!v) return;
             // Esc on an empty one: the '$' as typed, written \$
-            if (!m.has && how === "escape")
+            if (!m.has && how === "escape" && m.typed !== false)
               v.dispatch(v.state.tr.insert(m.pos, schema.nodes.lit.create({ src: "\\$", kind: "escape" })));
-            const after = m.pos + (m.has || how === "escape" ? 1 : 0);
+            const after = m.pos + (m.has || (how === "escape" && m.typed !== false) ? 1 : 0);
             v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, after)));
             v.focus();
           }}
@@ -1350,6 +1755,26 @@ export function BlockEditor({
           }}
         />
       )}
+      <CursorOverlays
+        view={view}
+        readOnly={readOnly}
+        popoverOpen={popoverOpen}
+        hasLinks={Boolean(links)}
+        onLink={(v, from, to, selected) => openLink(v, from, to, false, false, false, selected)}
+        onMath={(v, from, to) => {
+          const raw = v.state.doc.textBetween(from, to, " ");
+          const src = mathSrc(raw);
+          if (src) {
+            const tr = v.state.tr.replaceWith(from, to, schema.nodes.lit.create({ src, kind: "math" }));
+            v.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 1)));
+            setMathPop({ pos: from, has: true, tex: src.slice(1, -1), at: caretAt(v, from), typed: false });
+          } else {
+            setMathPop({ pos: to, has: false, tex: "", at: caretAt(v, to), typed: false });
+          }
+        }}
+        dismissRef={dismissFormatBarRef}
+        syncRef={syncCursorUiRef}
+      />
     </>
   );
 }

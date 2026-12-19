@@ -1,20 +1,42 @@
 // The notes page's middle: the tabs, the open file's path, the note in Blocks or its source (or another kind of file), and the note's foot.
 import type { LiveSession } from "./liveSession.ts";
 import type { Extension } from "@codemirror/state";
-import type { EditorView, KeyBinding } from "@codemirror/view";
-import { AppMark, describe, Icon, Key, Menu, Notch, type MenuEntry, type useToasts } from "@paperboatlab/ui";
+import { EditorView, type KeyBinding } from "@codemirror/view";
 import {
+  AppMark,
+  CursorIndicator,
+  type CursorRect,
+  describe,
+  Icon,
+  Key,
+  Menu,
+  Notch,
+  type MenuEntry,
+  type useToasts,
+} from "@paperboatlab/ui";
+import {
+  cursorIndicatorPropsOf,
   type DocStates,
   Editor,
   type EditorPalette,
   EditorTabs,
   markdown,
   type ThemeSpec,
+  useCursorMode,
 } from "@paperboatlab/ui/editor";
 import { fileIconFor } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
 import { baseName } from "@paperboatlab/ui/workspace";
-import { useState, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import { diagramPath, linkPath, toSvg } from "../shared/diagram.ts";
 import { LANGS } from "../shared/langs.ts";
 import { api, type Cell, type HubConf, type Item, type Links, type NoteData, type Props, type Run } from "./api.ts";
@@ -211,6 +233,63 @@ export function NoteBay(o: NoteBayProps) {
   const counts = `${links?.backlinks.length ?? 0} backlinks · ${links?.links.length ?? 0} links`;
   const status = session?.status();
   const sourceLock = session && (editing || status?.away || !status?.joined);
+  const sourceModal = mode === "source" && !!note && prose.keymap !== "standard";
+  const cursorMode = useCursorMode(sourceModal ? prose.keymap : "standard");
+  // CodeMirror forbids coordsAtPos synchronously inside ViewPlugin.update (cursorModeBridge catches it and emits
+  // anchor: null), so measure the caret on the next animation frame when modal mode is focused.
+  const [sourceAnchor, setSourceAnchor] = useState<CursorRect | null>(null);
+  const measureSourceCaret = useMemo(() => {
+    let raf = 0;
+    return (v: EditorView | null) => {
+      if (raf) cancelAnimationFrame(raf);
+      if (!v) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!v.hasFocus) {
+          setSourceAnchor(null);
+          return;
+        }
+        try {
+          const c = v.coordsAtPos(v.state.selection.main.head);
+          const sr = v.scrollDOM.getBoundingClientRect();
+          const off =
+            !c ||
+            (sr.width > 0 &&
+              sr.height > 0 &&
+              (c.bottom < sr.top || c.top > sr.bottom || c.right < sr.left || c.left > sr.right));
+          setSourceAnchor(off ? null : { top: c.top, bottom: c.bottom, left: c.left, right: c.right });
+        } catch {
+          setSourceAnchor(null);
+        }
+      });
+    };
+  }, []);
+  useEffect(() => {
+    if (!sourceModal || !cursorMode.snapshot.focused) {
+      setSourceAnchor(null);
+      return;
+    }
+    if (!cursorMode.snapshot.anchor) measureSourceCaret(liveView.current);
+  }, [sourceModal, cursorMode.snapshot, liveView, measureSourceCaret]);
+  const sourceExt = useMemo(
+    () => [
+      ...noteExt,
+      cursorMode.extension,
+      ...(sourceModal
+        ? [
+            EditorView.updateListener.of((u) => {
+              if (u.docChanged || u.selectionSet || u.focusChanged || u.geometryChanged || u.viewportChanged)
+                measureSourceCaret(u.view);
+            }),
+          ]
+        : []),
+    ],
+    [noteExt, cursorMode.extension, sourceModal, measureSourceCaret],
+  );
+  const sourceCursorSnapshot =
+    cursorMode.snapshot.anchor || !sourceAnchor
+      ? cursorMode.snapshot
+      : { ...cursorMode.snapshot, anchor: sourceAnchor };
   const { unsaved, setAsk } = useDialogs();
   return (
     <div className="bay">
@@ -428,7 +507,7 @@ export function NoteBay(o: NoteBayProps) {
                     }
                     typed(note.path, text);
                   }}
-                  extra={noteExt}
+                  extra={sourceExt}
                   onView={(v) => {
                     liveView.current = v;
                   }}
@@ -449,6 +528,7 @@ export function NoteBay(o: NoteBayProps) {
                   }}
                 >
                   {editor}
+                  {sourceModal && <CursorIndicator {...cursorIndicatorPropsOf(sourceCursorSnapshot)} />}
                   {ctx && (
                     <div className="ctxmenu" style={{ left: ctx.x, top: ctx.y }}>
                       <Menu label="Note" items={noteMenu(ctx.at)} onClose={() => setCtx(null)} />

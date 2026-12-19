@@ -1,7 +1,7 @@
 // The one-mode editor's line shortcuts, Notion's: at a line's start, # ## ### then a space make a
 // heading, - * + a bulleted list, 1. or 1) a numbered one, [] [ ] [x] and - [ ] a to-do, > a quote, and the characters go. Backspace
 // right after one brings the characters back as text (written escaped, \#, so the file reads as the note looks).
-// On an empty line, --- *** or ___ make a separator.
+// On an empty line, --- or ___ make a separator.
 import {
   InputRule,
   inputRules,
@@ -408,8 +408,8 @@ const typing = new Plugin({
   },
 });
 
-/** The separator's marks: `---`, `***` and `___` typed on an empty line. */
-const SEPARATOR = new Set(["-", "*", "_"]);
+/** The separator's marks: `---` and `___` typed on an empty line (`***` starts bold italic; existing `***` in files still parses and round-trips as a separator). */
+const SEPARATOR = new Set(["-", "_"]);
 /** Whether the separator was just made by typing and nothing has happened since (no edit, no move of the caret):
  *  Backspace then takes it back, as it does a line shortcut's. */
 const justMade = new PluginKey<boolean>("separator");
@@ -425,7 +425,7 @@ const separatorIn = (state: EditorState, at: number, line: import("prosemirror-m
   return tr.setSelection(TextSelection.create(tr.doc, at + 2));
 };
 
-/** `---`, `***` or `___` typed on an empty line of the note (not in a list or a quote, where it is the item's words):
+/** `---` or `___` typed on an empty line of the note (not in a list or a quote, where it is the item's words):
  *  the third character is typed, then the line becomes a separator as a step of its own, so one undo gives the
  *  three characters back (and Backspace right after does, as it does for a heading's `# `). */
 const separators = new Plugin({
