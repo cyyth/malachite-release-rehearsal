@@ -29,8 +29,8 @@ body:has(.restore-diff-dialog) .win[data-save-notice] > .toasts { top: var(--gut
 .efoot { display: flex; align-items: center; gap: 8px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
 .note-back svg { transform: scaleX(-1); }
 .note-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.notch-content[data-drop~="links"] .note-links { display: none; }
 @container (max-width: 650px) {
-  .note-links { display: none; }
   .efoot { gap: 4px; }
 }
 /* the note text's size: − 100 % + (a click on the size puts it back) */

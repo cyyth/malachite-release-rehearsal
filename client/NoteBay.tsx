@@ -501,7 +501,13 @@ export function NoteBay(o: NoteBayProps) {
           )}
         </div>
         {note && (
-          <Notch edge="bottom" label="Note controls" shortcut={null} peek={{ text: String(words), unit: "words" }}>
+          <Notch
+            edge="bottom"
+            drops={["links"]}
+            label="Note controls"
+            shortcut={null}
+            peek={{ text: String(words), unit: "words" }}
+          >
             <div className="efoot">
               <Key
                 size="sm"
@@ -514,7 +520,7 @@ export function NoteBay(o: NoteBayProps) {
                 disabled={!noteHistory.back}
                 onClick={noteHistory.back}
               />
-              <span className="note-info" title={`${info} · ${counts}`}>
+              <span className="note-info" data-notch-fit title={`${info} · ${counts}`}>
                 {info}
                 <span className="note-links"> · {counts}</span>
               </span>
