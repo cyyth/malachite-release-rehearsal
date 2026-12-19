@@ -3,8 +3,8 @@
 import { isWebPage, Key, WebPageBar } from "@paperboatlab/ui";
 import { type DocStates, Editor, languageFor, type Session } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
-import type { EditorView, KeyBinding } from "@codemirror/view";
-import type { ReactNode } from "react";
+import { EditorView, type KeyBinding } from "@codemirror/view";
+import { type ReactNode, useMemo } from "react";
 import type { Lang } from "../shared/langs.ts";
 import { api } from "./api.ts";
 import { CsvPlot } from "./EmbedCards.tsx";
@@ -33,8 +33,10 @@ export function FileView({
   example = false,
   states,
   onView,
+  onLines,
 }: {
   states?: DocStates;
+  onLines?: (lines: number) => void;
   onView?: (v: EditorView | null) => void;
   path: string;
   text: string | null;
@@ -49,6 +51,19 @@ export function FileView({
    *  makes a file, and a copy beside Open in took a click meant for it). */
   example?: boolean;
 }) {
+  const lines = useMemo(() => {
+    if (!onLines) return;
+    const count = (view: EditorView) => {
+      const doc = view.state.doc;
+      onLines(doc.lines - (doc.line(doc.lines).length === 0 ? 1 : 0));
+    };
+    return {
+      count,
+      extension: EditorView.updateListener.of((u) => {
+        if (u.docChanged) count(u.view);
+      }),
+    };
+  }, [onLines]);
   const t = extOf(path),
     o = ownerOf(path),
     owner = o?.label,
@@ -112,7 +127,11 @@ export function FileView({
             key={path}
             path={path}
             states={states}
-            onView={onView}
+            extra={lines?.extension}
+            onView={(v) => {
+              onView?.(v);
+              if (v) lines?.count(v);
+            }}
             value={text}
             language={language}
             session={session}

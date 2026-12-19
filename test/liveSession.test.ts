@@ -2351,3 +2351,24 @@ for (const size of [41, 788])
       assert.throws(() => checkTypingNote(parse(changed), changed, shown));
     }
   });
+
+test("a peer paragraph between two keys must start at the writer's exact edge", async (t) => {
+  const { world, ada, owner, initial, capture, keys, samples, windows, move, send } = await typingPair(t);
+  await send(owner, 1, " ow");
+  move(ada, " ow");
+  ada.session.apply(ada.session.state.tr.split(ada.session.state.selection.head));
+  await send(ada, 1, " ada1;");
+  await send(owner, 1, "ner1;");
+  assert.equal((await owner.session.save()).saved, true);
+  await world.tick();
+  const run = "ow\n\nada1;ner1;";
+  const disk = initial.replace("line six", "line six " + run);
+  assert.deepEqual([world.file, ada.text, owner.text], [disk, disk, disk]);
+  const phase = capture.cut(disk);
+  const prove = (input = keys) =>
+    replayTyping(world.root, initial, [phase], input, windows, () => {})("owner1;", samples);
+  assert.equal(prove(), run);
+  const i = keys.findIndex((k) => k.by === "owner" && k.char === "n");
+  assert.throws(() => prove(keys.with(i, { ...keys[i], block: keys[i].block - 1 })), /caret left/);
+  assert.throws(() => prove(keys.toSpliced(i, 1)), /accepted more/);
+});

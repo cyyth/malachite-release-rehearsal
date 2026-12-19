@@ -241,6 +241,7 @@ for (const keys of ["standard", "vim", "helix"] as const) {
       assert.equal(await page.locator(".search.line").count(), 0, "no list in the source");
       if (keys !== "standard") await page.keyboard.press("Escape");
       await waitForFile(file, (t) => /^# Pick\n\nLook\n\n!\[\[script\.jl\]\]\n?$/.test(t));
+      await page.locator(".note .notch-peek").hover();
       await page.getByRole("button", { name: "Back to the note" }).click();
       await runCard(page).waitFor();
       assert.deepEqual(errors, []);

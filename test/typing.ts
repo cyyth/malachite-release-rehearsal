@@ -640,18 +640,45 @@ export function replayTyping(
       row.chars.push(l);
     }
     if (last.size !== 2) return;
-    const run = rows.find((row) => row.chars.includes(letters[first]))!.chars;
-    const combined = run.map((l) => l.char).join("");
+    const head = rows.find((row) => row.chars.includes(letters[first]))!;
+    const tail = rows.find((row) => row.chars.includes(letters[end]))!;
+    const pieces = [head.chars];
+    if (tail !== head) {
+      // A peer can press Enter at the exact edge between two keys. Require
+      // the accepted split and its paragraph to survive on disk together.
+      const enter = tail.enter;
+      const left = head.chars.at(-1)!;
+      if (
+        !enter ||
+        rows.indexOf(tail) !== rows.indexOf(head) + 1 ||
+        enter.by === letters[first].by ||
+        input.get(left)?.word !== word ||
+        enter.version !== left.version + 1 ||
+        enter.at !== left.at + 1 ||
+        enter.version >= letters[end].version
+      )
+        return;
+      checkDelivery(input.get(left)!, enter);
+      const right = tail.chars.find((l) => marks.includes(l));
+      if (!right || marks.indexOf(right) !== marks.indexOf(left) + 3) return;
+      pieces.push(tail.chars);
+    }
+    const combined = pieces
+      .map((part) => {
+        const raw = part.map((l) => l.char).join("");
+        return part === head.chars ? raw : raw.trimStart();
+      })
+      .join("\n\n");
     if (combined.includes(word)) return;
     const text = onDisk(combined, expected);
     if (!text) return;
     assert.ok(delivered, "no peer delivery during typing");
-    checkPositions(run);
-    account(run);
+    for (const part of pieces) checkPositions(part);
+    account(pieces.flat());
     // Earlier context can receive later edits. Check its identities in
     // order, and require contiguous positions for every intervening word.
     for (const { chars } of rows) {
-      if (chars === run) continue;
+      if (pieces.includes(chars)) continue;
       let start = 0;
       for (let i = 0; i < chars.length; i++)
         if (chars[i].char === ";") {

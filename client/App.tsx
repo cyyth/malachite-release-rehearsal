@@ -89,6 +89,7 @@ import { onBack, onWay, showsHub, tell, wayNow } from "./connection.ts";
 import { useFocusBack } from "./focusBack.ts";
 import { StartPage } from "./StartPage.tsx";
 import { PageProvider, useDialogs, useLayout, useTabs } from "./state/context.tsx";
+import { useNoteHistory } from "./noteHistory.ts";
 import { useTabActions } from "./tabActions.ts";
 import type { TemplateShelf } from "./templateWords.ts";
 import { TopBar } from "./TopBar.tsx";
@@ -708,6 +709,13 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   };
   // the contents' fixes: a ghost row's menu, a drag in contents order, the rename prompts (tocFixes.ts)
   const titles = useMemo(() => new Map(items.filter((i) => i.type === "md").map((i) => [i.path, i.title])), [items]);
+  const filePaths = useMemo(() => new Set(items.map((i) => i.path)), [items]);
+  const noteHistory = useNoteHistory(
+    wsId,
+    note?.path === current || (plain !== null && current && extOf(current) !== "svg") ? current : null,
+    filePaths,
+    open,
+  );
   const fixes = tocFixes({
     contents,
     createFiles,
@@ -1068,6 +1076,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
                     noteKeys,
                     noteMenu,
                     noteDocMax,
+                    noteHistory,
                     noteSize,
                     openApp,
                     own,

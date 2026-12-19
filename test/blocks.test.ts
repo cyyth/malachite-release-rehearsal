@@ -2180,6 +2180,7 @@ test("Blocks is the one view: old ?mode= links open it (edit, the source), Ctrl 
     await command("Edit source");
     await page.locator(".note .cm-content", { hasText: "tags: [tank]" }).waitFor();
     assert.equal(await page.locator(".pm-doc").count(), 0);
+    await page.locator(".note .notch-peek").hover();
     await page.locator(".efoot").getByRole("button", { name: "Back to the note" }).click();
     await page.locator(".pm-doc h1", { hasText: "Tank fill" }).waitFor();
     await command("Edit source");
