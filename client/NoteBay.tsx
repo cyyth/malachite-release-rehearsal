@@ -2,7 +2,7 @@
 import type { LiveSession } from "./liveSession.ts";
 import type { Extension } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
-import { AppMark, describe, DockFrame, Key, Menu, type MenuEntry, type useToasts } from "@paperboatlab/ui";
+import { AppMark, describe, Key, Menu, Notch, type MenuEntry, type useToasts } from "@paperboatlab/ui";
 import {
   type DocStates,
   Editor,
@@ -202,7 +202,8 @@ export function NoteBay(o: NoteBayProps) {
     typed,
   } = o;
   const { current, preview, pinned, setPinned } = useTabs();
-  const info = note && `markdown · ${note.body.split(/\s+/).filter(Boolean).length} words · ${note.cells.length} cells`;
+  const words = note?.body.split(/\s+/).filter(Boolean).length ?? 0;
+  const info = note && `markdown · ${words} words · ${note.cells.length} cells`;
   const counts = `${links?.backlinks.length ?? 0} backlinks · ${links?.links.length ?? 0} links`;
   const status = session?.status();
   const sourceLock = session && (editing || status?.away || !status?.joined);
@@ -500,74 +501,76 @@ export function NoteBay(o: NoteBayProps) {
           )}
         </div>
         {note && (
-          <DockFrame label="Note controls" className="efoot">
-            <Key
-              size="sm"
-              kind="quiet"
-              className="note-back"
-              round
-              icon="arrow-right"
-              label="Back"
-              title="Back"
-              disabled={!noteHistory.back}
-              onClick={noteHistory.back}
-            />
-            <span className="note-info" title={`${info} · ${counts}`}>
-              {info}
-              <span className="note-links"> · {counts}</span>
-            </span>
-            {mode === "source" && (
+          <Notch edge="bottom" label="Note controls" shortcut={null} peek={{ text: String(words), unit: "words" }}>
+            <div className="efoot">
               <Key
                 size="sm"
                 kind="quiet"
-                onClick={() => setMode("blocks")}
-                title={`Back to the note (${describe("Ctrl K")} › Back to the note)`}
-              >
-                Back to the note
-              </Key>
-            )}
+                className="note-back"
+                round
+                icon="arrow-right"
+                label="Back"
+                title="Back"
+                disabled={!noteHistory.back}
+                onClick={noteHistory.back}
+              />
+              <span className="note-info" title={`${info} · ${counts}`}>
+                {info}
+                <span className="note-links"> · {counts}</span>
+              </span>
+              {mode === "source" && (
+                <Key
+                  size="sm"
+                  kind="quiet"
+                  onClick={() => setMode("blocks")}
+                  title={`Back to the note (${describe("Ctrl K")} › Back to the note)`}
+                >
+                  Back to the note
+                </Key>
+              )}
 
-            <span className="note-size" role="group" aria-label="Note text size">
+              <span className="note-size" role="group" aria-label="Note text size">
+                <Key
+                  size="sm"
+                  kind="quiet"
+                  onClick={noteSize.smaller}
+                  disabled={noteSize.size === NOTE_SIZES[0]}
+                  title={`Smaller note text (${describe("Ctrl -")})`}
+                  aria-label="Smaller note text"
+                >
+                  −
+                </Key>
+                <button
+                  type="button"
+                  className="note-size-now"
+                  onClick={noteSize.usual}
+                  title={`Note text at its usual size (${describe("Ctrl 0")})`}
+                >
+                  {Math.round(noteSize.size * 100)} %
+                </button>
+                <Key
+                  size="sm"
+                  kind="quiet"
+                  onClick={noteSize.bigger}
+                  disabled={noteSize.size === NOTE_SIZES.at(-1)}
+                  title={`Bigger note text (${describe("Ctrl =")})`}
+                  aria-label="Bigger note text"
+                >
+                  +
+                </Key>
+              </span>
               <Key
                 size="sm"
                 kind="quiet"
-                onClick={noteSize.smaller}
-                disabled={noteSize.size === NOTE_SIZES[0]}
-                title={`Smaller note text (${describe("Ctrl -")})`}
-                aria-label="Smaller note text"
-              >
-                −
-              </Key>
-              <button
-                type="button"
-                className="note-size-now"
-                onClick={noteSize.usual}
-                title={`Note text at its usual size (${describe("Ctrl 0")})`}
-              >
-                {Math.round(noteSize.size * 100)} %
-              </button>
-              <Key
-                size="sm"
-                kind="quiet"
-                onClick={noteSize.bigger}
-                disabled={noteSize.size === NOTE_SIZES.at(-1)}
-                title={`Bigger note text (${describe("Ctrl =")})`}
-                aria-label="Bigger note text"
-              >
-                +
-              </Key>
-            </span>
-            <Key
-              size="sm"
-              kind="quiet"
-              round
-              icon="arrow-right"
-              label="Forward"
-              title="Forward"
-              disabled={!noteHistory.forward}
-              onClick={noteHistory.forward}
-            />
-          </DockFrame>
+                round
+                icon="arrow-right"
+                label="Forward"
+                title="Forward"
+                disabled={!noteHistory.forward}
+                onClick={noteHistory.forward}
+              />
+            </div>
+          </Notch>
         )}
       </section>
     </div>

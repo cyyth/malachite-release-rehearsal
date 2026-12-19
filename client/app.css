@@ -25,13 +25,13 @@ body:has(.restore-diff-dialog) .win[data-save-notice] > .toasts { top: var(--gut
 .crumb { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px; height: 36px; border-bottom: 1px solid var(--line); flex: none; font: var(--size-meta) var(--font-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; }
 .crumb b { font-weight: 500; color: var(--text); }
 .note .body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
-.panel.note { container: note / inline-size; }
-.dock.efoot { position: relative; inset: auto; transform: none; align-self: center; flex: none; margin: 6px auto 12px; gap: 8px; padding: 6px 8px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
+.note .body { padding-bottom: var(--notch-rise, 0px); }
+.efoot { display: flex; align-items: center; gap: 8px; font: var(--size-meta) var(--font-mono); color: var(--text-muted); }
 .note-back svg { transform: scaleX(-1); }
 .note-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container note (max-width: 650px) {
+@container (max-width: 650px) {
   .note-links { display: none; }
-  .dock.efoot { gap: 4px; padding: 4px; max-width: calc(100% - 8px); }
+  .efoot { gap: 4px; }
 }
 /* the note text's size: − 100 % + (a click on the size puts it back) */
 .note-size { display: flex; align-items: center; gap: 2px; }

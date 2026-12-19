@@ -34,20 +34,35 @@ test("note dock navigates without discarding edits", { skip, timeout: 60000 }, a
         .first()
         .click();
     await visit("Alpha");
+    const reveal = async () => {
+      const peek = page.locator(".note .notch-peek");
+      if ((await peek.getAttribute("aria-expanded")) !== "true") await peek.hover();
+      await page.locator(".note .notch[data-open] .notch-full:not([inert])").waitFor();
+    };
+    await reveal();
+    assert.equal(await page.locator(".note .notch").getAttribute("data-edge"), "bottom");
+    if (process.env.PB_SHOTS) {
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(process.env.PB_SHOTS, "note-open.png") });
+    }
     assert.ok((await back.isDisabled()) && (await forward.isDisabled()));
     await page.locator(".pm-doc p").first().click();
     await page.keyboard.type("kept");
     await pick("Beta");
     await visit("Beta");
+    await reveal();
     await back.click();
     await visit("Alpha");
     await waitForFile(path.join(hub, "Alpha.md"), (text) => text.includes("kept"));
+    await reveal();
     await forward.click();
     await visit("Beta");
+    await reveal();
     await back.click();
     await visit("Alpha");
     await pick("Gamma");
     await visit("Gamma");
+    await reveal();
     assert.ok(await forward.isDisabled());
   } finally {
     await close();
