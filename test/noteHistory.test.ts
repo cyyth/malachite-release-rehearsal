@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { recordVisit } from "../client/noteHistory.ts";
+import { makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
+
+test("history follows the requested occurrence, branches on new visits and resets across hubs", () => {
+  const a = { hub: "one", visits: ["a", "b", "a", "c"], index: 3 };
+  const back = recordVisit(a, "one", "a", 2);
+  assert.equal(back.index, 2);
+  assert.equal(recordVisit(back, "one", null), back);
+  assert.equal(recordVisit(back, "one", "a"), back);
+  assert.deepEqual(recordVisit(back, "one", "d").visits, ["a", "b", "a", "d"]);
+  assert.deepEqual(recordVisit(back, "two", "a").visits, ["a"]);
+});
+test("note dock navigates without discarding edits", { skip, timeout: 60000 }, async () => {
+  const tmp = tempDir("note-dock-"),
+    hub = path.join(tmp, "hub");
+  makeHub(hub, { id: "h_dock", name: "Dock" });
+  for (const n of ["Alpha", "Beta", "Gamma"])
+    fs.writeFileSync(path.join(hub, n + ".md"), "# " + n + "\n\nSome words\n");
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await page.goto(url + "?open=Alpha.md");
+    const dock = page.getByRole("group", { name: "Note controls" });
+    const back = dock.getByRole("button", { name: "Back", exact: true }),
+      forward = dock.getByRole("button", { name: "Forward", exact: true });
+    const visit = async (n: string) => page.locator(".pm-doc h1", { hasText: n }).waitFor();
+    const pick = async (n: string) =>
+      page
+        .getByRole("treeitem", { name: new RegExp("^" + n) })
+        .first()
+        .click();
+    await visit("Alpha");
+    assert.ok((await back.isDisabled()) && (await forward.isDisabled()));
+    await page.locator(".pm-doc p").first().click();
+    await page.keyboard.type("kept");
+    await pick("Beta");
+    await visit("Beta");
+    await back.click();
+    await visit("Alpha");
+    await waitForFile(path.join(hub, "Alpha.md"), (text) => text.includes("kept"));
+    await forward.click();
+    await visit("Beta");
+    await back.click();
+    await visit("Alpha");
+    await pick("Gamma");
+    await visit("Gamma");
+    assert.ok(await forward.isDisabled());
+  } finally {
+    await close();
+  }
+});
