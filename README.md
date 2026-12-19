@@ -1,3 +1,6 @@
+> [!NOTE]
+> Versions before 1.0.0 are pre-release software and may change.
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.webp">
