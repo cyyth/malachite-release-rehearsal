@@ -82,8 +82,7 @@ export function TopBar(o: TopBarProps) {
         <span className="wm">Malachite</span>
       </span>
       <MenuBar commands={commands} menus={MENUS} />
-      {ws && guest && <b className="guest-hub">{ws.name}</b>}
-      {ws && !guest && (
+      {ws && (
         <WorkspaceWell
           workspace={ws}
           home={home}
@@ -91,11 +90,12 @@ export function TopBar(o: TopBarProps) {
           hubs={hubs.map(kitHub)}
           opening={opener.opening}
           onOpenFolder={openFolder}
-          onConnect={() => setDlg("connect")}
+          onConnect={guest ? undefined : () => setDlg("connect")}
           onClose={closeHub}
-          onSwitchHub={switchHub}
-          onNewHub={newHub}
+          onSwitchHub={guest ? undefined : switchHub}
+          onNewHub={guest ? undefined : newHub}
           onFiles={showFiles}
+          onHubFiles={guest ? showFiles : undefined}
         />
       )}
       <span className="bend">

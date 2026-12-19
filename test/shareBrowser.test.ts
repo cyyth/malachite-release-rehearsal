@@ -722,7 +722,10 @@ test("what isn't theirs to do is hidden or says why, at the cell too; copying wo
     // the bar: the hub by its name, no other hub, no runtimes
     const bar = a.locator("header.bar");
     assert.match((await bar.textContent())!, /lab/);
-    assert.equal(await bar.locator(".ws-well").count(), 0);
+    const well = bar.locator(".ws-well");
+    assert.equal(await well.count(), 1, "a shared guest has the Files control for its current hub");
+    assert.equal(await well.getAttribute("aria-label"), "Files");
+    assert.equal(await well.getAttribute("aria-haspopup"), null, "it does not open the host workspace menu");
     assert.equal(await bar.getByRole("button", { name: /Runtimes/ }).count(), 0);
     // Ctrl K: nothing that is refused; a command that can't run says why
     await a.keyboard.press(`${MOD}+k`);
