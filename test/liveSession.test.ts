@@ -2372,3 +2372,28 @@ test("a peer paragraph between two keys must start at the writer's exact edge", 
   assert.throws(() => prove(keys.with(i, { ...keys[i], block: keys[i].block - 1 })), /caret left/);
   assert.throws(() => prove(keys.toSpliced(i, 1)), /accepted more/);
 });
+
+test("a peer appends before Enter and later typing extends the first paragraph", async (t) => {
+  const { world, ada, owner, initial, capture, keys, samples, windows, move, send } = await typingPair(t);
+  await send(owner, 1, " ow");
+  move(ada, " ow");
+  await send(ada, 1, " ada1;");
+  ada.session.apply(ada.session.state.tr.split(ada.session.state.selection.head));
+  await send(ada, 2, " ada2;");
+  await send(owner, 1, "ner1;");
+  move(owner, "ada1;");
+  await send(owner, 2, " owner2;");
+  assert.equal((await owner.session.save()).saved, true);
+  await world.tick();
+  const run = "ow ada1; owner2;\n\nada2;ner1;";
+  const disk = initial.replace("line six", "line six " + run);
+  assert.deepEqual([world.file, ada.text, owner.text], [disk, disk, disk]);
+  const phase = capture.cut(disk);
+  const prove = (input = keys) =>
+    replayTyping(world.root, initial, [phase], input, windows, () => {})("owner1;", samples);
+  assert.equal(prove(), run);
+  const last = keys.at(-1)!;
+  assert.equal(prove(keys.with(-1, { ...last, block: last.block + 1 })), undefined);
+  assert.equal(prove(keys.with(-1, { ...last, left: "" })), undefined);
+  assert.throws(() => prove(keys.slice(0, -1)), /accepted more/);
+});

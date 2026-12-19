@@ -648,19 +648,39 @@ export function replayTyping(
       // the accepted split and its paragraph to survive on disk together.
       const enter = tail.enter;
       const left = head.chars.at(-1)!;
+      const split = head.chars.findLastIndex((l) => input.get(l)?.word === word);
+      // The same peer can append complete words before pressing Enter.
+      // Keep those letters in the projection and require Enter right after them.
       if (
         !enter ||
         rows.indexOf(tail) !== rows.indexOf(head) + 1 ||
         enter.by === letters[first].by ||
-        input.get(left)?.word !== word ||
+        head.chars.slice(split + 1).some((l) => l.by !== enter.by) ||
         enter.version !== left.version + 1 ||
         enter.at !== left.at + 1 ||
         enter.version >= letters[end].version
       )
         return;
-      checkDelivery(input.get(left)!, enter);
+      checkDelivery(input.get(head.chars[split])!, enter);
       const right = tail.chars.find((l) => marks.includes(l));
-      if (!right || marks.indexOf(right) !== marks.indexOf(left) + 3) return;
+      if (!right) return;
+      const start = marks.indexOf(left) + 1;
+      const boundary = marks.indexOf(right) - 2;
+      if (!start || boundary < start || marks[boundary] || marks[boundary + 1]) return;
+      // Later typing can extend the first paragraph, even after restart.
+      // Only count whole, uniquely attributed appends at the observed caret.
+      // checkPositions and account below include these letters as well.
+      let previousCall = index.get(letters[end])!;
+      for (let pos = start; pos < boundary; pos++) {
+        const extra = marks[pos];
+        if (!extra || index.get(extra)! < previousCall) return;
+        const key = input.get(extra);
+        const edge = before.get(extra)!;
+        if (!key || key.block !== edge.block || key.left !== edge.left || key.right !== "" || edge.right) return;
+        if (pos === start && (extra.char !== " " || index.get(extra)! === previousCall)) return;
+        previousCall = index.get(extra)!;
+        head.chars.push(extra);
+      }
       pieces.push(tail.chars);
     }
     const combined = pieces
