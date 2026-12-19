@@ -709,7 +709,13 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   };
   // the contents' fixes: a ghost row's menu, a drag in contents order, the rename prompts (tocFixes.ts)
   const titles = useMemo(() => new Map(items.filter((i) => i.type === "md").map((i) => [i.path, i.title])), [items]);
-  const noteHistory = useNoteHistory(wsId, note?.path === current ? current : null, titles, open);
+  const filePaths = useMemo(() => new Set(items.map((i) => i.path)), [items]);
+  const noteHistory = useNoteHistory(
+    wsId,
+    note?.path === current || (plain !== null && current && extOf(current) !== "svg") ? current : null,
+    filePaths,
+    open,
+  );
   const fixes = tocFixes({
     contents,
     createFiles,

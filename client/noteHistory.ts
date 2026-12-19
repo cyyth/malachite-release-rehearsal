@@ -12,7 +12,7 @@ export function recordVisit(history: History, hub: string | null, path: string |
 export function useNoteHistory(
   hub: string | null,
   path: string | null,
-  paths: ReadonlyMap<string, unknown>,
+  paths: ReadonlySet<string>,
   open: (path: string) => void,
 ) {
   const [history, setHistory] = useState<History>({ hub, visits: [], index: -1 });

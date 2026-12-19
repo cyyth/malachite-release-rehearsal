@@ -11,9 +11,10 @@ import {
   markdown,
   type ThemeSpec,
 } from "@paperboatlab/ui/editor";
+import { fileIconFor } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
 import { baseName } from "@paperboatlab/ui/workspace";
-import type { Dispatch, JSX, ReactNode, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { diagramPath, linkPath, toSvg } from "../shared/diagram.ts";
 import { LANGS } from "../shared/langs.ts";
 import { api, type Cell, type HubConf, type Item, type Links, type NoteData, type Props, type Run } from "./api.ts";
@@ -202,8 +203,11 @@ export function NoteBay(o: NoteBayProps) {
     typed,
   } = o;
   const { current, preview, pinned, setPinned } = useTabs();
+  const [lines, setLines] = useState(0);
+  const icon = fileIconFor(current ?? "", "file").icon;
+  const typeLabel = note ? "Markdown" : t.toUpperCase();
   const words = note?.body.split(/\s+/).filter(Boolean).length ?? 0;
-  const info = note && `${words} words · ${note.cells.length} cells`;
+  const info = note ? `${words} words · ${note.cells.length} cells` : `${lines} LOC`;
   const counts = `${links?.backlinks.length ?? 0} backlinks · ${links?.links.length ?? 0} links`;
   const status = session?.status();
   const sourceLock = session && (editing || status?.away || !status?.joined);
@@ -484,6 +488,7 @@ export function NoteBay(o: NoteBayProps) {
           {current && t !== "md" && t !== "svg" && (
             <FileView
               states={docStates}
+              onLines={setLines}
               onView={(v) => {
                 plainView.current = v;
               }}
@@ -500,13 +505,13 @@ export function NoteBay(o: NoteBayProps) {
             />
           )}
         </div>
-        {note && (
+        {current && (note?.path === current || (plain !== null && t !== "svg")) && (
           <Notch
             edge="bottom"
             drops={["links"]}
             label="Note controls"
             shortcut={null}
-            peek={{ icon: "markdown", text: String(words), unit: "words" }}
+            peek={{ icon, text: String(note ? words : lines), unit: note ? "words" : "LOC" }}
           >
             <div className="efoot">
               <Key
@@ -520,11 +525,15 @@ export function NoteBay(o: NoteBayProps) {
                 disabled={!noteHistory.back}
                 onClick={noteHistory.back}
               />
-              <span className="note-info" data-notch-fit title={`Markdown · ${info} · ${counts}`}>
-                <Icon name="markdown" label="Markdown" size={16} /> {info}
-                <span className="note-links"> · {counts}</span>
+              <span
+                className="note-info"
+                data-notch-fit
+                title={note ? `Markdown · ${info} · ${counts}` : `${typeLabel} · ${lines} lines of code`}
+              >
+                <Icon name={icon} label={typeLabel} size={16} /> {info}
+                {note && <span className="note-links"> · {counts}</span>}
               </span>
-              {mode === "source" && (
+              {note && mode === "source" && (
                 <Key
                   size="sm"
                   kind="quiet"
@@ -535,36 +544,38 @@ export function NoteBay(o: NoteBayProps) {
                 </Key>
               )}
 
-              <span className="note-size" role="group" aria-label="Note text size">
-                <Key
-                  size="sm"
-                  kind="quiet"
-                  onClick={noteSize.smaller}
-                  disabled={noteSize.size === NOTE_SIZES[0]}
-                  title={`Smaller note text (${describe("Ctrl -")})`}
-                  aria-label="Smaller note text"
-                >
-                  −
-                </Key>
-                <button
-                  type="button"
-                  className="note-size-now"
-                  onClick={noteSize.usual}
-                  title={`Note text at its usual size (${describe("Ctrl 0")})`}
-                >
-                  {Math.round(noteSize.size * 100)} %
-                </button>
-                <Key
-                  size="sm"
-                  kind="quiet"
-                  onClick={noteSize.bigger}
-                  disabled={noteSize.size === NOTE_SIZES.at(-1)}
-                  title={`Bigger note text (${describe("Ctrl =")})`}
-                  aria-label="Bigger note text"
-                >
-                  +
-                </Key>
-              </span>
+              {note && (
+                <span className="note-size" role="group" aria-label="Note text size">
+                  <Key
+                    size="sm"
+                    kind="quiet"
+                    onClick={noteSize.smaller}
+                    disabled={noteSize.size === NOTE_SIZES[0]}
+                    title={`Smaller note text (${describe("Ctrl -")})`}
+                    aria-label="Smaller note text"
+                  >
+                    −
+                  </Key>
+                  <button
+                    type="button"
+                    className="note-size-now"
+                    onClick={noteSize.usual}
+                    title={`Note text at its usual size (${describe("Ctrl 0")})`}
+                  >
+                    {Math.round(noteSize.size * 100)} %
+                  </button>
+                  <Key
+                    size="sm"
+                    kind="quiet"
+                    onClick={noteSize.bigger}
+                    disabled={noteSize.size === NOTE_SIZES.at(-1)}
+                    title={`Bigger note text (${describe("Ctrl =")})`}
+                    aria-label="Bigger note text"
+                  >
+                    +
+                  </Key>
+                </span>
+              )}
               <Key
                 size="sm"
                 kind="quiet"

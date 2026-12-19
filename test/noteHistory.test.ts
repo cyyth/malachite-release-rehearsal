@@ -70,3 +70,33 @@ test("note dock navigates without discarding edits", { skip, timeout: 60000 }, a
     await close();
   }
 });
+
+test("the notch counts LOC for text files and words for Markdown", { skip, timeout: 60000 }, async () => {
+  const tmp = tempDir("file-notch-"),
+    hub = path.join(tmp, "hub");
+  makeHub(hub, { id: "h_loc", name: "Files" });
+  fs.writeFileSync(path.join(hub, "sample.py"), "a = 1\n\nb = 2\n");
+  fs.writeFileSync(path.join(hub, "Note.md"), "# Note\n");
+  const { browser, url, close } = await startApp(hub, { tmp });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    await page.goto(url + "?open=sample.py");
+    const peek = page.locator(".note .notch-peek");
+    await peek.filter({ hasText: "3 LOC" }).waitFor();
+    await page.locator(".fedit .cm-content").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("c = 3");
+    await peek.filter({ hasText: "4 LOC" }).waitFor();
+    await peek.hover();
+    await page.locator(".note .notch[data-open] .note-info").filter({ hasText: "4 LOC" }).waitFor();
+    assert.doesNotMatch(await page.locator(".note .efoot").innerText(), /words|cells|links/i);
+    await page.getByRole("treeitem", { name: /^Note/ }).first().click();
+    await peek.filter({ hasText: "words" }).waitFor();
+    await peek.hover();
+    await page.locator(".efoot").getByRole("button", { name: "Back", exact: true }).click();
+    await peek.filter({ hasText: "4 LOC" }).waitFor();
+    await waitForFile(path.join(hub, "sample.py"), (text) => text.includes("c = 3"));
+  } finally {
+    await close();
+  }
+});
