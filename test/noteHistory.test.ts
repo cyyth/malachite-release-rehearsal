@@ -45,6 +45,8 @@ test("note dock navigates without discarding edits", { skip, timeout: 60000 }, a
       await page.waitForTimeout(600);
       await page.screenshot({ path: path.join(process.env.PB_SHOTS, "note-open.png") });
     }
+    assert.equal(await dock.getByRole("img", { name: "Markdown" }).count(), 1);
+    assert.doesNotMatch(await dock.innerText(), /markdown/i);
     assert.ok((await back.isDisabled()) && (await forward.isDisabled()));
     await page.locator(".pm-doc p").first().click();
     await page.keyboard.type("kept");

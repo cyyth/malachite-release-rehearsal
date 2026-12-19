@@ -2,7 +2,7 @@
 import type { LiveSession } from "./liveSession.ts";
 import type { Extension } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
-import { AppMark, describe, Key, Menu, Notch, type MenuEntry, type useToasts } from "@paperboatlab/ui";
+import { AppMark, describe, Icon, Key, Menu, Notch, type MenuEntry, type useToasts } from "@paperboatlab/ui";
 import {
   type DocStates,
   Editor,
@@ -203,7 +203,7 @@ export function NoteBay(o: NoteBayProps) {
   } = o;
   const { current, preview, pinned, setPinned } = useTabs();
   const words = note?.body.split(/\s+/).filter(Boolean).length ?? 0;
-  const info = note && `markdown · ${words} words · ${note.cells.length} cells`;
+  const info = note && `${words} words · ${note.cells.length} cells`;
   const counts = `${links?.backlinks.length ?? 0} backlinks · ${links?.links.length ?? 0} links`;
   const status = session?.status();
   const sourceLock = session && (editing || status?.away || !status?.joined);
@@ -506,7 +506,7 @@ export function NoteBay(o: NoteBayProps) {
             drops={["links"]}
             label="Note controls"
             shortcut={null}
-            peek={{ text: String(words), unit: "words" }}
+            peek={{ icon: "markdown", text: String(words), unit: "words" }}
           >
             <div className="efoot">
               <Key
@@ -520,8 +520,8 @@ export function NoteBay(o: NoteBayProps) {
                 disabled={!noteHistory.back}
                 onClick={noteHistory.back}
               />
-              <span className="note-info" data-notch-fit title={`${info} · ${counts}`}>
-                {info}
+              <span className="note-info" data-notch-fit title={`Markdown · ${info} · ${counts}`}>
+                <Icon name="markdown" label="Markdown" size={16} /> {info}
                 <span className="note-links"> · {counts}</span>
               </span>
               {mode === "source" && (
