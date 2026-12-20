@@ -416,6 +416,53 @@ test("what was missed while the connection was gone comes in, and what was typed
   world.stop();
 });
 
+test("an older HTTP resync cannot replace newer streamed edits or skip the leave flush", async (t) => {
+  const world = new World({ writeMs: 60_000, logMax: 1 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type(" first", "alpha");
+  await world.tick();
+  // Hold Ada's stream while the host evicts v2. Her request at v1 gets a v3 snapshot.
+  world.wins = [b];
+  for (const word of ["beta", "gamma"]) {
+    b.type(" peer", word);
+    await world.tick();
+  }
+  assert.deepEqual([a.live.version, b.live.version], [1, 3]);
+  const reply = gate();
+  a.delay = { route: "steps", until: reply.promise };
+  a.type(" local", "first");
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "steps", "steps"]);
+  b.type(" latest", "gamma peer");
+  await world.tick();
+  world.wins.push(a);
+  a.deliver();
+  const expected = "alpha first local\n\nbeta peer\n\ngamma peer latest\n";
+  assert.equal(a.text, expected);
+  assert.deepEqual([a.live.version, a.live.written, a.live.unconfirmed.length], [4, 0, 1]);
+  const heads: Head[] = [];
+  a.session.subscribe((s) => heads.push(s.head));
+  reply.resolve();
+  await world.tick();
+  assert.deepEqual([a.live.version, a.live.written, a.head, a.text], [5, 0, "saving", expected]);
+  assert.equal(b.text, expected);
+  assert.equal(world.file, NOTE);
+  assert.deepEqual(world.rescued, []);
+  assert.ok(!heads.includes("saved"));
+  await a.session.close();
+  await world.tick();
+  assert.equal(world.file, expected);
+  assert.equal(world.written.length, 1);
+  assert.equal(b.head, "saved");
+  const fresh = world.open("Cy", "win-cy-00003");
+  await world.tick();
+  assert.equal(fresh.text, expected);
+  assert.equal(fresh.head, "saved");
+});
+
 test("a quiet window uses the current session's head to recover a missing save or a gap beyond the log", async (t) => {
   const world = new World({ writeMs: 60_000, logMax: 1 }),
     a = world.open("Ada", "win-ada-0001"),
