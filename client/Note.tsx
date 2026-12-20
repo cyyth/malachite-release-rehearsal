@@ -2,6 +2,7 @@
 // cell's run card and output, which Blocks draws under a snippet and for a run card's embed.
 import {
   commandKey,
+  describe,
   clockTime,
   formatBytes,
   shortWhen,
@@ -343,6 +344,9 @@ export function RunCard({
   const busy = state === "busy",
     lines = cell.code.replace(/\n$/, "").split("\n").length,
     again = state === "stale" || state === "error";
+  const runTitle = sealed
+    ? "A sealed note's cards keep their outputs"
+    : `Run the file in the hub's session (${describe("Ctrl Enter")})`;
   const go = () => {
     if (!sealed && !cell.big && !NO_CELLS) acts.run(cell);
   };
@@ -405,15 +409,7 @@ export function RunCard({
             Stop
           </Key>
         ) : (
-          <Key
-            size="sm"
-            kind="quiet"
-            icon="play"
-            shortcut="Ctrl Enter"
-            onClick={go}
-            disabled={sealed}
-            title={sealed ? "A sealed note's cards keep their outputs" : "Run the file in the hub's session"}
-          >
+          <Key size="sm" kind="quiet" icon="play" onClick={go} disabled={sealed} title={runTitle}>
             {again ? "Rerun" : "Run"}
           </Key>
         )}
@@ -515,7 +511,7 @@ export function RunCard({
           </code>
           {!NO_CELLS && (
             <span className="row-end">
-              <Key size="sm" kind="primary" icon="play" shortcut="Ctrl Enter" onClick={go} disabled={sealed}>
+              <Key size="sm" kind="primary" icon="play" title={runTitle} onClick={go} disabled={sealed}>
                 Rerun
               </Key>
             </span>
@@ -531,7 +527,7 @@ export function RunCard({
               : "Run it to see its output here. Malachite keeps the result against the file's text, so the note opens with it next time and knows when the file has changed."}
           </span>
           {!NO_CELLS && (
-            <Key size="sm" icon="play" shortcut="Ctrl Enter" onClick={go} disabled={sealed}>
+            <Key size="sm" icon="play" title={runTitle} onClick={go} disabled={sealed}>
               Run
             </Key>
           )}

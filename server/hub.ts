@@ -873,15 +873,16 @@ export class Hub {
     return [{ path: ".malachite", name: ".malachite", kind: "dir", minor: true, children: own }, ...this.tree()];
   }
 
-  tree(dir = this.root, rel = this.rel(dir)): Entry[] {
+  tree(dir = this.root, rel = this.rel(dir), skip?: (rel: string) => boolean): Entry[] {
     const out: Entry[] = [];
     for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
       if (HIDDEN.has(d.name) || d.name.startsWith(".") || d.name.endsWith(".tmp")) continue; // a write in progress
       const abs = path.join(dir, d.name),
         p = rel ? `${rel}/${d.name}` : d.name;
-      if (this.ignored(p, d.isDirectory())) continue;
+      if (this.ignored(p, d.isDirectory()) || (d.isDirectory() && skip?.(p))) continue;
       const minor = this.minor(p, d.isDirectory()) ? { minor: true as const } : {};
-      if (d.isDirectory()) out.push({ path: p, name: d.name, kind: "dir", ...minor, children: this.tree(abs, p) });
+      if (d.isDirectory())
+        out.push({ path: p, name: d.name, kind: "dir", ...minor, children: this.tree(abs, p, skip) });
       else if (d.isFile()) {
         const st = fs.statSync(abs);
         out.push({ path: p, name: d.name, kind: "file", size: st.size, mtime: st.mtimeMs, ...minor });
@@ -946,13 +947,13 @@ export class Hub {
   }
 
   /** Every file, relative (the index walks this): the hub's, or one folder's (none in an ignored one). */
-  files(under = ""): Entry[] {
+  files(under = "", skip?: (rel: string) => boolean): Entry[] {
     const out: Entry[] = [];
-    if (this.ignored(under, true)) return out;
+    if (this.ignored(under, true) || skip?.(under)) return out;
     const walk = (es: Entry[]) => {
       for (const e of es) e.kind === "dir" ? walk(e.children!) : out.push(e);
     };
-    walk(this.tree(under ? this.resolve(under) : this.root));
+    walk(this.tree(under ? this.resolve(under) : this.root, under, skip));
     return out;
   }
 

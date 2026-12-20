@@ -7,12 +7,10 @@ import { fileIconFor } from "@paperboatlab/ui/files";
 import { folderOf } from "@paperboatlab/ui/hub";
 import { baseName } from "@paperboatlab/ui/workspace";
 import { diagramPath, fromMermaid, isDiagram, linkPath, toSvg } from "../shared/diagram.ts";
-import { split } from "../shared/frontmatter.ts";
 import { api, type Item, type NoteData } from "./api.ts";
 import { createIn, createPath, startable } from "./create.ts";
 import type { Dropped, EmbedTarget } from "./editor/BlockEditor.tsx";
 import { linkActions } from "./fileActions.ts";
-import { headings } from "../shared/reader/content.ts";
 import { mediaOf } from "./files.tsx";
 import { toast } from "./help.ts";
 
@@ -74,15 +72,14 @@ export function blockLinks(env: BlockLinksEnv) {
     // too (![[flows/mix.psf]]: from the hub's root), so the picker's "Embedded now" finds it
     const asked = e.target.split("#")[0].trim(),
       byPath = asked.includes("/") && here ? createPath(asked, true, here) : null;
+    const counts = new Map<string, number>();
+    for (const f of files) {
+      const key = f.name.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
     const link = (p: string, short: string) =>
-      byPath === p
-        ? asked
-        : files.some((x) => x.path !== p && baseName(x.path).replace(/\.md$/, "") === short)
-          ? p.replace(/\.md$/, "")
-          : short;
+      byPath === p ? asked : (counts.get(short.toLowerCase()) ?? 0) > 1 ? p.replace(/\.md$/i, "") : short;
     const notes = files.filter((i) => i.type === "md");
-    // a note's sections from its text: fetched as the picker opens (shortcut: every note's text, the first 200; an index of headings when hubs grow)
-    const texts = await Promise.all(notes.slice(0, 200).map((n) => api.text(n.path).catch(() => "")));
     const out: EmbedTarget[] = [];
     notes.forEach((n) =>
       out.push({
@@ -96,16 +93,16 @@ export function blockLinks(env: BlockLinksEnv) {
         wiki: true,
       }),
     );
-    notes.slice(0, 200).forEach((n, k) => {
-      for (const h of headings(split(texts[k]).body))
+    notes.forEach((n) => {
+      for (const section of n.sections ?? [])
         out.push({
-          id: `${n.path}#${h.text}`,
-          label: `${baseName(n.path).replace(/\.md$/, "")} › ${h.text}`,
+          id: `${n.path}#${section}`,
+          label: `${baseName(n.path).replace(/\.md$/, "")} › ${section}`,
           group: "Sections",
           icon: "list-flat",
           detail: n.path,
           target: link(n.path, baseName(n.path).replace(/\.md$/, "")),
-          part: h.text,
+          part: section,
           wiki: true,
         });
     });

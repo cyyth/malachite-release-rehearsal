@@ -1201,10 +1201,15 @@ test("Blocks: '$' opens a formula popover at the caret, '[[' the link picker; af
     await page.keyboard.type("5");
     await saved("# Tank\n\nThe level is $x^2$ high at \\$5\n");
     // '[[': the picker at the caret; a section picked shows as a link (its words), written [[Pump notes#Curve]]
+    const reads: string[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/api/raw") reads.push(r.url());
+    });
     await page.keyboard.type(", see [[");
     await picker.waitFor();
     await page.keyboard.type("curve");
     await picker.getByRole("option", { name: /Pump notes › Curve/ }).waitFor();
+    assert.deepEqual(reads, [], "opening links reads headings from the index");
     if (shots)
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
