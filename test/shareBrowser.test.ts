@@ -423,6 +423,18 @@ test("signed-in peers see independent pointers, carets and selections in their o
     await endAt(b, "alpha line");
     await b.locator(".pm-doc").getByText(middle).hover();
     await a.locator('.peer-pointer[data-name="Grace"]').waitFor({ state: "attached" });
+    await a.waitForFunction(() => {
+      const dot = document.querySelector(".pb-text-pointer");
+      const label = document.querySelector(".pb-pointer-name");
+      if (!dot || !label || label.textContent !== "Grace" || getComputedStyle(dot).pointerEvents !== "none")
+        return false;
+      const r = dot.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(".pm-doc")!);
+      return Array.from(range.getClientRects()).some(
+        (line) => line.left <= r.right && line.right >= r.left && Math.abs(line.bottom - r.top) < 2,
+      );
+    });
     await endAt(a, "1 + 1");
     assert.equal(fs.readFileSync(t.file, "utf8"), note);
     assert.ok(frames.length > 0 && frames.every((f) => f.length < 512 && !f.includes("alpha line")));
