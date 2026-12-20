@@ -53,6 +53,7 @@ test("the pattern: the target stops before the backslash that escapes the bar; a
 test("the note's links and embeds name `other`, not `other\\`", () => {
   const n = parse(TABLE);
   assert.deepEqual(n.links, ["other", "fold.jl", "nowhere", "spaced"]);
+  assert.deepEqual(n.linkOccurrences, ["other", "other", "fold.jl", "fold.jl", "nowhere", "other", "spaced"]);
   assert.deepEqual(n.embeds, [{ target: "fold.jl", line: 4 }]);
 });
 
@@ -63,7 +64,7 @@ function hubOf() {
     fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
     fs.writeFileSync(path.join(dir, p), t);
   };
-  w("notes/t.md", TABLE);
+  w("notes/t.md", `${TABLE}\n[[other]] [again](other.md)\n`);
   w("notes/other.md", "# Other\n\n## Part\n\nText.\n");
   w("notes/spaced.md", "# Spaced\n");
   w("notes/back.md", "# Back\n\n| x |\n| - |\n| see [[t\\|the table]] |\n");
@@ -82,12 +83,17 @@ test("Links, Backlinks and their context, the graph and the missing links read i
     { link: "spaced", path: "notes/spaced.md" },
   ]);
   assert.deepEqual(index.backlinks("notes/other.md"), ["notes/t.md"]);
+  assert.deepEqual(index.backlinkCounts("notes/other.md"), [{ path: "notes/t.md", count: 5 }]);
   assert.deepEqual(index.backlinks("notes/t.md"), ["notes/back.md"]);
   assert.equal(index.context("notes/back.md", "notes/t.md"), "| see [[t\\|the table]] |");
   assert.match(index.context("notes/t.md", "notes/other.md"), /\[\[other\\\|label\]\]/);
   // the graph's edges
   const edges = hubLinks(index.list(), (l) => index.resolve(l, "notes/t.md")).filter((e) => e.from === "notes/t.md");
-  assert.deepEqual(edges.map((e) => e.to).sort(), ["notes/other.md", "notes/spaced.md", "src/fold.jl"]);
+  assert.deepEqual(edges.map((e) => [e.to, e.count ?? 1]).sort(), [
+    ["notes/other.md", 5],
+    ["notes/spaced.md", 1],
+    ["src/fold.jl", 2],
+  ]);
   // what Create offers: the one that names nothing
   assert.deepEqual(
     missingIn(TABLE, "notes/t.md", (l) => index.resolve(l, "notes/t.md")),
@@ -223,6 +229,15 @@ test("the Links panel lists `other`, the Backlinks panel's line reads as words, 
     await page.locator(".bl").first().waitFor();
     assert.match(await page.locator(".bl").first().innerText(), /the table/);
     assert.doesNotMatch(await page.locator(".bl").first().innerText(), /\\/);
+    assert.equal(await page.locator(".bl small").first().innerText(), "1");
+    fs.writeFileSync(path.join(hub, "notes", "back.md"), "# Back\n\n[[t]] [[notes/t.md|same note]] [again](t.md)\n");
+    await page.waitForFunction(() => document.querySelector(".bl small")?.textContent === "3");
+    const header = page.locator(".sh").filter({ hasText: "Backlinks" }).locator("code");
+    assert.equal(await header.innerText(), "1", "the heading counts source notes, not link occurrences");
+    assert.equal(new URL(page.url()).searchParams.get("open"), "notes/t.md", "the panel updates without navigation");
+    fs.writeFileSync(path.join(hub, "notes", "back.md"), "# Back\n\nNo link.\n");
+    await page.waitForFunction(() => document.querySelector(".bl") === null);
+    assert.equal(await header.innerText(), "0", "removing the links updates the distinct note count too");
     await page.context().close();
   } finally {
     await close();

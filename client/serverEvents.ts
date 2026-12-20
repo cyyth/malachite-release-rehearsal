@@ -91,6 +91,11 @@ export function useServerEvents(o: ServerEventsOf) {
               { changed: e.changed as string[], items: upd, tree: !!e.tree },
               { current: c, typing: draft.current?.path, saved: saved.current, note: noteRef.current },
             );
+          if (c && extOf(c) === "md" && (e.changed as string[]).length)
+            api.links(c).then(
+              (l) => currentRef.current === c && setLinks(l),
+              () => {},
+            );
           if (c && after) load(c, after === "again");
         } else if (e.type === "cell") {
           const r = e.run as Run;

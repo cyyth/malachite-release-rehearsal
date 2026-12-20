@@ -48,7 +48,7 @@ export function HubGraph({
       const { icon, tone } = fileIconFor(name, "file"); // as the file tree draws it
       return { id: p, label: it?.type === "md" ? it.title : name, icon, tone, missing: !it };
     });
-    return { nodes, edges: g.links.map((l) => ({ source: l.from, target: l.to })) };
+    return { nodes, edges: g.links.map((l) => ({ source: l.from, target: l.to, count: l.count })) };
   }, [focus, links, items, local, view]);
   return (
     <NoteGraph

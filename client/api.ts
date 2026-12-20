@@ -68,7 +68,7 @@ export type LogEvent =
   | { damaged: string };
 export type Links = {
   links: { link: string; path: string | null }[];
-  backlinks: { path: string; title: string; context: string }[];
+  backlinks: { path: string; count: number; title: string; context: string }[];
   history: LogEvent[];
 };
 export type Session = RuntimeSession & {

@@ -82,6 +82,7 @@ export function LinksCard({
           <div>
             <FileGlyph path={b.path} />
             {b.title}
+            <small aria-label={`${b.count} links`}>{b.count}</small>
           </div>
           {b.context && <Context text={b.context} self={self} />}
         </button>

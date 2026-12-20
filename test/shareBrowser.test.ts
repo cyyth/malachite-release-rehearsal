@@ -70,6 +70,79 @@ const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
 
+test("an authenticated editor's repeated links update the shared backlinks, with hidden paths still refused", {
+  skip: here,
+  timeout: 90_000,
+}, async () => {
+  const t = await setup();
+  try {
+    fs.writeFileSync(path.join(t.hub, "target.md"), "# Target\n");
+    fs.writeFileSync(path.join(t.hub, "source.md"), "# Source\n\n[[target]]\n");
+    fs.writeFileSync(path.join(t.hub, ".private.md"), "# Private\n");
+    const owner = await (await t.browser.newContext()).newPage();
+    await owner.goto(`${t.url}?open=target.md&mode=blocks`);
+    await owner.locator(".bl small").waitFor();
+    const ada = await t.person("Ada");
+    await ada.goto(`${t.shared}?open=target.md&mode=blocks`);
+    await ada.locator(".bl small").waitFor();
+    const grace = await t.person("Grace");
+    await grace.goto(`${t.shared}?open=source.md&mode=source`);
+    const timeOrigin = await ada.evaluate(() => performance.timeOrigin);
+    assert.equal(await ada.locator(".bl small").innerText(), "1");
+    assert.equal(await owner.locator(".bl small").innerText(), "1");
+    const status = await grace.evaluate(
+      async (text) =>
+        (
+          await fetch("/api/note?path=source.md", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text }),
+          })
+        ).status,
+      `# Source\n\n${Array.from({ length: 80 }, () => "[[target]]").join(" ")}\n`,
+    );
+    assert.equal(status, 200, "the signed-in editor is allowed to update this note");
+    await ada.waitForFunction(() => document.querySelector(".bl small")?.textContent === "80");
+    await owner.waitForFunction(() => document.querySelector(".bl small")?.textContent === "80");
+    assert.equal(
+      await ada.evaluate(() => performance.timeOrigin),
+      timeOrigin,
+      "the visible panel updates without reload",
+    );
+    assert.equal(await ada.locator(".sh").filter({ hasText: "Backlinks" }).locator("code").innerText(), "1");
+    const lowered = await grace.evaluate(
+      async (text) =>
+        (
+          await fetch("/api/note?path=source.md", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text }),
+          })
+        ).status,
+      "# Source\n\n[[target]] [again](target.md)\n",
+    );
+    assert.equal(lowered, 200);
+    await ada.waitForFunction(() => document.querySelector(".bl small")?.textContent === "2");
+    await owner.waitForFunction(() => document.querySelector(".bl small")?.textContent === "2");
+    assert.equal(await ada.evaluate(() => performance.timeOrigin), timeOrigin, "the remote decrease also arrives live");
+    const hidden = await ada.evaluate(async () => {
+      const links = await fetch("/api/links?path=.private.md");
+      const index = (await fetch("/api/index").then((r) => r.json())) as { path: string }[];
+      return { status: links.status, listed: index.some((item) => item.path === ".private.md") };
+    });
+    assert.deepEqual(
+      hidden,
+      { status: 403, listed: false },
+      "the restricted path stays hidden from the index and links",
+    );
+    await Promise.all([owner.close(), ada.close(), grace.close()]);
+    assert.deepEqual(t.errors, []);
+    assert.ok(t.refused.includes("403 /api/links"), "the hidden path request is refused");
+  } finally {
+    await t.close();
+  }
+});
+
 test("a successful flush clears the hidden draft of a reader after switching notes", {
   skip: here,
   timeout: 45_000,

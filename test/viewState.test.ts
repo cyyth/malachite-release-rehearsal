@@ -32,6 +32,22 @@ const links = hubLinks(items, resolve);
 const board = readView("views/work.toml", { name: "Work board", filter: { kind: "task" } });
 const edges = (ls: { from: string; to: string }[]) => ls.map((l) => `${l.from}>${l.to}`).sort();
 
+test("whole and filtered graphs keep weighted directed edges as counts change", () => {
+  const weighted = [
+    { ...item("a.md", { kind: "task" }), links: ["b"], linkOccurrences: ["b", "b", "b"] },
+    { ...item("b.md", { kind: "task" }), links: ["a"], linkOccurrences: ["a"] },
+    item("c.md", { kind: "note" }),
+  ];
+  const all = hubLinks(weighted, (l) => (l === "a" || l === "b" ? `${l}.md` : null));
+  assert.deepEqual(all, [
+    { from: "a.md", to: "b.md", count: 3 },
+    { from: "b.md", to: "a.md" },
+  ]);
+  assert.deepEqual(viewGraph(weighted, all, undefined).links, all, "whole graph keeps both directions and counts");
+  const filtered = viewGraph(weighted, all, board);
+  assert.deepEqual(filtered.links, all, "the existing view filter preserves weighted edges");
+});
+
 test("a view with a filter: the Graph draws only the notes that match it and the links among them", () => {
   const g = viewGraph(items, links, board);
   assert.deepEqual(

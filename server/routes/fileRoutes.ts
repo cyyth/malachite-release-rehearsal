@@ -566,9 +566,12 @@ export const fileRoutes: Routes<HubCtx> = {
     const p = q("path");
     return {
       links: index.links(p),
-      backlinks: index
-        .backlinks(p)
-        .map((b) => ({ path: b, title: index.items.get(b)?.title ?? b, context: index.context(b, p) })),
+      backlinks: index.backlinkCounts(p).map(({ path: b, count }) => ({
+        path: b,
+        count,
+        title: index.items.get(b)?.title ?? b,
+        context: index.context(b, p),
+      })),
       history: hub.events(20, p),
     };
   },

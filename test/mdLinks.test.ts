@@ -105,6 +105,7 @@ test("parse: a note's Markdown paths, not in code or the front matter", () => {
     ].join("\n"),
   );
   assert.deepEqual(n.mdLinks, ["pic.png", "other.md", "refs/r.png"]);
+  assert.deepEqual(n.mdLinkOccurrences, ["pic.png", "pic.png", "other.md", "refs/r.png"]);
   assert.deepEqual(n.links, [], "they are not [[ ]] links");
 });
 
@@ -306,7 +307,7 @@ test("the graph: Markdown links and images are edges, by their path from the not
   assert.deepEqual(
     hubLinks(items, () => null),
     [
-      { from: "notes/n.md", to: "notes/pic.png" },
+      { from: "notes/n.md", to: "notes/pic.png", count: 2 },
       { from: "notes/n.md", to: "other.md" },
     ],
     "a file named twice is one edge (QA N1)",
@@ -315,7 +316,7 @@ test("the graph: Markdown links and images are edges, by their path from the not
     hubLinks([...items, { ...item("a.md", ["pic.png"]), links: ["pic"] }], (l) =>
       l === "pic" ? "pic.png" : null,
     ).filter((l) => l.from === "a.md"),
-    [{ from: "a.md", to: "pic.png" }],
+    [{ from: "a.md", to: "pic.png", count: 2 }],
   );
 });
 
@@ -407,7 +408,14 @@ test("a move rewrites Markdown paths to the file, and from a moved note; one und
     const back = await ask("GET", "/api/links?path=notes/pic.png");
     assert.deepEqual(
       back.json.backlinks.map((b: { path: string }) => b.path),
-      ["index.md", "notes/trip.md"],
+      ["notes/trip.md", "index.md"],
+    );
+    assert.deepEqual(
+      back.json.backlinks.map((b: { path: string; count: number }) => [b.path, b.count]),
+      [
+        ["notes/trip.md", 3],
+        ["index.md", 2],
+      ],
     );
     const impact = await ask("GET", "/api/link-impact?path=notes/pic.png");
     assert.deepEqual(impact.json, { links: 5, notes: 2, sealed: [], stale: [] }, "4 Markdown and 1 [[ ]]");

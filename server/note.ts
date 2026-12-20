@@ -20,8 +20,12 @@ export type Note = {
   title: string;
   tags: string[];
   links: string[];
+  /** Every parsed wikilink occurrence, before `links` is deduplicated. */
+  linkOccurrences: string[];
   /** Markdown link and image paths (`[t](p)`, `![](p)`, `[label]: p`), decoded, as written from the note's folder. */
   mdLinks: string[];
+  /** Every parsed Markdown link and image occurrence, before `mdLinks` is deduplicated. */
+  mdLinkOccurrences: string[];
   cells: Cell[];
   embeds: { target: string; line: number }[];
 };
@@ -89,7 +93,9 @@ export function parse(text: string, name = ""): Note {
     title: title || name,
     tags: [...tags],
     links: [...new Set(links)],
+    linkOccurrences: links,
     mdLinks: [...new Set(md)],
+    mdLinkOccurrences: md,
     cells,
     embeds,
   };

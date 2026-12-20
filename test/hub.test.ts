@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { Index } from "../server/noteIndex.ts";
+import { hubLinks } from "../client/graphLinks.ts";
 import { split } from "../server/note.ts";
 import { execFileSync } from "node:child_process";
 import { Hub, ignoreTest, machine } from "../server/hub.ts";
@@ -183,6 +184,61 @@ test("the index resolves links and finds backlinks with their context", () => {
   assert.deepEqual(ix.backlinks("tank/notes/step.md"), ["tank/report.md"]);
   assert.equal(ix.context("tank/report.md", "tank/notes/step.md"), "Cites [[step]] here.");
   assert.equal(ix.items.get("tank/level-loop.pst")?.type, "pst");
+});
+
+test("backlinks count parsed occurrences, sort by count then title and update from the changed note", () => {
+  const v = new Hub(tmp());
+  const w = (p: string, t: string) => {
+    fs.mkdirSync(path.dirname(path.join(v.root, p)), { recursive: true });
+    fs.writeFileSync(path.join(v.root, p), t);
+  };
+  w("notes/target.md", "# Target\n\n[[z]]\n");
+  w(
+    "notes/z.md",
+    "# Most\n\n[[target|short]] ![[./target.md#section|embedded]] [same](./target.md#top) `[[target]]` <!-- [[target]] [x](target.md) -->\n```js\n[[target]] [x](target.md)\n```\n",
+  );
+  w("notes/a.md", "# Zed\n\n[[target]]\n");
+  w("notes/b.md", "---\ntitle: Alpha\n---\n\n[one](target.md)\n");
+  const ix = new Index(v);
+  ix.build();
+  assert.deepEqual(ix.backlinkCounts("notes/target.md"), [
+    { path: "notes/z.md", count: 3 },
+    { path: "notes/b.md", count: 1 },
+    { path: "notes/a.md", count: 1 },
+  ]);
+  assert.deepEqual(ix.backlinkCounts("notes/z.md"), [{ path: "notes/target.md", count: 1 }]);
+  assert.deepEqual(
+    hubLinks(ix.list(), (l) => ix.resolve(l, "notes/z.md")).filter(
+      (l) => [l.from, l.to].includes("notes/z.md") && [l.from, l.to].includes("notes/target.md"),
+    ),
+    [
+      { from: "notes/target.md", to: "notes/z.md" },
+      { from: "notes/z.md", to: "notes/target.md", count: 3 },
+    ],
+    "the graph preserves both directions; the kit combines their 3 + 1 visual occurrences",
+  );
+  assert.deepEqual(
+    ix.links("notes/z.md").map((l) => l.link),
+    ["target"],
+  );
+  w("notes/z.md", `# Most\n\n${Array.from({ length: 70 }, () => "[[target]]").join(" ")}\n`);
+  ix.update("notes/z.md");
+  assert.deepEqual(ix.backlinkCounts("notes/target.md")[0], { path: "notes/z.md", count: 70 });
+  w("notes/z.md", "# Most\n\nNo link now.\n");
+  ix.update("notes/z.md");
+  assert.deepEqual(ix.backlinkCounts("notes/target.md"), [
+    { path: "notes/b.md", count: 1 },
+    { path: "notes/a.md", count: 1 },
+  ]);
+  w("notes/new-source.md", "# New source\n\n[[new target]]\n");
+  ix.update("notes/new-source.md");
+  assert.deepEqual(ix.backlinkCounts("notes/new target.md"), [], "an unresolved target has no backlink yet");
+  w("notes/new target.md", "# New target\n");
+  ix.apply(["notes/new target.md"]);
+  assert.deepEqual(ix.backlinkCounts("notes/new target.md"), [{ path: "notes/new-source.md", count: 1 }]);
+  fs.unlinkSync(path.join(v.root, "notes", "new target.md"));
+  ix.apply(["notes/new target.md"]);
+  assert.deepEqual(ix.backlinkCounts("notes/new target.md"), [], "removing the target drops its cached resolution");
 });
 
 test("a note moved to another folder takes its diagrams along; renamed in place, they stay", () => {

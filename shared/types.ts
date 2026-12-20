@@ -42,7 +42,9 @@ export type Item = {
   tags: string[];
   sections?: string[]; // heading targets for the note and embed pickers
   links: string[]; // as written: [[name]]
+  linkOccurrences?: string[]; // parsed occurrences; `links` remains unique for outgoing-link consumers
   mdLinks?: string[]; // a note's Markdown link and image paths, decoded, from its folder (`mdTarget` finds the file)
+  mdLinkOccurrences?: string[]; // parsed occurrences; `mdLinks` remains unique for outgoing-link consumers
   cells: number;
   mtime: number;
   size: number; // bytes
