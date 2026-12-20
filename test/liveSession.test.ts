@@ -416,6 +416,66 @@ test("what was missed while the connection was gone comes in, and what was typed
   world.stop();
 });
 
+for (const mode of ["leave", "failed leave", "higher old version"] as const)
+  test(`a missed reset and an unwritten peer edit require a leave flush (${mode})`, async (t) => {
+    const fail = mode === "failed leave";
+    const world = new World({ writeMs: 60_000, retryMs: 60_000 }),
+      a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002");
+    t.after(() => world.stop());
+    await world.tick();
+    if (mode === "higher old version") {
+      a.type(" first", "gamma");
+      await world.tick();
+      a.type(" second", "gamma");
+      await world.tick();
+      assert.equal((await a.session.save()).saved, true);
+      await world.tick();
+    }
+    const previous = a.text,
+      writes = world.written.length;
+    const file = NOTE.replace("gamma", "changed");
+    world.outside(file);
+    a.stream.events.length = 0;
+    await world.tick();
+    b.type(" peer", "beta");
+    a.online = false;
+    await world.tick();
+    a.online = true;
+    assert.deepEqual(
+      [a.live.epoch, a.live.version, b.live.epoch, b.live.version],
+      [1, mode === "higher old version" ? 2 : 0, 2, 1],
+    );
+    a.type(" local", "alpha");
+    const heads: Head[] = [];
+    a.session.subscribe((s) => heads.push(s.head));
+    await world.tick();
+    assert.deepEqual(
+      world.rescued.map((r) => r.text),
+      [previous.replace("alpha", "alpha local")],
+    );
+    assert.equal(world.file, file);
+    assert.deepEqual([a.live.epoch, a.live.version, a.live.written, a.head], [2, 1, 0, "saving"]);
+    assert.ok(!heads.includes("saved"));
+    assert.equal(a.text, b.text);
+    world.failWrite = fail;
+    await a.session.part();
+    await world.tick();
+    if (fail) {
+      assert.equal(a.head, "not saved");
+      assert.equal(world.file, file);
+      world.failWrite = false;
+      assert.equal((await a.session.save()).saved, true);
+      await world.tick();
+    }
+    assert.equal(world.file, file.replace("beta", "beta peer"));
+    assert.equal(world.written.length, writes + 1);
+    const fresh = world.open("Cy", "win-cy-00003");
+    await world.tick();
+    assert.equal(fresh.text, world.file);
+    assert.equal(fresh.head, "saved");
+  });
+
 test("an older HTTP resync cannot replace newer streamed edits or skip the leave flush", async (t) => {
   const world = new World({ writeMs: 60_000, logMax: 1 }),
     a = world.open("Ada", "win-ada-0001"),
