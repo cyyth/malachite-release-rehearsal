@@ -56,7 +56,7 @@
   },
   "dependencies": {
     "@codemirror/search": "^6.7.3",
-    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#71f52cb1965f91bfdf03cc059809df0cac1fe28a",
+    "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#dbec826b3e9f0aa0d08e0e9ef24fdf044a11bb97",
     "markdown-it": "^15.0.3",
     "prosemirror-markdown": "^1.14.0",
     "prosemirror-model": "^1.25.13",

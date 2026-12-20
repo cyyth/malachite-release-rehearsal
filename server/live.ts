@@ -860,6 +860,9 @@ export class Live {
   private end(s: Session) {
     clearTimeout(s.timer);
     s.timer = undefined;
+    // Departures need the original session and its recipients. Once membership
+    // is gone, a later stream or socket close cannot find this note.
+    for (const id of s.windows) this.peers.clear(id, s.rel);
     this.sessions.delete(s.rel);
     for (const id of s.windows) {
       const w = this.windows.get(id);

@@ -1931,6 +1931,67 @@ test("a hub that isn't shared has no live editing: its notes are saved as they a
   }
 });
 
+for (const reason of ["delete", "seal", "stream"] as const)
+  test(`presence leaves exactly once on ${reason} even when SSE closes before the socket`, () => {
+    const root = makeHub(path.join(tmp, `departure-${reason}`), { id: `h_departure_${reason}`, name: "Room" });
+    const file = path.join(root, "a.md");
+    fs.writeFileSync(file, NOTE);
+    const hub = new Hub(root),
+      edits = new Edits(hub, new History(hub));
+    const live = new Live({ hub: () => hub, edits: () => edits, commit: () => edits.version() });
+    const sender: Who = { name: "Ada", guest: "a" },
+      viewer: Who = { name: "Bo", guest: "b" };
+    const stream = () => ({ write: () => true, end: () => {} }) as unknown as http.ServerResponse;
+    const a = stream(),
+      b = stream(),
+      id = "ada-window-1",
+      events: Heard[] = [];
+    try {
+      live.open(a, id, sender);
+      live.open(b, "bo-window-1", viewer);
+      const joined = live.join({ window: id, path: "a.md", scoped: true }, sender);
+      assert.ok("session" in joined);
+      live.join({ window: "bo-window-1", path: "a.md", scoped: true }, viewer);
+      live.sockets.set(b, {
+        send(event) {
+          events.push(event);
+          return true;
+        },
+        close() {},
+      });
+      const body = {
+        path: "a.md",
+        session: joined.session,
+        epoch: 1,
+        version: 0,
+        pointer: { pos: 2 },
+        selection: null,
+      };
+      live.presence(id, a, body);
+      assert.deepEqual(
+        events.map((e) => e.value),
+        [{ pointer: { pos: 2 }, selection: null }],
+      );
+      if (reason === "stream") live.closed(a);
+      else {
+        if (reason === "seal") fs.writeFileSync(file, "---\nsealed: 2026-01-01T00:00:00Z\n---\n\n# Sealed\n");
+        else fs.unlinkSync(file);
+        live.settle();
+        assert.equal(live.has("a.md"), false);
+      }
+      assert.equal(events.length, 2);
+      assert.equal(events[1].value, null);
+      assert.equal(events[1].by, id);
+      live.closed(a);
+      live.unplug(id, a);
+      live.presence(id, a, body);
+      assert.equal(events.length, 2);
+    } finally {
+      live.close();
+      live.stop();
+    }
+  });
+
 test("a note that can't be written: nothing is lost, the windows are told, and it is written when it can", async () => {
   const root = makeHub(path.join(tmp, "held"), { id: "h_held", name: "held" });
   fs.writeFileSync(path.join(root, "a.md"), NOTE);
