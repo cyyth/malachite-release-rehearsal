@@ -13,7 +13,7 @@ import { after, before, test } from "node:test";
 import { Control } from "../server/control.ts";
 import { serve } from "../server/main.ts";
 import { cliIdle } from "../server/paperboatCli.ts";
-import { isPrivate, Share, shareTo, shareWords } from "../server/share.ts";
+import { isPrivate, sharedJulia, Share, shareTo, shareWords } from "../server/share.ts";
 import { codeFile, ensureCode, newCode, readCode, spoken, Tries } from "../server/shareCode.ts";
 import { EACH, ownerOf, WAIT_MS } from "../server/shareDoors.ts";
 import { People, personName, SESSION_MS } from "../server/sharePeople.ts";
@@ -878,5 +878,60 @@ test("gateway-only listeners require a matching hub, preserve identity and revok
   } finally {
     app.server.closeAllConnections();
     app.server.close();
+  }
+});
+
+test("gateway cell admission is explicit, Julia-only and scoped to this hub", async () => {
+  const root = fs.realpathSync(makeHub(path.join(tmp, "cell-grant"), { id: "h_cells", name: "Shared" }));
+  const hub = { root, id: "h_cells", example: null };
+  const grant = { root, hub: hub.id, execute: "julia" };
+  assert.equal(sharedJulia(undefined, hub), false);
+  assert.equal(sharedJulia(JSON.stringify(grant), hub), true);
+  for (const change of [
+    { root: "/other" },
+    { hub: "another" },
+    { execute: true },
+    { execute: "python" },
+    { unknown: 1 },
+  ]) {
+    assert.throws(() => sharedJulia(JSON.stringify({ ...grant, ...change }), hub));
+  }
+  fs.writeFileSync(path.join(root, "mixed.md"), "~~~julia\n6*7\n~~~\n\n~~~python\nprint(7)\n~~~\n");
+  const key = "x".repeat(48);
+  const headers = {
+    "X-Paperboat-Gateway": key,
+    "X-Paperboat-Hub-Id": hub.id,
+    "X-Paperboat-Base": "/h/h_cells/malachite",
+    "X-Paperboat-Person-Id": "ada",
+    "X-Paperboat-Person-Name": "Ada",
+    "X-Paperboat-Person-Color": "4",
+    "X-Paperboat-Session-Id": "guest1",
+  };
+  for (const enabled of [false, true]) {
+    process.env.PAPERBOAT_GATEWAY_TOKEN = key;
+    if (enabled) process.env.PAPERBOAT_SHARE_CELLS = JSON.stringify(grant);
+    else delete process.env.PAPERBOAT_SHARE_CELLS;
+    const app = serve(root, 0, new Control(path.join(tmp, "denied.sock"), false));
+    delete process.env.PAPERBOAT_GATEWAY_TOKEN;
+    delete process.env.PAPERBOAT_SHARE_CELLS;
+    await once(app.server, "listening");
+    const url = "http://127.0.0.1:" + (app.server.address() as net.AddressInfo).port;
+    const post = async (route: string, body: object) =>
+      (await fetch(url + "/api/" + route, { headers, method: "POST", body: JSON.stringify(body) })).status;
+    try {
+      const reply = await fetch(url + "/api/note?path=mixed.md", { headers });
+      assert.equal(reply.status, 200);
+      const note = (await reply.json()) as { cells: { lang: string; hash: string }[] };
+      assert.equal(note.cells.length, 2);
+      for (const c of note.cells)
+        if (c.lang === "python" || !enabled)
+          assert.equal(await post("run", { path: "mixed.md", hash: c.hash, lang: "julia" }), 403);
+      assert.equal(await post("run-all", { path: "mixed.md" }), 403);
+      assert.equal(await post("restart", { lang: "python" }), 403);
+      assert.equal(await post("run", { path: "mixed.md", hash: "missing" }), enabled ? 409 : 403);
+    } finally {
+      app.server.closeAllConnections();
+      app.server.close();
+    }
   }
 });

@@ -18,6 +18,7 @@ import { Runtime, RuntimeError, type ErrorInfo } from "./runtime.ts";
 import { HubError, type Hub } from "./hub.ts";
 import { say, type MessageId, type Said } from "../shared/messages.ts";
 import { newsNote, packageNews, usedKinds } from "./changes.ts";
+import { juliaPermit } from "./who.ts";
 import type { Output, Run } from "../shared/types.ts";
 
 export type { Output, Run };
@@ -171,9 +172,12 @@ export class Sessions {
   }
 
   private async start(lang: Lang, entry: Entry): Promise<Session> {
-    if (lang === "julia") await this.packages(entry);
+    const remote = !!juliaPermit();
+    // A shared note uses the existing runtime with its provisioned packages.
+    // Never install a guest-edited manifest or fall back to a host interpreter.
+    if (!remote && lang === "julia") await this.packages(entry);
     entry.abort.signal.throwIfAborted();
-    const access = sessionAccess(this.hub);
+    const access = remote ? { backend: "podman", readonly: true } : sessionAccess(this.hub);
     const ask = (a: object) =>
       this.control.call<Lease>("acquire", {
         runtime: lang,
@@ -198,6 +202,8 @@ export class Sessions {
     }
     entry.lease = lease.id;
     try {
+      if (remote && (lease.backend !== "podman" || !lease.readonly))
+        throw new Error("Shared Julia needs a read-only Podman workspace.");
       if (lease.state === "failed") throw new Error(lease.error ?? `${lang} failed to start`);
       entry.abort.signal.throwIfAborted();
       const rt = await Runtime.connect(path.join(lease.ipc, "runtime.sock"), 120_000, entry.abort.signal);
@@ -292,6 +298,7 @@ export class Sessions {
     const n = parse(this.hub.read(rel), path.basename(rel, ".md"));
     const cell = this.cells(rel, n).find((c) => c.hash === hash);
     if (!cell) throw new HubError(say("malachite.msg.cell-gone"), 409);
+    if (juliaPermit() && cell.lang !== "julia") throw new HubError(say("malachite.msg.share-cells-off"), 403);
     if (cell.big)
       throw new HubError(say("malachite.msg.cell-too-big", { file: cell.file ?? "", max: CARD_MAX / 1e6 }), 413);
     return this.queue(rel, n, cell).run;
@@ -302,7 +309,10 @@ export class Sessions {
   runAll(rel: string): Run[] {
     const n = parse(this.hub.read(rel), path.basename(rel, ".md"));
     let after: Promise<Run> | undefined;
-    return this.cells(rel, n)
+    const cells = this.cells(rel, n);
+    if (juliaPermit() && cells.some((c) => c.lang !== "julia"))
+      throw new HubError(say("malachite.msg.share-cells-off"), 403);
+    return cells
       .filter((c) => !c.big)
       .map((cell) => {
         const q = this.queue(rel, n, cell, after);
@@ -329,11 +339,13 @@ export class Sessions {
       if (!this.closed) this.emit({ type: "cell", path: rel, run });
     };
     send();
+    const permit = juliaPermit();
     const prev = this.queues.get(cell.lang) ?? Promise.resolve();
     const next = Promise.all([prev, after])
       .then(async ([, before]) => {
-        if (this.closed) {
+        if (this.closed || (permit && !permit())) {
           run.state = "skipped";
+          send();
           return;
         } // the hub closed before its turn: it never runs
         if (before && before.state !== "done") {
@@ -355,6 +367,7 @@ export class Sessions {
         let s: Session | undefined;
         try {
           s = await this.session(cell.lang);
+          if (permit && !permit()) throw new Error("Shared session ended.");
           const x = this.sessions.get(cell.lang);
           if (x?.notice) {
             run.outputs.push({ type: "stream", name: "stderr", text: x.notice });
@@ -374,6 +387,7 @@ export class Sessions {
             digest: s.lease.digest,
             verified: s.lease.verified,
           };
+          if (permit && !permit()) throw new Error("Shared session ended.");
           const result = await s.rt.request<{ data: Record<string, string> | null }>(
             "eval",
             { code: cell.code, cell: cell.file ? `${cell.file}:1` : `${rel}:${cell.line + 1}` },
@@ -602,8 +616,20 @@ export class Sessions {
       "runtimes.list",
     );
     return {
-      sessions,
+      sessions: juliaPermit()
+        ? sessions
+            .filter((s) => s.lang === "julia")
+            .map(({ lang, runtime, state, backend, running }) => ({
+              lang,
+              runtime,
+              state,
+              backend,
+              running,
+              stats: null,
+            }))
+        : sessions,
       runtimes: list.runtimes
+        .filter((r) => !juliaPermit() || r.name === "julia")
         .filter((r) => r.modes.includes("session"))
         .map((r) => ({ name: r.name, version: r.version })),
     };

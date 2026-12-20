@@ -10,8 +10,11 @@ export type Who = { name: string; guest: string; color?: number };
 /** Throws when they may not change the file or folder `rel` (`move`: nor what is under it). */
 export type Check = (rel: string, how: "write" | "move") => void;
 
-const now = new AsyncLocalStorage<{ who: Who; check: Check }>();
-export const actAs = <T>(who: Who, check: Check, run: () => T): T => now.run({ who, check }, run);
+const now = new AsyncLocalStorage<{ who: Who; check: Check; julia?: () => boolean }>();
+/** Present only for an explicitly authorised request through the hub gateway. */
+export const juliaPermit = () => now.getStore()?.julia;
+export const actAs = <T>(who: Who, check: Check, run: () => T, julia?: () => boolean): T =>
+  now.run({ who, check, julia }, run);
 /** A delayed save by the hub's author may run inside another person's request. */
 export const asAuthor = <T>(run: () => T): T => now.exit(run);
 /** Who acts now; undefined: the hub's author. */
