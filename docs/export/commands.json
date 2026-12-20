@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-commands/1",
   "app": "malachite",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "commands": [
     {
       "id": "file.new",
