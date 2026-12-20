@@ -260,6 +260,10 @@ async function round(t: TestContext, seed: number) {
     } else await sleep(300);
     return true;
   };
+  // Grace probes the read-only editor. Alone, Source can legitimately change
+  // Markdown structure, which is outside the insertion-only replay below.
+  let probe: Promise<number> | undefined;
+  let restarting = false;
   const step = async (w: Win) => {
     if (await answer(w, false)) return;
     const what = rnd(10);
@@ -273,13 +277,35 @@ async function round(t: TestContext, seed: number) {
       await w.page.keyboard.press(END);
       return;
     }
-    if (what === 3) {
-      await w.page.keyboard.press("Enter");
-      if (source(w.name)) await w.page.keyboard.press("Enter");
+    const reader = !plain && w.name === "grace";
+    if (reader) {
+      // A stale People list can survive a restart until the next stream opens.
+      // Keep navigation and sign-in running while the reader rejoins.
+      if (restarting && phases.length && capture.snapshot("").opened.some((j) => j.by === w.name)) restarting = false;
+      const shared = await w.page.evaluate(
+        () =>
+          !!document.querySelector(".bar .pb-person.here") &&
+          !!document.querySelector('.cm-content[aria-readonly="true"]'),
+      );
+      if (restarting || !shared) {
+        say("grace waits for shared Source");
+        await sleep(rnd(700));
+        return;
+      }
     }
     const word = `${w.name}${++w.n};`; // "ada1;" is in no other word
-    const after = capture.count();
-    await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
+    const type = async () => {
+      if (what === 3) {
+        await w.page.keyboard.press("Enter");
+        if (source(w.name)) await w.page.keyboard.press("Enter");
+      }
+      const after = capture.count();
+      await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
+      return after;
+    };
+    const typing = type();
+    if (reader) probe = typing;
+    const after = await typing;
     const there = (await text(w)).includes(word),
       input = await w.page.evaluate(() => {
         const { typed, start, end } = document.documentElement.dataset;
@@ -384,6 +410,12 @@ async function round(t: TestContext, seed: number) {
         await sleep(1000 + rnd(3000));
         if (again && Date.now() > half) {
           again = false;
+          // Never split a read-only probe across two memberships. The Blocks
+          // writers and plain text rounds still type through the entire outage.
+          if (!plain) {
+            restarting = true;
+            await probe;
+          }
           say("the server stops");
           await stop();
           phases.push(capture.cut(fs.readFileSync(file, "utf8")));
@@ -464,6 +496,12 @@ async function round(t: TestContext, seed: number) {
       else views.set(w.name, await readNote(w.page));
     }
     const history = record(now);
+    if (!plain) {
+      assert.ok(probe, "never probed read-only Source");
+      for (const phase of history)
+        for (const { scope } of phase.batches)
+          assert.notEqual(windows.get(scope.window), "grace", "read-only Source submitted an edit");
+    }
     const splits = new Map<string, string>();
     const missing = [...inputOnly].filter((word) => !now.includes(word) && !versions.includes(word));
     let replay: ReturnType<typeof replayTyping> | undefined;
