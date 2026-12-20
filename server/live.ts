@@ -11,7 +11,7 @@ import type http from "node:http";
 import path from "node:path";
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import type { Node } from "prosemirror-model";
-import { OrderedSession, Receipts } from "@paperboatlab/collab/core";
+import { matchesPosition, OrderedSession, Receipts } from "@paperboatlab/collab/core";
 import { people, TextPresenceRelay } from "@paperboatlab/collab/presence";
 import { applySteps } from "@paperboatlab/collab/rich-text/server";
 import { say } from "../shared/messages.ts";
@@ -66,6 +66,7 @@ type Window = {
   seen: number;
   lostAt: number;
 };
+type WriteRequest = { session?: unknown; window?: unknown; path?: unknown; epoch?: unknown; version?: unknown };
 /** A note while windows have it open. */
 type Session = {
   rel: string;
@@ -646,15 +647,24 @@ export class Live {
 
   /** The window asks for the note to be saved now (Ctrl S): what was typed is written, and a version made of it.
    *  Nothing is lost when it can't be: `saved` says whether the file has it. */
-  save(body: { session?: unknown; window?: unknown; path?: unknown }, who: Who | null) {
+  save(body: WriteRequest, who: Who | null) {
     const w = this.window(body.window, who);
     this.limit(w);
     const s = this.session(w, body.path);
-    if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
+    return this.flush(s, w, body);
+  }
+
+  private flush(s: Session, w: Window, body: WriteRequest) {
+    const position = s.order.position;
+    const scoped = s.scoped.has(w.id) || body.epoch !== undefined || body.version !== undefined;
+    if (scoped ? !matchesPosition(position, body) : body.session !== undefined && body.session !== position.session)
       return new Reply(409, { join: true });
     this.write(s.rel);
-    // An outside change may have ended the note.
-    return this.sessions.get(s.rel) === s ? this.saveStatus(s, w) : { saved: false };
+    // The writer can detect an external replacement, keep the old draft
+    // in Versions and advance the epoch without writing the requested text.
+    if (this.sessions.get(s.rel) !== s || !matchesPosition(position, s.order.position))
+      return new Reply(409, { join: true });
+    return { ...(scoped && position), ...this.saveStatus(s, w) };
   }
 
   /** The window is still there: its answer to the server's `alive`. */
@@ -666,12 +676,11 @@ export class Live {
 
   /** The window shows another note, or closes. `closing`: the page is going away; it isn't losing its connection,
    *  and nobody is shown without one for it. */
-  leave(
-    body: { session?: unknown; flush?: unknown; window?: unknown; path?: unknown; closing?: unknown },
-    who: Who | null,
-  ) {
+  leave(body: WriteRequest & { flush?: unknown; closing?: unknown }, who: Who | null) {
     const w = this.window(body.window, who);
     this.limit(w);
+    let result: ReturnType<Live["flush"]> | undefined;
+    if (body.closing && body.flush === true) return new Reply(409, { join: true });
     // the page is going away: it is in no note any more, and nobody is shown without a connection for it
     if (body.closing) {
       this.leaveAll(w);
@@ -681,13 +690,13 @@ export class Live {
       if (body.flush === true) {
         const s = this.session(w, rel);
         if (body.session !== s.order.id) return new Reply(409, { join: true });
-        this.write(rel);
-        if (s.pending.length || s.held) return this.saveStatus(s, w);
+        result = this.flush(s, w, body);
+        if (result instanceof Reply || !result.saved) return result;
       }
       this.leaveNote(w, rel);
     }
     this.tellWho();
-    return body.flush === true ? { saved: true } : {};
+    return result ?? {};
   }
 
   /** Words a window typed where somebody else deleted the paragraph (its steps can't be put on the note any more):

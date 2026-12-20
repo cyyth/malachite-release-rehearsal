@@ -71,6 +71,7 @@ class World {
   written: { parts: (Part & { from: number })[]; text: string }[] = [];
   /** Words kept as a version of their own. */
   rescued: { text: string; by: Who | null }[] = [];
+  replaced: string[] = [];
   failWrite = false;
   failKeep = false;
   liveOff = false;
@@ -104,7 +105,9 @@ class World {
           world.written.push({ parts: parts.map((p) => ({ ...p })), text: parts.at(-1)!.text });
           write(parts.at(-1)!.text);
         },
-        asVersions: () => {},
+        asVersions: (_rel: string, parts: Part[]) => {
+          world.replaced.push(...parts.map((p) => p.text));
+        },
         rescue: (_rel: string, text: string, by: Who | null) => {
           if (world.failKeep) throw new Error("no version can be made");
           world.rescued.push({ text, by });
@@ -290,8 +293,10 @@ async function eventually(world: World, ok: () => boolean, what: string) {
   assert.ok(ok(), "waited for " + what);
 }
 
-test("what one window types shows in the other letter by letter, and the server writes the file", async () => {
-  const world = new World(),
+test("what one window types shows in the other letter by letter, and the server writes the file", async (t) => {
+  // Both letters must arrive inside one debounce interval, even on a busy runner.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const world = new World({ writeMs: 10 }),
     a = world.open("Ada", "win-ada-0001"),
     b = world.open("Bo", "win-bo-0002");
   await world.tick();
@@ -311,12 +316,16 @@ test("what one window types shows in the other letter by letter, and the server 
   await world.tick();
   const text = "alphahi\n\nbeta\n\ngamma\n";
   assert.equal(b.text, text);
+  assert.equal(world.written.length, 0);
+  t.mock.timers.tick(10);
+  t.mock.timers.reset();
   await eventually(
     world,
     () => world.file === text && a.head === "saved" && b.head === "saved",
     "the file to be written",
   );
   assert.deepEqual(heads, ["saving", "saved"]);
+  assert.equal(world.written.length, 1);
   world.stop();
 });
 
@@ -415,6 +424,41 @@ test("what was missed while the connection was gone comes in, and what was typed
   assert.equal(b.live.version, a.live.version);
   world.stop();
 });
+
+for (const route of ["save", "leave"] as const)
+  for (const reset of ["before", "during"] as const)
+    test(`${route} cannot confirm an ACK from a file replaced ${reset} the writer`, async (t) => {
+      const world = new World({ writeMs: 60_000 }),
+        a = world.open("Ada", "win-ada-0001");
+      t.after(() => world.stop());
+      await world.tick();
+      a.type(" draft", "alpha");
+      await world.tick();
+      const draft = a.text,
+        replacement = NOTE.replace("beta", "replacement");
+      assert.deepEqual([a.live.epoch, a.live.version, a.live.written], [1, 1, 0]);
+      const stale: string[] = [];
+      a.session.subscribe((s) => {
+        if (s.head === "saved" && a.live.epoch === 1) stale.push(a.text);
+      });
+      if (reset === "before") world.outside(replacement);
+      else fs.writeFileSync(path.join(world.root, "a.md"), replacement);
+      a.stream.events.length = 0;
+      if (route === "save") assert.equal((await a.session.save()).saved, false);
+      else await a.session.part();
+      a.stream.events.length = 0;
+      await world.tick();
+      assert.deepEqual(stale, []);
+      assert.deepEqual(world.replaced, [draft]);
+      assert.equal(world.file, replacement);
+      assert.equal(a.text, replacement);
+      assert.ok(a.asks.slice(a.asks.indexOf(route) + 1).includes("join"));
+      assert.equal(world.written.length, 0);
+      const fresh = world.open("Cy", "win-cy-00003");
+      await world.tick();
+      assert.equal(fresh.text, replacement);
+      assert.equal(fresh.head, "saved");
+    });
 
 for (const mode of ["leave", "failed leave", "higher old version"] as const)
   test(`a missed reset and an unwritten peer edit require a leave flush (${mode})`, async (t) => {
@@ -844,6 +888,7 @@ test("the server can't write the file: nothing is lost, the status says so, and 
 
 test("a write on the event stream overtakes an older join or Save answer", async () => {
   const path = "a.md";
+  const position = { session: "one", epoch: 1, version: 1 };
   const session = new LiveSession({
     window: "win-ada-0001",
     path,
@@ -851,12 +896,12 @@ test("a write on the event stream overtakes an older join or Save answer", async
     connected: () => true,
     ask: async (route) => {
       if (route === "join") {
-        session.event({ type: "live-held", path, why: "the disk is full" });
-        return { status: 200, body: { epoch: 1, version: 1, text: NOTE, saved: false } };
+        session.event({ type: "live-held", path, ...position, why: "the disk is full" });
+        return { status: 200, body: { ...position, text: NOTE, saved: false } };
       }
       assert.equal(route, "save");
-      session.event({ type: "live-saved", path, epoch: 1, version: 1 });
-      return { status: 200, body: { saved: false, why: "the disk is full" } };
+      session.event({ type: "live-saved", path, ...position });
+      return { status: 200, body: { ...position, saved: false, why: "the disk is full" } };
     },
   });
   session.start();

@@ -532,13 +532,13 @@ test("a keep before a pending deletion is retrievable at the reply, even when th
     assert.equal(recovery.author, "Owner");
     const diff = await t.own("GET", `/api/version-diff?path=a.md&id=${recovery.id}`);
     assert.equal((await diff.json()).before, text);
-    assert.equal((await owner.post("save", { path, session })).json.saved, false);
-    assert.equal((await owner.post("leave", { path, session, flush: true })).json.saved, false);
+    assert.equal((await owner.post("save", { path, session, epoch: 1, version: 1 })).json.saved, false);
+    assert.equal((await owner.post("leave", { path, session, epoch: 1, version: 1, flush: true })).json.saved, false);
     assert.equal(t.text(), NOTE);
     fs.chmodSync(t.root, 0o755);
     await t.own("POST", "/api/versions/checkpoint", {});
     assert.equal((await keep()).json.kept, true);
-    assert.equal((await owner.post("save", { path, session })).json.saved, true);
+    assert.equal((await owner.post("save", { path, session, epoch: 1, version: 1 })).json.saved, true);
     assert.equal(t.text(), "# Pump\n\none\n\nthree\n");
     assert.deepEqual(
       (await t.versions()).map((v) => [v.author, t.at(v)]),
@@ -1286,6 +1286,47 @@ test("the file is written once, after the last change; when the last window leav
     await t.close();
   }
 });
+
+for (const route of ["save", "leave"] as const) {
+  test(`an external replacement before ${route} preserves the acknowledged version and window membership`, {
+    skip,
+  }, async () => {
+    const t = await shared({ writeMs: 60_000 });
+    try {
+      const a = await t.window("Ada", "ada-window-1");
+      const file = "a.md";
+      const { session } = (await a.post("join", { path: file, scoped: true })).json;
+      const steps = [type(NOTE, "one", " draft")];
+      const body = { path: file, session, epoch: 1, version: 0 };
+      assert.equal((await a.post("steps", { ...body, steps })).json.version, 1);
+      const outside = NOTE.replace("two", "outside");
+      fs.writeFileSync(path.join(t.root, file), outside);
+      assert.deepEqual(await a.post(route, { ...body, version: 1, flush: route === "leave" }), {
+        status: 409,
+        json: { join: true },
+      });
+      assert.equal(t.text(), outside);
+      const kept = (await t.versions()).filter((v) => v.author === "Ada");
+      assert.deepEqual(
+        kept.map((v) => t.at(v)),
+        [withSteps(NOTE, steps)],
+      );
+      // The same window is still joined and can edit the replacement.
+      const next = [type(outside, "three", " next")];
+      assert.equal((await a.post("steps", { ...body, epoch: 2, steps: next })).json.version, 1);
+      const position = { session, epoch: 2, version: 1 };
+      assert.deepEqual(await a.post("leave", { ...position, path: file, flush: true }), {
+        status: 200,
+        json: { ...position, saved: true },
+      });
+      assert.equal(t.text(), withSteps(outside, next));
+      const b = await t.window("Bo", "bo-window-1");
+      assert.equal((await b.join(file)).json.text, withSteps(outside, next));
+    } finally {
+      await t.close();
+    }
+  });
+}
 
 test("a file that changes on disk: what was typed and not written is a version of its own first, then the note is read again", {
   skip,
@@ -2106,7 +2147,20 @@ test("scoped retries return the same acknowledgment without another event or ver
       batch: batch.batch,
     });
     const before = await t.versions();
-    assert.deepEqual(await a.post("save", { path, session }), { status: 200, json: { saved: true } });
+    const position = { session, epoch: 1, version: 1 };
+    for (const invalid of [
+      { session },
+      { ...position, epoch: 2 },
+      { ...position, version: 0 },
+      { ...position, session: "stale" },
+    ]) {
+      for (const route of ["save", "leave"] as const) {
+        const refused = await a.post(route, { path, ...invalid, flush: true });
+        assert.deepEqual(refused, { status: 409, json: { join: true } });
+        assert.equal(t.text(), NOTE);
+      }
+    }
+    assert.deepEqual(await a.post("save", { path, ...position }), { status: 200, json: { ...position, saved: true } });
     await until(() => b.of("live-saved").length === 1);
     assert.equal(b.of("live-steps").length, 1);
     assert.equal(t.text(), withSteps(NOTE, steps));

@@ -1359,7 +1359,12 @@ for (const fault of ["file", "folder", "full disk"]) {
       const refused = async (page: Page, act: () => Promise<void>) => {
         const answer = page.waitForResponse("**/api/live/save", { timeout: 5000 });
         await act();
-        assert.deepEqual(await (await answer).json(), { saved: false, why });
+        const response = await answer;
+        const { session, epoch, version } = response.request().postDataJSON();
+        assert.ok(typeof session === "string" && session.length > 0);
+        assert.ok(Number.isInteger(epoch) && epoch > 0);
+        assert.ok(Number.isInteger(version) && version > 0);
+        assert.deepEqual(await response.json(), { session, epoch, version, saved: false, why });
         assert.equal(await held(page), why);
         assert.equal(await page.locator(".toast.failed").count(), 1);
       };
