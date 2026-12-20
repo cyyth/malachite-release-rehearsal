@@ -71,6 +71,7 @@ class World {
   written: { parts: (Part & { from: number })[]; text: string }[] = [];
   /** Words kept as a version of their own. */
   rescued: { text: string; by: Who | null }[] = [];
+  replaced: string[] = [];
   failWrite = false;
   failKeep = false;
   liveOff = false;
@@ -104,7 +105,9 @@ class World {
           world.written.push({ parts: parts.map((p) => ({ ...p })), text: parts.at(-1)!.text });
           write(parts.at(-1)!.text);
         },
-        asVersions: () => {},
+        asVersions: (_rel: string, parts: Part[]) => {
+          world.replaced.push(...parts.map((p) => p.text));
+        },
         rescue: (_rel: string, text: string, by: Who | null) => {
           if (world.failKeep) throw new Error("no version can be made");
           world.rescued.push({ text, by });
@@ -290,8 +293,10 @@ async function eventually(world: World, ok: () => boolean, what: string) {
   assert.ok(ok(), "waited for " + what);
 }
 
-test("what one window types shows in the other letter by letter, and the server writes the file", async () => {
-  const world = new World(),
+test("what one window types shows in the other letter by letter, and the server writes the file", async (t) => {
+  // Both letters must arrive inside one debounce interval, even on a busy runner.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const world = new World({ writeMs: 10 }),
     a = world.open("Ada", "win-ada-0001"),
     b = world.open("Bo", "win-bo-0002");
   await world.tick();
@@ -311,12 +316,16 @@ test("what one window types shows in the other letter by letter, and the server 
   await world.tick();
   const text = "alphahi\n\nbeta\n\ngamma\n";
   assert.equal(b.text, text);
+  assert.equal(world.written.length, 0);
+  t.mock.timers.tick(10);
+  t.mock.timers.reset();
   await eventually(
     world,
     () => world.file === text && a.head === "saved" && b.head === "saved",
     "the file to be written",
   );
   assert.deepEqual(heads, ["saving", "saved"]);
+  assert.equal(world.written.length, 1);
   world.stop();
 });
 
@@ -414,6 +423,148 @@ test("what was missed while the connection was gone comes in, and what was typed
   assert.equal(b.live.unconfirmed.length, 0);
   assert.equal(b.live.version, a.live.version);
   world.stop();
+});
+
+for (const route of ["save", "leave"] as const)
+  for (const reset of ["before", "during"] as const)
+    test(`${route} cannot confirm an ACK from a file replaced ${reset} the writer`, async (t) => {
+      const world = new World({ writeMs: 60_000 }),
+        a = world.open("Ada", "win-ada-0001");
+      t.after(() => world.stop());
+      await world.tick();
+      a.type(" draft", "alpha");
+      await world.tick();
+      const draft = a.text,
+        replacement = NOTE.replace("beta", "replacement");
+      assert.deepEqual([a.live.epoch, a.live.version, a.live.written], [1, 1, 0]);
+      const stale: string[] = [];
+      a.session.subscribe((s) => {
+        if (s.head === "saved" && a.live.epoch === 1) stale.push(a.text);
+      });
+      if (reset === "before") world.outside(replacement);
+      else fs.writeFileSync(path.join(world.root, "a.md"), replacement);
+      a.stream.events.length = 0;
+      if (route === "save") assert.equal((await a.session.save()).saved, false);
+      else await a.session.part();
+      a.stream.events.length = 0;
+      await world.tick();
+      assert.deepEqual(stale, []);
+      assert.deepEqual(world.replaced, [draft]);
+      assert.equal(world.file, replacement);
+      assert.equal(a.text, replacement);
+      assert.ok(a.asks.slice(a.asks.indexOf(route) + 1).includes("join"));
+      assert.equal(world.written.length, 0);
+      const fresh = world.open("Cy", "win-cy-00003");
+      await world.tick();
+      assert.equal(fresh.text, replacement);
+      assert.equal(fresh.head, "saved");
+    });
+
+for (const mode of ["leave", "failed leave", "higher old version"] as const)
+  test(`a missed reset and an unwritten peer edit require a leave flush (${mode})`, async (t) => {
+    const fail = mode === "failed leave";
+    const world = new World({ writeMs: 60_000, retryMs: 60_000 }),
+      a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002");
+    t.after(() => world.stop());
+    await world.tick();
+    if (mode === "higher old version") {
+      a.type(" first", "gamma");
+      await world.tick();
+      a.type(" second", "gamma");
+      await world.tick();
+      assert.equal((await a.session.save()).saved, true);
+      await world.tick();
+    }
+    const previous = a.text,
+      writes = world.written.length;
+    const file = NOTE.replace("gamma", "changed");
+    world.outside(file);
+    a.stream.events.length = 0;
+    await world.tick();
+    b.type(" peer", "beta");
+    a.online = false;
+    await world.tick();
+    a.online = true;
+    assert.deepEqual(
+      [a.live.epoch, a.live.version, b.live.epoch, b.live.version],
+      [1, mode === "higher old version" ? 2 : 0, 2, 1],
+    );
+    a.type(" local", "alpha");
+    const heads: Head[] = [];
+    a.session.subscribe((s) => heads.push(s.head));
+    await world.tick();
+    assert.deepEqual(
+      world.rescued.map((r) => r.text),
+      [previous.replace("alpha", "alpha local")],
+    );
+    assert.equal(world.file, file);
+    assert.deepEqual([a.live.epoch, a.live.version, a.live.written, a.head], [2, 1, 0, "saving"]);
+    assert.ok(!heads.includes("saved"));
+    assert.equal(a.text, b.text);
+    world.failWrite = fail;
+    await a.session.part();
+    await world.tick();
+    if (fail) {
+      assert.equal(a.head, "not saved");
+      assert.equal(world.file, file);
+      world.failWrite = false;
+      assert.equal((await a.session.save()).saved, true);
+      await world.tick();
+    }
+    assert.equal(world.file, file.replace("beta", "beta peer"));
+    assert.equal(world.written.length, writes + 1);
+    const fresh = world.open("Cy", "win-cy-00003");
+    await world.tick();
+    assert.equal(fresh.text, world.file);
+    assert.equal(fresh.head, "saved");
+  });
+
+test("an older HTTP resync cannot replace newer streamed edits or skip the leave flush", async (t) => {
+  const world = new World({ writeMs: 60_000, logMax: 1 }),
+    a = world.open("Ada", "win-ada-0001"),
+    b = world.open("Bo", "win-bo-0002");
+  t.after(() => world.stop());
+  await world.tick();
+  a.type(" first", "alpha");
+  await world.tick();
+  // Hold Ada's stream while the host evicts v2. Her request at v1 gets a v3 snapshot.
+  world.wins = [b];
+  for (const word of ["beta", "gamma"]) {
+    b.type(" peer", word);
+    await world.tick();
+  }
+  assert.deepEqual([a.live.version, b.live.version], [1, 3]);
+  const reply = gate();
+  a.delay = { route: "steps", until: reply.promise };
+  a.type(" local", "first");
+  await world.tick();
+  assert.deepEqual(a.asks, ["join", "steps", "steps"]);
+  b.type(" latest", "gamma peer");
+  await world.tick();
+  world.wins.push(a);
+  a.deliver();
+  const expected = "alpha first local\n\nbeta peer\n\ngamma peer latest\n";
+  assert.equal(a.text, expected);
+  assert.deepEqual([a.live.version, a.live.written, a.live.unconfirmed.length], [4, 0, 1]);
+  const heads: Head[] = [];
+  a.session.subscribe((s) => heads.push(s.head));
+  reply.resolve();
+  await world.tick();
+  assert.deepEqual([a.live.version, a.live.written, a.head, a.text], [5, 0, "saving", expected]);
+  assert.equal(b.text, expected);
+  assert.equal(world.file, NOTE);
+  assert.deepEqual(world.rescued, []);
+  assert.ok(!heads.includes("saved"));
+  await a.session.close();
+  await world.tick();
+  assert.equal(world.file, expected);
+  assert.equal(world.written.length, 1);
+  assert.equal(b.head, "saved");
+  const fresh = world.open("Cy", "win-cy-00003");
+  await world.tick();
+  assert.equal(fresh.text, expected);
+  assert.equal(fresh.head, "saved");
 });
 
 test("a quiet window uses the current session's head to recover a missing save or a gap beyond the log", async (t) => {
@@ -735,8 +886,100 @@ test("the server can't write the file: nothing is lost, the status says so, and 
   world.stop();
 });
 
+for (const outcome of ["retry", "new failure", "new success", "restart after failure"] as const)
+  test(`rejoin supersedes the delayed Save after a peer's ${outcome}`, async (t) => {
+    const world = new World({ writeMs: 60_000, retryMs: 60_000 });
+    t.after(() => world.stop());
+    const a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    a.type(" first", "alpha");
+    await world.tick();
+    const first = a.text,
+      response = gate();
+    world.failWrite = outcome === "retry";
+    a.delay = { route: "save", until: response.promise };
+    const old = a.session.save();
+    await turn();
+    assert.equal(world.file, world.failWrite ? NOTE : first);
+    a.offline();
+    await world.tick();
+    if (outcome !== "retry") {
+      b.type(" second", "beta");
+      await world.tick();
+    }
+    const version = outcome === "retry" ? 1 : 2,
+      held = outcome === "new failure" || outcome === "restart after failure";
+    world.failWrite = held;
+    assert.equal((await b.session.save()).saved, !held);
+    await world.tick();
+    assert.equal(a.live.written, 0);
+    a.back();
+    await world.tick();
+    assert.equal(a.text, b.text);
+    assert.deepEqual(
+      [a.live.version, a.live.written, a.head],
+      [version, held ? 0 : version, held ? "not saved" : "saved"],
+    );
+    const latest = a.status;
+    assert.equal(latest.why, held ? "the disk is full" : undefined);
+    const changes: LiveStatus[] = [];
+    const unsubscribe = a.session.subscribe((status) => changes.push(status));
+    response.resolve();
+    const result = await old;
+    await world.tick();
+    unsubscribe();
+    assert.deepEqual(changes, [], "the old reply cannot mark a draft dirty or clear a newer failure");
+    assert.equal(result.why, latest.why);
+    assert.equal(result.saved, outcome === "retry");
+    assert.deepEqual(a.status, latest);
+    assert.equal(a.live.written, held ? 0 : version);
+    assert.equal(world.file, held ? first : b.text);
+    await a.session.part();
+    if (held) assert.ok(!a.asks.includes("leave"));
+    if (outcome === "restart after failure") {
+      const draft = a.text;
+      a.offline();
+      b.offline();
+      world.stop();
+      world.live = world.make({ writeMs: 60_000, retryMs: 60_000 });
+      world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+      world.failKeep = true;
+      a.back();
+      await world.tick();
+      assert.deepEqual([a.head, a.session.pending, world.file], ["not saved", true, first]);
+      assert.ok(!a.asks.includes("leave"));
+      world.failKeep = false;
+      await world.tick();
+      assert.deepEqual(world.rescued, [{ text: draft, by: a.who }]);
+      assert.equal(a.asks.at(-1), "leave");
+      const fresh = world.open("Cy", "win-cy-00003");
+      await world.tick();
+      assert.deepEqual([fresh.text, fresh.head, world.file], [first, "saved", first]);
+      return;
+    }
+    if (held) {
+      world.failWrite = false;
+      assert.equal((await b.session.save()).saved, true);
+      await world.tick();
+    }
+    assert.equal(a.asks.at(-1), "leave");
+    assert.equal(a.live.written, version);
+    assert.equal(world.file, b.text);
+    assert.deepEqual(
+      world.written.map((w) => w.text),
+      outcome === "retry" ? [first] : [first, b.text],
+    );
+    assert.deepEqual(world.rescued, []);
+    const fresh = world.open("Cy", "win-cy-00003");
+    await world.tick();
+    assert.equal(fresh.text, world.file);
+    assert.equal(fresh.head, "saved");
+  });
+
 test("a write on the event stream overtakes an older join or Save answer", async () => {
   const path = "a.md";
+  const position = { session: "one", epoch: 1, version: 1 };
   const session = new LiveSession({
     window: "win-ada-0001",
     path,
@@ -744,12 +987,12 @@ test("a write on the event stream overtakes an older join or Save answer", async
     connected: () => true,
     ask: async (route) => {
       if (route === "join") {
-        session.event({ type: "live-held", path, why: "the disk is full" });
-        return { status: 200, body: { epoch: 1, version: 1, text: NOTE, saved: false } };
+        session.event({ type: "live-held", path, ...position, why: "the disk is full" });
+        return { status: 200, body: { ...position, text: NOTE, saved: false } };
       }
       assert.equal(route, "save");
-      session.event({ type: "live-saved", path, epoch: 1, version: 1 });
-      return { status: 200, body: { saved: false, why: "the disk is full" } };
+      session.event({ type: "live-saved", path, ...position });
+      return { status: 200, body: { ...position, saved: false, why: "the disk is full" } };
     },
   });
   session.start();
@@ -1697,6 +1940,80 @@ test("a write refused when the last window leaves is retried", async () => {
   world.stop();
 });
 
+for (const timing of ["after receipt", "before receipt", "missing", "both late", "new failure"] as const)
+  test(`a reader leaving across a writer retry clears the protected draft: ${timing}`, async (t) => {
+    const world = new World({ writeMs: 60_000, retryMs: 60_000 });
+    t.after(() => world.stop());
+    const a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    a.type(" first", "alpha");
+    await world.tick();
+    assert.deepEqual([b.live.version, b.live.written, b.asks.includes("steps")], [1, 0, false]);
+    const statuses: Head[] = [];
+    const drafts = new Map<string, string>();
+    b.session.subscribe((status) => {
+      statuses.push(status.head);
+      if (status.head === "saved") drafts.delete("a.md");
+      else if (status.why) drafts.set("a.md", b.text);
+    });
+    world.failWrite = true;
+    assert.equal((await a.session.save()).saved, false);
+    const held = b.stream.events.splice(0).find((e) => e.type === "live-held");
+    assert.equal(held?.sequence, 1);
+    assert.ok(held);
+    const response = gate();
+    world.failWrite = false;
+    b.delay = { route: "leave", until: response.promise };
+    const leaving = b.session.part();
+    await turn();
+    const saved = b.stream.events.splice(0).find((e) => e.type === "live-saved");
+    assert.ok(saved);
+    assert.equal(saved.sequence, 2);
+    assert.equal(world.file, b.text);
+    const first = b.text;
+    if (timing !== "both late") {
+      b.session.event(held);
+      assert.equal(drafts.get("a.md"), first);
+    }
+    if (timing === "before receipt") b.session.event(saved);
+    if (timing === "new failure") {
+      await world.tick();
+      a.type(" second", "beta");
+      await world.tick();
+      world.failWrite = true;
+      assert.equal((await a.session.save()).saved, false);
+    }
+    response.resolve();
+    await leaving;
+    if (timing === "both late") b.session.event(held);
+    if (timing !== "missing" && timing !== "before receipt") b.session.event(saved);
+    await world.tick();
+    if (timing === "new failure") {
+      assert.equal(world.file, first);
+      assert.deepEqual([b.head, b.live.version, b.text], ["not saved", 2, a.text]);
+      assert.ok(!statuses.includes("saved"));
+      world.failWrite = false;
+      assert.equal((await a.session.save()).saved, true);
+      await world.tick();
+    }
+    assert.equal(b.head, "saved");
+    assert.equal(b.status.why, undefined);
+    assert.equal(b.live.written, b.live.version);
+    assert.equal(statuses.at(-1), "saved");
+    assert.equal(drafts.size, 0);
+    assert.equal(b.asks.at(-1), "leave");
+    assert.equal(world.file, a.text);
+    assert.deepEqual(
+      world.written.map((w) => w.text),
+      timing === "new failure" ? [first, a.text] : [first],
+    );
+    assert.deepEqual(world.rescued, []);
+    const fresh = world.open("Cy", "win-cy-00003");
+    await world.tick();
+    assert.deepEqual([fresh.text, fresh.head], [world.file, "saved"]);
+  });
+
 test("a failed leave flush stays subscribed and a late failure cannot undo the retry", async (t) => {
   const world = new World({ writeMs: 60_000 }),
     a = world.open("Ada", "win-ada-0001"),
@@ -2091,6 +2408,121 @@ async function typingPair(t: TestContext) {
   }
   return { world, ada, owner, initial, capture, keys, samples, windows, type, move, send, post, deliver };
 }
+
+test("replay verifies edited lifetimes and an empty rejoin between two writers after restart", async (t) => {
+  const { world, initial, capture, keys, windows, owner, ada, send, move } = await typingPair(t);
+  await send(owner, 1, " owner1;");
+  for (const w of world.wins) w.offline();
+  world.live.close();
+  world.stop();
+  const first = capture.cut(world.file);
+  world.live = world.make({ writeMs: 60_000 });
+  const reconnect = async (w: Win) => {
+    w.stream = new Stream();
+    world.live.open(w.stream as unknown as http.ServerResponse, w.id, w.who);
+    w.back();
+    await world.tick();
+  };
+  await reconnect(owner);
+  move(owner, "owner1;");
+  for (const part of [" ow", "ne", "r", "2", ";"]) await send(owner, 2, part);
+  assert.equal(world.file, first.disk);
+  owner.offline();
+  world.live.closed(owner.stream as unknown as http.ServerResponse);
+  const written = first.disk.replace("owner1;", "owner1; owner2;");
+  assert.equal(world.file, written);
+
+  // The next stream drops after reading the saved file, before any edit.
+  const short = new Stream() as unknown as http.ServerResponse;
+  const tab = "win-ada-signin";
+  world.live.open(short, tab, ada.who);
+  world.live.join({ window: tab, path: "a.md", scoped: true }, ada.who);
+  world.live.closed(short);
+  await reconnect(ada);
+  move(ada, "owner2;");
+  await send(ada, 1, " ada1;");
+  world.live.join({ window: ada.id, path: "a.md", scoped: true }, ada.who);
+  await ada.session.save();
+  world.live.join({ window: ada.id, path: "a.md", scoped: true }, ada.who);
+  const last = capture.cut(world.file);
+  assert.deepEqual(
+    last.opened.map((j) => [j.submitted, j.version, j.saved, j.sequence]),
+    [
+      [1, 0, true, 0],
+      [6, 0, true, 0],
+      [6, 0, true, 0],
+      [7, 6, false, 0],
+      [7, 6, true, 1],
+    ],
+  );
+  assert.equal(last.disk, written.replace("owner2;", "owner2; ada1;"));
+  const prove = (trace: typeof last) => replayTyping(world.root, initial, [first, trace], keys, windows, () => {}).doc;
+  assert.equal(serialize(prove(last)), last.disk);
+  // Keep the final file intact. Each of these breaks the intervening proof.
+  const reject = (change: (trace: typeof last) => void, reason: RegExp) => {
+    const trace = structuredClone(last);
+    change(trace);
+    assert.throws(() => prove(trace), reason);
+  };
+  reject((p) => p.opened.splice(1, 1), /missing or unordered join/);
+  reject((p) => {
+    p.opened[1].text = first.disk;
+  }, /reproduce the file/);
+  reject((p) => {
+    p.opened[2].text += " ";
+  }, /reproduce the file/);
+  reject((p) => {
+    p.opened[1].saved = false;
+  }, /wrong initial join/);
+  reject((p) => {
+    p.opened[1].sequence = 1;
+  }, /wrong initial join/);
+  reject((p) => {
+    p.opened[1].version = 1;
+  }, /wrong initial join/);
+  reject((p) => {
+    p.opened[2].session = p.opened[0].session;
+  }, /repeated session/);
+  reject((p) => {
+    p.opened[1].submitted--;
+  }, /mixed sessions/);
+  reject((p) => {
+    p.opened[1].actor = "other-guest";
+  }, /unknown window/);
+  reject((p) => {
+    p.opened[1].by = "owner";
+  }, /unknown window/);
+  reject((p) => {
+    p.opened[3].version--;
+  }, /join differs/);
+  reject((p) => {
+    p.opened[4].sequence = 0;
+  }, /inconsistent saved state/);
+  reject((p) => {
+    p.decisions[0].session = p.opened[2].session;
+  }, /mixed sessions/);
+  reject((p) => {
+    p.decisions[0].kind = "duplicate";
+  }, /unexplained submission/);
+  reject((p) => {
+    p.decisions.splice(2, 1);
+  }, /missing or unordered submission/);
+  reject((p) => {
+    p.batches[0].batch.session = p.opened[2].session;
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches[2].batch.version--;
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches.splice(2, 1);
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches.splice(2, 0, p.batches[1]);
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches[4].batch.batch = p.batches[0].batch.batch;
+  }, /duplicate or empty/);
+});
 
 test("a whole peer batch can move pending typing over Enter and into the new paragraph", async (t) => {
   const { world, ada, owner, initial, capture, keys, samples, windows, type, post, deliver } = await typingPair(t);

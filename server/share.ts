@@ -12,15 +12,17 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { WebSocketServer } from "ws";
+import { WebSocketEndpoint, type WebSocketChannel } from "@paperboatlab/collab/websocket";
 import { say } from "../shared/messages.ts";
 import { type Hub, HubError, paperboatHome } from "./hub.ts";
 import { refusal, send } from "./responses.ts";
-import type { Handler, HubCtx } from "./routes/context.ts";
+import { type Handler, type HubCtx, Reply } from "./routes/context.ts";
 import { codeFile, ensureCode, isCode, readCode, real, spoken, Tries } from "./shareCode.ts";
 import { Doors } from "./shareDoors.ts";
 import { People, type Person, personName, SESSION_MS } from "./sharePeople.ts";
 import { closedPage, SIGN_IN, signInPage } from "./shareSignIn.ts";
-import { ANSWERS, checkFields, checkPath, openRoute, plainMessage } from "./shareRoutes.ts";
+import { ANSWERS, canRead, checkFields, checkPath, openRoute, plainMessage } from "./shareRoutes.ts";
 import type { Live } from "./live.ts";
 import { actAs, type Check } from "./who.ts";
 
@@ -100,12 +102,14 @@ export type ShareOf = {
   answer: (req: http.IncomingMessage, res: http.ServerResponse, guest: Guest) => Promise<unknown>;
   /** The live notes of the hub (live.ts): each window's stream is its own. */
   live?: Live;
+  maxPayload?: number;
 };
 
 const answers = new Map(Object.entries(ANSWERS));
 
 export class Share {
   private servers: http.Server[] = [];
+  private readonly sockets: WebSocketServer;
   /** Who is signed in, and who of them has the hub open now. */
   readonly people = new People();
   private tries = new Tries();
@@ -117,6 +121,11 @@ export class Share {
   private o: ShareOf;
 
   constructor(to: ShareTo, root: string, o: ShareOf) {
+    this.sockets = new WebSocketServer({
+      noServer: true,
+      maxPayload: o.maxPayload ?? 8 << 20,
+      perMessageDeflate: false,
+    });
     this.to = to;
     this.root = real(root);
     this.o = o;
@@ -128,6 +137,12 @@ export class Share {
       const s = http.createServer((req, res) => void this.admit(s, a, req, res));
       s.maxConnections = 256;
       s.on("connection", (c) => this.doors.came(c));
+      this.attach(s, (req) => {
+        const port = portOf(s);
+        const host = req.headers.host?.toLowerCase();
+        if (!host || !hostsFor(a, port).includes(host) || req.headers.origin !== "http://" + host) return null;
+        return this.person(port, req);
+      });
       this.servers.push(s);
     }
     this.sweep = setInterval(() => this.tidy(), 2000).unref();
@@ -162,6 +177,8 @@ export class Share {
 
   close() {
     clearInterval(this.sweep);
+    for (const ws of this.sockets.clients) ws.terminate();
+    this.sockets.close();
     for (const s of this.servers) {
       s.close();
       s.closeAllConnections();
@@ -188,18 +205,116 @@ export class Share {
 
   // ── a request ──
 
+  attachGateway(server: http.Server, secret: string) {
+    this.attach(server, (req) => {
+      if (!trustedGateway(req, secret) || req.headers["x-paperboat-hub-id"] !== this.here()?.id) return null;
+      return this.people.gateway.get(String(req.headers["x-paperboat-session-id"] ?? "")) ?? null;
+    });
+  }
+
+  private attach(server: http.Server, authenticate: (req: http.IncomingMessage) => Person | null) {
+    server.on("upgrade", (req, socket, head) => {
+      const live = this.o.live;
+      const id = /^\/api\/live\/socket\?window=([\w-]{8,64})$/.exec(req.url ?? "")?.[1];
+      const person = authenticate(req);
+      if (!id || !person || !live || !this.here()) return socket.destroy();
+      const who = { name: person.name, guest: person.id, color: person.color };
+      const stream = live.stream(id, who);
+      if (!stream || !person.streams.has(stream) || live.sockets.has(stream)) return socket.destroy();
+      this.doors.asked(req.socket, true);
+      this.sockets.handleUpgrade(req, socket, head, (ws) => {
+        const stop = () => ws.terminate();
+        const valid = () =>
+          live.stream(id, who) === stream &&
+          person.streams.has(stream) &&
+          authenticate(req) === person &&
+          !!this.here();
+        const channel: WebSocketChannel = {
+          isOpen: () => ws.readyState === ws.OPEN,
+          bufferedAmount: () => ws.bufferedAmount,
+          send(text) {
+            if (ws.bufferedAmount > 8 << 20) {
+              stop();
+              throw Error("Slow connection");
+            }
+            ws.send(text);
+          },
+          onMessage(f) {
+            const receive = (data: Buffer, binary: boolean) => (binary ? stop() : f(data.toString()));
+            ws.on("message", receive);
+            return () => {
+              ws.off("message", receive);
+            };
+          },
+          onOpen: () => () => {},
+          onClose(f) {
+            ws.on("close", f);
+            return () => {
+              ws.off("close", f);
+            };
+          },
+        };
+        const endpoint = new WebSocketEndpoint(channel, (_, body) => {
+          if (!valid()) {
+            stop();
+            return { status: 403, body: null };
+          }
+          if (body.window !== id || typeof body.session !== "string") return { status: 403, body: null };
+          try {
+            const hub = this.here()!;
+            checkFields(
+              openRoute("POST /api/live/steps", this.to.cells),
+              new URL("http://x/api/live/steps"),
+              body,
+              hub,
+            );
+            const result = actAs(
+              who,
+              (rel, how) => checkPath(hub, rel, how),
+              () => live.steps(body, who),
+            );
+            return result instanceof Reply
+              ? { status: result.status, body: result.body as Record<string, unknown> }
+              : { status: 200, body: result };
+          } catch (e) {
+            if (e instanceof HubError)
+              return { status: e.status, body: { id: e.id, error: this.withoutPlaces(e.message) } };
+            return { status: 500, body: null };
+          }
+        });
+        endpoint.onPresence((body) => {
+          if (!valid()) return stop();
+          live.presence(id, stream, body);
+        });
+        live.sockets.set(stream, {
+          close: stop,
+          send: (event) => {
+            if (!valid()) {
+              stop();
+              return true;
+            }
+            if (!canRead(this.here()!, String(event.path))) return true;
+            return endpoint.event(event);
+          },
+        });
+        stream.once("close", stop);
+        ws.on("error", stop);
+        ws.once("close", () => {
+          live.unplug(id, stream);
+          live.sockets.delete(stream);
+          stream.off("close", stop);
+          endpoint.dispose();
+        });
+      });
+    });
+  }
+
   async gateway(req: http.IncomingMessage, res: http.ServerResponse, secret: string) {
     const field = (key: string) => String(req.headers["x-paperboat-" + key] ?? "");
-    const token = Buffer.from(field("gateway"));
     const refuse = () => {
       res.writeHead(403).end();
     };
-    if (
-      req.socket.remoteAddress !== "127.0.0.1" ||
-      token.length !== Buffer.byteLength(secret) ||
-      !timingSafeEqual(token, Buffer.from(secret))
-    )
-      return refuse();
+    if (!trustedGateway(req, secret)) return refuse();
     try {
       if (req.url === "/_paperboat/revoke" && req.method === "POST") {
         let body = "";
@@ -262,9 +377,7 @@ export class Share {
     try {
       const port = portOf(s);
       // 127.0.0.1 and localhost: the near end of an SSH tunnel to here. No name an attacker owns is one of these
-      const hosts = [...new Set([at.name, at.ip, "127.0.0.1", "localhost"])].flatMap((h) =>
-        port === 80 ? [inUrl(h), `${inUrl(h)}:80`] : [`${inUrl(h)}:${port}`],
-      );
+      const hosts = hostsFor(at, port);
       if (!hosts.includes((req.headers.host ?? "").toLowerCase()))
         return send(res, 421, refusal(say("malachite.msg.wrong-host")));
       const read = req.method === "GET" || req.method === "HEAD";
@@ -426,6 +539,19 @@ export function withoutPlaces(root: string, s: string): string {
     .replaceAll(os.homedir(), "~");
 }
 
+function trustedGateway(req: http.IncomingMessage, secret: string) {
+  const token = Buffer.from(String(req.headers["x-paperboat-gateway"] ?? ""));
+  return (
+    req.socket.remoteAddress === "127.0.0.1" &&
+    token.length === Buffer.byteLength(secret) &&
+    timingSafeEqual(token, Buffer.from(secret))
+  );
+}
+
+const hostsFor = (at: ShareTo["at"][number], port: number) =>
+  [...new Set([at.name, at.ip, "127.0.0.1", "localhost"])].flatMap((h) =>
+    port === 80 ? [inUrl(h), `${inUrl(h)}:80`] : [`${inUrl(h)}:${port}`],
+  );
 const portOf = (s: http.Server) => (s.address() as net.AddressInfo | null)?.port ?? 0;
 const inWords = (s: number) =>
   s < 60 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.ceil(s / 60)} minute${s > 60 ? "s" : ""}`;

@@ -459,11 +459,13 @@ export function serve(
     });
     shared = share = new Share(to ?? { at: [], cells: false }, need().hub.root, {
       hello,
+      maxPayload: LIVE_MAX,
       hub: () => cur?.hub,
       isPage: (p) => !!distFile(p),
       answer,
       live,
     });
+    if (gateway) shared.attachGateway(server, gateway);
   }
 
   server.listen(port, "127.0.0.1");

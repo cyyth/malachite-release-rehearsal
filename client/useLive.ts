@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Presence } from "../shared/types.ts";
 import type { NoteData } from "./api.ts";
 import { ask, listen, look, onBack, onWay, refusedAs, wayNow, windowId } from "./connection.ts";
-import { goneBy, sharedHub } from "./guest.ts";
+import { goneBy, guest, sharedHub } from "./guest.ts";
+import { liveSocket } from "./liveSocket.ts";
 import { LiveSession, type Ask } from "./liveSession.ts";
 
 const request: Ask = async (route, body, keepalive) => {
@@ -33,14 +34,24 @@ export function useLive(o: {
   const [people, setPeople] = useState<Presence[]>([]);
   const [, redraw] = useState(0);
   const sessions = useMemo(() => new Map<string, LiveSession>(), [o.hub]);
+  const socket = useMemo(
+    () =>
+      liveSocket(request, () => {
+        for (const session of sessions.values()) session.again();
+      }),
+    [sessions],
+  );
   const path = sharedHub && o.hub ? o.note?.path : undefined;
   const sealed = o.note?.sealed;
   const session = useMemo(() => {
     if (!path || !o.note) return;
     const known = sessions.get(path);
     if (known && !known.status().gone && !known.status().off && known.status().sealed === !!sealed) return known;
-    return new LiveSession({ path, window: windowId, text: o.note.text, ask: request, connected });
-  }, [path, sealed, sessions]);
+    return new LiveSession(
+      { path, window: windowId, text: o.note.text, ask: socket.ask, connected },
+      guest ? socket : undefined,
+    );
+  }, [path, sealed, sessions, socket]);
 
   useEffect(() => {
     if (!sharedHub) return;
@@ -48,7 +59,10 @@ export function useLive(o: {
       for (const s of sessions.values()) s.again();
     };
     const away = () => {
-      if (!connected()) for (const s of sessions.values()) s.away();
+      if (!connected()) {
+        socket.close();
+        for (const s of sessions.values()) s.away();
+      }
     };
     const off = listen((e) => {
       if (e.type === "who") setPeople(e.people);
@@ -67,13 +81,14 @@ export function useLive(o: {
     return () => {
       removeEventListener("offline", offline);
       removeEventListener("pagehide", leave);
+      socket.close();
       off();
       back();
       way();
       for (const s of sessions.values()) void s.close();
       sessions.clear();
     };
-  }, [sessions]);
+  }, [sessions, socket]);
 
   useEffect(() => {
     if (!session) return;

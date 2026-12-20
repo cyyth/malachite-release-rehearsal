@@ -11,8 +11,8 @@ import type http from "node:http";
 import path from "node:path";
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import type { Node } from "prosemirror-model";
-import { OrderedSession, Receipts } from "@paperboatlab/collab/core";
-import { people } from "@paperboatlab/collab/presence";
+import { matchesPosition, OrderedSession, Receipts } from "@paperboatlab/collab/core";
+import { people, TextPresenceRelay } from "@paperboatlab/collab/presence";
 import { applySteps } from "@paperboatlab/collab/rich-text/server";
 import { say } from "../shared/messages.ts";
 import { parse, serialize } from "../shared/noteDocument.ts";
@@ -66,6 +66,7 @@ type Window = {
   seen: number;
   lostAt: number;
 };
+type WriteRequest = { session?: unknown; window?: unknown; path?: unknown; epoch?: unknown; version?: unknown };
 /** A note while windows have it open. */
 type Session = {
   rel: string;
@@ -159,6 +160,47 @@ function withDraft(s: Session, version: number, draft: Part) {
 
 export class Live {
   private windows = new Map<string, Window>();
+  // Each transport expires with the exact authenticated event stream that opened the window.
+  readonly sockets = new Map<
+    http.ServerResponse,
+    { send: (event: Record<string, unknown>) => boolean; close: () => void }
+  >();
+  stream(id: string, who: Who) {
+    const w = this.windows.get(id);
+    return w && same(w.who, who) ? w.res : null;
+  }
+  // Deliver only to other signed-in editors viewing this note. Each socket
+  // checks its own credentials and current read access before sending.
+  private readonly peers = new TextPresenceRelay((scope, event) => {
+    const s = this.sessions.get(scope.document);
+    if (!s || s.order.id !== event.session) return;
+    for (const id of s.scoped) {
+      const other = this.windows.get(id);
+      if (other?.res && other.note === s.rel && other.who && other.who.guest !== scope.actor)
+        this.sockets.get(other.res)?.send(event);
+    }
+  });
+
+  presence(id: string, stream: http.ServerResponse, body: Record<string, unknown>) {
+    const w = this.windows.get(id);
+    if (!w?.who || w.res !== stream || !w.note) return;
+    const s = this.sessions.get(w.note);
+    if (!s?.scoped.has(id) || !canRead(this.need(), s.rel)) return;
+    const { name, color } = w.who;
+    const slot = this.names?.list.indexOf(name) ?? -1;
+    this.peers.receive(
+      s.order,
+      this.scope(w, s.rel),
+      { name, color: color ?? 1 + (Math.max(0, slot) % COLORS) },
+      s.doc.content.size,
+      body,
+    );
+  }
+
+  unplug(id: string, stream: http.ServerResponse) {
+    if (this.windows.get(id)?.res === stream) this.peers.clear(id);
+  }
+
   private sessions = new Map<string, Session>();
   // The last accepted batch for each window and note can outlive both the stream and the note's step log.
   private receipts = new Receipts(LOG_MAX);
@@ -205,6 +247,7 @@ export class Live {
       w.note = null;
       w.notes.clear();
     }
+    this.peers.clear(w.id);
     w.res?.end(); // its stream before this one
     w.res = res;
     w.seen = this.now();
@@ -225,6 +268,7 @@ export class Live {
   drop(who: Who) {
     for (const w of [...this.windows.values()])
       if (same(w.who, who)) {
+        if (w.res) this.sockets.get(w.res)?.close();
         this.leaveAll(w);
         w.res = null;
         this.windows.delete(w.id);
@@ -233,6 +277,7 @@ export class Live {
   }
   /** The window is no longer in `rel`; `gone`: its connection went, it still has the note open. */
   private leaveNote(w: Window, rel: string, gone = false) {
+    this.peers.clear(w.id, rel);
     if (!gone) {
       w.notes.delete(rel);
       if (w.note === rel) w.note = null;
@@ -348,8 +393,9 @@ export class Live {
   private send(w: Window, e: Record<string, unknown>) {
     const res = w.res;
     // a stream that has ended or is gone (the server is closing) is told nothing
-    if (res && !res.writableEnded && !res.destroyed && !res.socket?.destroyed)
-      res.write(`data: ${JSON.stringify(e)}\n\n`);
+    if (!res || res.writableEnded || res.destroyed || res.socket?.destroyed) return;
+    if (e.type === "live-steps" && this.sockets.get(res)?.send(e)) return;
+    res.write(`data: ${JSON.stringify(e)}\n\n`);
   }
 
   // ── what a window asks ──
@@ -439,7 +485,10 @@ export class Live {
     if (!bytes) throw new HubError(say("malachite.msg.file-not-found", { path: rel }), 404);
     if (bytes.length > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
     // a window is in the note it shows, and stays in another note it still has words to send in
-    if (body.shown !== false) w.note = rel;
+    if (body.shown !== false) {
+      if (w.note !== rel) this.peers.clear(w.id);
+      w.note = rel;
+    }
     w.notes.add(rel);
     const text = bytes.toString("utf8");
     if (split(text).props.sealed) {
@@ -598,15 +647,24 @@ export class Live {
 
   /** The window asks for the note to be saved now (Ctrl S): what was typed is written, and a version made of it.
    *  Nothing is lost when it can't be: `saved` says whether the file has it. */
-  save(body: { session?: unknown; window?: unknown; path?: unknown }, who: Who | null) {
+  save(body: WriteRequest, who: Who | null) {
     const w = this.window(body.window, who);
     this.limit(w);
     const s = this.session(w, body.path);
-    if ((s.scoped.has(w.id) || body.session !== undefined) && body.session !== s.order.id)
+    return this.flush(s, w, body);
+  }
+
+  private flush(s: Session, w: Window, body: WriteRequest) {
+    const position = s.order.position;
+    const scoped = s.scoped.has(w.id) || body.epoch !== undefined || body.version !== undefined;
+    if (scoped ? !matchesPosition(position, body) : body.session !== undefined && body.session !== position.session)
       return new Reply(409, { join: true });
     this.write(s.rel);
-    // An outside change may have ended the note.
-    return this.sessions.get(s.rel) === s ? this.saveStatus(s, w) : { saved: false };
+    // The writer can detect an external replacement, keep the old draft
+    // in Versions and advance the epoch without writing the requested text.
+    if (this.sessions.get(s.rel) !== s || !matchesPosition(position, s.order.position))
+      return new Reply(409, { join: true });
+    return { ...(scoped && position), ...this.saveStatus(s, w) };
   }
 
   /** The window is still there: its answer to the server's `alive`. */
@@ -618,12 +676,11 @@ export class Live {
 
   /** The window shows another note, or closes. `closing`: the page is going away; it isn't losing its connection,
    *  and nobody is shown without one for it. */
-  leave(
-    body: { session?: unknown; flush?: unknown; window?: unknown; path?: unknown; closing?: unknown },
-    who: Who | null,
-  ) {
+  leave(body: WriteRequest & { flush?: unknown; closing?: unknown }, who: Who | null) {
     const w = this.window(body.window, who);
     this.limit(w);
+    let result: ReturnType<Live["flush"]> | undefined;
+    if (body.closing && body.flush === true) return new Reply(409, { join: true });
     // the page is going away: it is in no note any more, and nobody is shown without a connection for it
     if (body.closing) {
       this.leaveAll(w);
@@ -633,13 +690,13 @@ export class Live {
       if (body.flush === true) {
         const s = this.session(w, rel);
         if (body.session !== s.order.id) return new Reply(409, { join: true });
-        this.write(rel);
-        if (s.pending.length || s.held) return this.saveStatus(s, w);
+        result = this.flush(s, w, body);
+        if (result instanceof Reply || !result.saved) return result;
       }
       this.leaveNote(w, rel);
     }
     this.tellWho();
-    return body.flush === true ? { saved: true } : {};
+    return result ?? {};
   }
 
   /** Words a window typed where somebody else deleted the paragraph (its steps can't be put on the note any more):
@@ -812,6 +869,9 @@ export class Live {
   private end(s: Session) {
     clearTimeout(s.timer);
     s.timer = undefined;
+    // Departures need the original session and its recipients. Once membership
+    // is gone, a later stream or socket close cannot find this note.
+    for (const id of s.windows) this.peers.clear(id, s.rel);
     this.sessions.delete(s.rel);
     for (const id of s.windows) {
       const w = this.windows.get(id);

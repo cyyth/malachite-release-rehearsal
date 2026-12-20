@@ -94,15 +94,13 @@ export function observeTyping(t: TestContext) {
 type Phase = ReturnType<ReturnType<typeof observeTyping>["cut"]>;
 type Marks = (Letter | undefined)[];
 
-// A stream can disappear between a join and the first edit. Live discards
-// that session. Only an unedited lifetime before the active session can be
-// ignored, and its complete opening must match the preceding disk cut.
-function activeSession(phase: Phase, previous: Phase | undefined, sessions: Set<string>, expected: string) {
+// Losing the last stream flushes the writer and discards its session. A
+// replacement must open the resulting file, even if it too is short-lived.
+function lifetimes(phase: Phase, previous: Phase | undefined, sessions: Set<string>, windows: Map<string, string>) {
   const { opened, failed, decisions, joins, submits } = phase;
   const start = previous?.submits ?? 0;
   const firstJoin = previous?.joins ?? 0;
-  const active = opened.at(-1)?.session;
-  assert.ok(active, "missing or repeated session");
+  assert.ok(opened.length, "missing or repeated session");
   const attempts = [...opened, ...failed].sort((a, b) => a.index - b.index);
   assert.ok(
     failed.every((j) => j.result === undefined) &&
@@ -120,22 +118,15 @@ function activeSession(phase: Phase, previous: Phase | undefined, sessions: Set<
     decisions.length + start === submits && decisions.every((d, i) => d.index === start + i && d.kind),
     "missing or unordered submission",
   );
-  let session = "",
-    cursor = start;
+  assert.equal(opened[0].submitted, start, "submission before first join");
+  const groups: Phase["opened"][] = [];
   for (const [i, j] of opened.entries()) {
     assert.ok(typeof j.session === "string" && j.session, "missing or repeated session");
     assert.ok(j.index > (opened[i - 1]?.index ?? -1), "unordered opening");
-    while (cursor < j.submitted) {
-      const d = decisions[cursor++ - start];
-      assert.ok(
-        d.session === session && (session === active || (d.steps === 0 && d.kind === "current" && d.epoch === 1)),
-        "edit or mixed session before join",
-      );
-    }
-    if (j.session !== session) {
+    if (j.session !== opened[i - 1]?.session) {
       assert.ok(!sessions.has(j.session), "missing or repeated session");
       sessions.add(j.session);
-      session = j.session;
+      groups.push([]);
       assert.equal(j.version, 0, "wrong initial join");
     }
     assert.ok(
@@ -148,19 +139,67 @@ function activeSession(phase: Phase, previous: Phase | undefined, sessions: Set<
         j.by,
       "wrong initial join",
     );
-    if (session !== active || !j.version) {
-      assert.deepEqual(
-        [j.version, j.text, j.doc, j.saved, j.sequence],
-        [0, expected, undefined, true, 0],
-        "wrong initial join",
-      );
-    }
+    // Signing in again can briefly open the note in another tab. Match
+    // that guest to a tracked window. Only tracked windows may write.
+    const name = windows.get(j.window);
+    assert.ok(
+      name === j.by ||
+        (name === undefined &&
+          j.actor &&
+          opened.some(
+            (other) =>
+              other.actor === j.actor &&
+              typeof other.window === "string" &&
+              windows.get(other.window) === j.by &&
+              other.by === j.by,
+          )),
+      "unknown window at join",
+    );
+    if (j.version === 0)
+      assert.deepEqual([j.doc, j.saved, j.sequence, j.why], [undefined, true, 0, undefined], "wrong initial join");
+    groups.at(-1)!.push(j);
   }
-  assert.ok(
-    decisions.slice(cursor - start).every((d) => d.session === active),
-    "mixed sessions",
-  );
-  return opened.filter((j) => j.session === active);
+
+  let cursor = 0;
+  return groups.map((group, i) => {
+    const first = group[0],
+      next = groups[i + 1]?.[0];
+    const end = next?.submitted ?? submits;
+    const calls = decisions.slice(first.submitted - start, end - start);
+    let head = 0;
+    for (const d of calls) {
+      assert.ok(d.session === first.session && d.epoch === first.epoch, "mixed sessions");
+      assert.ok(
+        group.some(
+          (j) =>
+            j.submitted <= d.index &&
+            j.window === d.scope.window &&
+            j.actor === d.scope.actor &&
+            j.path === d.scope.document,
+        ),
+        "unbound writer",
+      );
+      if (d.kind === "accepted") head += d.steps;
+      else if (d.kind === "current") assert.ok(d.steps === 0 && d.version === head, "invalid poll");
+      else
+        assert.ok(
+          d.version >= 0 && d.version < head && (d.kind === "behind" || d.kind === "duplicate" || d.kind === "resync"),
+          "unexplained submission",
+        );
+    }
+    const from = cursor;
+    while (cursor < phase.batches.length && phase.batches[cursor].index < end) cursor++;
+    if (!next) assert.equal(cursor, phase.batches.length, "acceptance after final submission");
+    return {
+      opened: group,
+      decisions: calls,
+      batches: phase.batches.slice(from, cursor),
+      submits: end,
+      // A fresh saved join reads the file. Replay must independently
+      // reproduce these exact bytes before reopen can remap any positions.
+      disk: next ? next.text : phase.disk,
+    };
+  });
 }
 
 type ViewBlock = { type: string; text: string };
@@ -328,18 +367,29 @@ export function replayTyping(
   let expected = original;
   let previous = -1;
   let lastCaret: Caret | undefined;
-  for (const [p, phase] of phases.entries()) {
-    const { batches, disk } = phase;
-    const opened = activeSession(phase, phases[p - 1], sessions, expected);
+  const history = phases.flatMap((phase, i) => lifetimes(phase, phases[i - 1], sessions, windows));
+  for (const [p, phase] of history.entries()) {
+    const { batches, disk, opened } = phase;
     const first = opened[0];
+    assert.equal(first.text, expected, "wrong initial join");
     expected = disk;
     const seen = new Set<string>();
     let version = 0,
       opening = 0;
     function checkJoins(until: number) {
       while (opening < opened.length && opened[opening].submitted <= until) {
+        const prior = opened[opening - 1];
         const j = opened[opening++];
         assert.deepEqual([j.version, j.text], [version, serialize(doc)], "join differs from accepted steps");
+        assert.ok(
+          typeof j.sequence === "number" &&
+            Number.isSafeInteger(j.sequence) &&
+            j.sequence >= (prior?.sequence ?? 0) &&
+            typeof j.saved === "boolean" &&
+            (!j.saved || j.why === undefined) &&
+            (!prior || j.sequence !== prior.sequence || j.saved === (prior.saved && prior.version === version)),
+          "inconsistent saved state",
+        );
         if (j.doc)
           assert.equal(JSON.stringify(j.doc), JSON.stringify(doc.toJSON()), "join differs from accepted model");
         else assert.deepEqual(modelBlocks(parse(j.text)), modelBlocks(doc), "join differs from accepted model");
@@ -437,9 +487,13 @@ export function replayTyping(
       })),
       "missing or inconsistent acceptance",
     );
-    if (p + 1 < phases.length) {
-      const last = letters.at(-1);
-      if (last?.char) lastCaret = caret(doc, last.at + 1);
+    if (p + 1 < history.length) {
+      // An empty lifetime has no new edge. The previous caret was
+      // recorded in the live model before Markdown dropped indentation.
+      if (version) {
+        const last = letters.at(-1)!;
+        lastCaret = last.char ? caret(doc, last.at + 1) : undefined;
+      }
       ({ doc, marks } = reopen(doc, marks, disk));
     }
   }

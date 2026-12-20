@@ -8,7 +8,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
+import { parse } from "../shared/noteDocument.ts";
+import { observeTyping } from "./typing.ts";
 import { Control } from "../server/control.ts";
+import type { LiveTimes } from "../server/live.ts";
 import { serve } from "../server/main.ts";
 import { newCode, readCode, spoken } from "../server/shareCode.ts";
 import { CTRL, END, makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
@@ -18,7 +21,7 @@ const MOD = CTRL === "⌘" ? "Meta" : "Control";
 const NAME = "hub.test";
 const here = skip || (process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it");
 
-async function setup(cells = false, logMax?: number) {
+async function setup(cells = false, live: LiveTimes = {}, httpOnly = false) {
   const tmp = tempDir("mlc-shared-");
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_shared", name: "lab" });
   const file = path.join(hub, "a.md");
@@ -28,7 +31,7 @@ async function setup(cells = false, logMax?: number) {
   fs.writeFileSync(path.join(hub, "page.html"), "<p>hi</p>\n");
   const app = await startApp(hub, {
     tmp,
-    live: { logMax },
+    live,
     share: { at: [{ ip: "127.0.0.2", name: NAME }], cells },
     args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.2`],
   });
@@ -38,6 +41,8 @@ async function setup(cells = false, logMax?: number) {
   /** Someone's browser, signed in, with the note open. */
   const person = async (name: string, at = "?open=a.md") => {
     const page = await (await app.browser.newContext()).newPage();
+    // Tests that delay individual fetches or suppress SSE events also exercise the fallback.
+    if (httpOnly) await page.addInitScript(() => Object.defineProperty(window, "WebSocket", { value: undefined }));
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("response", (r) => {
       if (r.status() >= 400 && r.status() !== 409) refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
@@ -54,6 +59,8 @@ async function setup(cells = false, logMax?: number) {
   };
   return { ...app, hub, file, errors, refused, person, shared: url };
 }
+const httpShare = () => setup(false, undefined, true);
+
 async function at(page: Page, line: string) {
   await page.locator(".pm-doc").getByText(line).click();
   await page.keyboard.press(END);
@@ -62,6 +69,547 @@ const type = (page: Page, text: string) => page.keyboard.type(text, { delay: 10 
 const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
+
+test("a successful flush clears the hidden draft of a reader after switching notes", {
+  skip: here,
+  timeout: 45_000,
+}, async () => {
+  const t = await setup(false, { writeMs: 60_000, retryMs: 60_000 });
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Bo");
+    await b.addInitScript(() => {
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        const reply = await request(...args);
+        if (String(args[0]) === "/api/live/leave" && reply.ok && (await reply.clone().json()).saved === true) {
+          document.documentElement.dataset.flushed = "true";
+          await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+        }
+        return reply;
+      };
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          const data = document.documentElement.dataset;
+          this.addEventListener("message", (e) => {
+            const notice = JSON.parse(e.data);
+            if (notice.path !== "a.md" || !["live-held", "live-saved"].includes(notice.type) || !e.isTrusted) return;
+            e.stopImmediatePropagation();
+            data[notice.type === "live-held" ? "held" : "saved"] = String(notice.sequence);
+            window.addEventListener(
+              notice.type,
+              () => this.dispatchEvent(new MessageEvent("message", { data: e.data })),
+              { once: true },
+            );
+          });
+        }
+      };
+    });
+    await b.reload();
+    await shows(b, "alpha line");
+    const dirty = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await at(a, "alpha line");
+    await a.keyboard.insertText(" first");
+    await shows(b, "alpha line first");
+    fs.chmodSync(t.file, 0o444);
+    await a.keyboard.press(MOD + "+s");
+    await b.locator('html[data-held="1"]').waitFor({ timeout: 5000 });
+    assert.equal(await b.evaluate(dirty), false);
+    fs.chmodSync(t.file, 0o644);
+    await b.locator('.file-row[data-path="Lab notes.md"]').click();
+    await shows(b, "first sample");
+    await b.locator('html[data-saved="2"]').waitFor({ timeout: 5000 });
+    await b.evaluate(() => window.dispatchEvent(new Event("live-held")));
+    await b.waitForFunction(dirty, undefined, { timeout: 5000 });
+    await b.locator('html[data-flushed="true"]').waitFor({ timeout: 5000 });
+    await b.evaluate(() => window.dispatchEvent(new Event("release")));
+    await b.waitForFunction(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })), undefined, {
+      timeout: 5000,
+    });
+    await b.evaluate(() => window.dispatchEvent(new Event("live-saved")));
+    assert.equal(await b.evaluate(dirty), false);
+    assert.equal(fs.readFileSync(t.file, "utf8"), NOTE.replace("alpha line", "alpha line first"));
+    await b.locator('.file-row[data-path="a.md"]').click();
+    await shows(b, "alpha line first");
+    await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(await b.evaluate(dirty), false);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    if (fs.existsSync(t.file)) fs.chmodSync(t.file, 0o644);
+    await t.close();
+  }
+});
+
+test("socket edits in both directions cannot mask a stalled write notification stream", {
+  skip: here,
+  timeout: 65000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Bo");
+    await a.addInitScript(() => {
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          const data = document.documentElement.dataset;
+          const stream = String(Number(data.streams ?? 0) + 1);
+          data.streams = stream;
+          this.addEventListener("message", (e) => {
+            if (data.stall === stream) {
+              e.stopImmediatePropagation();
+              if (JSON.parse(e.data).type === "live-held") data.held = "missed";
+            }
+          });
+        }
+      };
+    });
+    const steps = new Map<Page, number>();
+    const fallback: string[] = [];
+    for (const p of [a, b]) {
+      p.on("websocket", (s) =>
+        s.on("framesent", ({ payload }) => {
+          if (typeof payload === "string" && JSON.parse(payload).route === "steps")
+            steps.set(p, (steps.get(p) ?? 0) + 1);
+        }),
+      );
+      p.on("request", (r) => {
+        if (r.url().endsWith("/api/live/steps")) fallback.push(r.url());
+      });
+      const connected = p.waitForEvent("websocket");
+      await p.reload();
+      await connected;
+      await shows(p, "alpha line");
+    }
+    await at(a, "alpha line");
+    await at(b, "beta line");
+    for (const p of [a, b]) await p.locator(".peer-caret").waitFor({ timeout: 5000 });
+    fs.chmodSync(t.file, 0o444);
+    const stalled = await a.evaluate(() => {
+      const data = document.documentElement.dataset;
+      data.stall = data.streams;
+      return Number(data.stall);
+    });
+    const held = (p: Page) => p.locator(".crumb").getByText("not saved", { exact: true });
+    let alpha = "alpha line",
+      beta = "beta line";
+    // Continue sending in both directions past the silent-stream threshold.
+    // The writer still sees the window's requests, so it cannot detect the loss.
+    for (let i = 0; i < 11; i++) {
+      await a.keyboard.insertText(" a");
+      alpha += " a";
+      await shows(b, alpha);
+      await b.keyboard.insertText(" b");
+      beta += " b";
+      await shows(a, beta);
+      if (!i) {
+        await a.locator('html[data-held="missed"]').waitFor({ timeout: 4000 });
+        await held(b).waitFor({ timeout: 4000 });
+        assert.equal(steps.size, 2);
+        assert.deepEqual(fallback, []);
+      }
+      if (await held(a).count()) break;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    await held(a).waitFor({ timeout: 4000 });
+    assert.ok(Number(await a.locator("html").getAttribute("data-streams")) > stalled);
+    for (const p of [a, b]) assert.ok((steps.get(p) ?? 0) > 1);
+    assert.match((await held(a).getAttribute("title")) ?? "", /read-only/);
+    assert.equal(fs.readFileSync(t.file, "utf8"), NOTE);
+    fs.chmodSync(t.file, 0o644);
+    await a.keyboard.press(MOD + "+s");
+    const expected = NOTE.replace("alpha line", alpha).replace("beta line", beta);
+    await waitForFile(t.file, expected);
+    for (const p of [a, b]) {
+      await p.locator(".crumb").getByText("saved", { exact: true }).waitFor({ timeout: 6000 });
+      await p.reload();
+      await shows(p, alpha);
+      await shows(p, beta);
+    }
+    assert.equal(fs.readFileSync(t.file, "utf8"), expected);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    if (fs.existsSync(t.file)) fs.chmodSync(t.file, 0o644);
+    await t.close();
+  }
+});
+
+test("carets and selection clears reach peers while an edit reply is pending", {
+  skip: here,
+  timeout: 35000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Bo");
+    await a.addInitScript(() => {
+      window.WebSocket = class extends WebSocket {
+        constructor(url: string | URL, options?: string | string[]) {
+          super(url, options);
+          const data = document.documentElement.dataset;
+          this.addEventListener("open", () => {
+            data.connected = "yes";
+          });
+          this.addEventListener("message", (e) => {
+            if (data.hold && JSON.parse(e.data).type === "response") {
+              e.stopImmediatePropagation();
+              data.delayed = "yes";
+              window.addEventListener(
+                "release-edit",
+                () => {
+                  delete data.hold;
+                  this.dispatchEvent(new MessageEvent("message", { data: e.data }));
+                },
+                { once: true },
+              );
+            }
+          });
+        }
+      };
+    });
+    await a.reload();
+    await a.locator("html[data-connected]").waitFor({ timeout: 5000 });
+    await at(a, "alpha line");
+    await b.locator(".peer-caret").waitFor({ timeout: 4000 });
+    await a.evaluate(() => {
+      document.documentElement.dataset.hold = "yes";
+    });
+    await a.keyboard.insertText(" one");
+    await a.locator("html[data-delayed]").waitFor({ timeout: 3000 });
+    await shows(b, "alpha line one");
+    await a.keyboard.insertText(" two");
+    // Only the first insertion has reached the server. The remaining
+    // positions must refer to the document Bo can actually see.
+    await at(a, "beta line");
+    await b.waitForFunction(
+      () => {
+        const p = Array.from(document.querySelectorAll(".pm-doc p")).find((p) => p.textContent === "beta line");
+        const c = document.querySelector(".peer-caret")?.getBoundingClientRect();
+        if (!p || !c) return false;
+        const r = document.createRange();
+        r.selectNodeContents(p);
+        const rect = r.getBoundingClientRect();
+        return Math.abs(c.left - rect.right) < 3 && Math.abs(c.top - rect.top) < 4;
+      },
+      undefined,
+      { timeout: 2500 },
+    );
+    await a.keyboard.press("Shift+ArrowLeft");
+    await b.locator(".peer-selection").first().waitFor({ timeout: 1500 });
+    await a.keyboard.press("ArrowRight");
+    await b.locator(".peer-selection").waitFor({ state: "detached", timeout: 1500 });
+    await a.mouse.move(0, 0);
+    await a.locator(".pm-doc").blur();
+    await b.locator(".peer-layer > *").first().waitFor({ state: "detached", timeout: 1500 });
+    assert.equal(await a.locator("html").getAttribute("data-hold"), "yes");
+    await a.evaluate(() => window.dispatchEvent(new Event("release-edit")));
+    await shows(b, "alpha line one two");
+    await waitForFile(t.file, NOTE.replace("alpha line", "alpha line one two"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("signed-in peers see independent pointers, carets and selections in their own layout", {
+  skip: here,
+  timeout: 65000,
+}, async () => {
+  const t = await setup();
+  try {
+    const middle = "A paragraph about a shared experiment with enough words to wrap across the narrower page.";
+    const note = NOTE.replace("middle line", middle);
+    fs.writeFileSync(t.file, note);
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    const frames: string[] = [];
+    for (const p of [a, b]) {
+      p.setDefaultTimeout(7000);
+      p.on("websocket", (s) =>
+        s.on("framesent", ({ payload }) => {
+          if (typeof payload === "string" && JSON.parse(payload).type === "presence") frames.push(payload);
+        }),
+      );
+      await p.addInitScript(() => {
+        window.WebSocket = class extends WebSocket {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            this.addEventListener("open", () => {
+              const data = document.documentElement.dataset;
+              data.online = String(Number(data.online ?? 0) + 1);
+            });
+            window.addEventListener("break-link", () => this.close(), { once: true });
+          }
+          override send(data: Parameters<WebSocket["send"]>[0]) {
+            if (
+              document.documentElement.dataset.quiet &&
+              typeof data === "string" &&
+              JSON.parse(data).type === "presence"
+            )
+              return;
+            super.send(data);
+          }
+        };
+      });
+      await p.reload();
+      await p.locator("html[data-online]").waitFor();
+      await shows(p, "alpha line");
+    }
+    await a.setViewportSize({ width: 1100, height: 840 });
+    await b.setViewportSize({ width: 750, height: 640 });
+    await b.locator(".livecol").evaluate((el) => ((el as HTMLElement).style.zoom = "1.2"));
+    const endAt = async (p: Page, line: string) => {
+      await p.waitForFunction((text) => {
+        const el = Array.from(document.querySelectorAll(".pm-doc p,.pm-code-src code")).find(
+          (e) => e.textContent === text,
+        );
+        const cursor = document.querySelector(".peer-caret");
+        if (!el || !cursor) return false;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const r = Array.from(range.getClientRects()).at(-1)!,
+          c = cursor.getBoundingClientRect();
+        return Math.abs(c.left - r.right) < 3 && Math.abs(c.top - r.top) < 4;
+      }, line);
+    };
+    const select = async (from: Page, to: Page) => {
+      await from.keyboard.press("Shift+ArrowLeft");
+      await to.locator(".peer-selection").first().waitFor();
+      const colors = await to
+        .locator(".peer-caret,.peer-selection")
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+      assert.equal(new Set(colors).size, 1);
+      await from.keyboard.press("ArrowRight");
+      await to.locator(".peer-selection").waitFor({ state: "detached" });
+    };
+    await at(a, "alpha line");
+    await endAt(b, "alpha line");
+    await select(a, b);
+    await b.locator(".pm-code-src").click();
+    await b.keyboard.press(END);
+    await endAt(a, "1 + 1");
+    await select(b, a);
+    await endAt(a, "1 + 1");
+    const focus = () =>
+      b.evaluate(() => [
+        document.activeElement?.className,
+        getSelection()?.anchorOffset,
+        getSelection()?.focusOffset,
+        document.querySelector(".edit")?.scrollTop,
+      ]);
+    await b.locator(".edit").evaluate((el) => {
+      (el as HTMLElement).style.maxHeight = "190px";
+      el.scrollTop = 70;
+    });
+    const before = await focus();
+    assert.ok(Number(before[3]) > 0);
+    const card = a.locator(".pm-embed");
+    await card.hover();
+    await b.waitForFunction(() => {
+      const target = document.querySelector(".pm-embed")?.getBoundingClientRect(),
+        arrow = document.querySelector('.peer-pointer[data-name="Ada"]')?.getBoundingClientRect();
+      return (
+        target &&
+        arrow &&
+        Math.abs(arrow.left - target.left - target.width / 2) < 4 &&
+        Math.abs(arrow.top - target.top - target.height / 2) < 4
+      );
+    });
+    await endAt(b, "alpha line");
+    assert.deepEqual(await focus(), before);
+    await b.locator(".edit").evaluate((el) => {
+      (el as HTMLElement).style.maxHeight = "";
+      el.scrollTop = 0;
+    });
+    await endAt(b, "alpha line");
+    await b.locator(".pm-doc").getByText(middle).hover();
+    await a.locator('.peer-pointer[data-name="Grace"]').waitFor({ state: "attached" });
+    await endAt(a, "1 + 1");
+    assert.equal(fs.readFileSync(t.file, "utf8"), note);
+    assert.ok(frames.length > 0 && frames.every((f) => f.length < 512 && !f.includes("alpha line")));
+    for (const p of [a, b]) assert.equal(await p.locator(".editor-tab-dirty").count(), 0);
+    await Promise.all([a.keyboard.insertText(" prose"), b.keyboard.insertText(" + 7")]);
+    await waitForFile(t.file, note.replace("alpha line", "alpha line prose").replace("1 + 1", "1 + 1 + 7"));
+    await endAt(a, "1 + 1 + 7");
+    await endAt(b, "alpha line prose");
+    await a.keyboard.press(MOD + "+z");
+    await waitForFile(t.file, note.replace("1 + 1", "1 + 1 + 7"));
+    await endAt(a, "1 + 1 + 7");
+    await a.evaluate(() => window.dispatchEvent(new Event("break-link")));
+    await a.locator('html[data-online="2"]').waitFor();
+    await at(a, "beta line");
+    await endAt(b, "beta line");
+    await select(a, b);
+    await a.evaluate(() => {
+      document.documentElement.dataset.quiet = "yes";
+    });
+    await b.locator(".peer-caret").waitFor({ state: "detached", timeout: 10000 });
+    await a.evaluate(() => {
+      delete document.documentElement.dataset.quiet;
+    });
+    await at(a, middle);
+    await a
+      .locator(".pm-doc")
+      .getByText(middle)
+      .evaluate((el) => {
+        const text = el.firstChild!;
+        getSelection()!.setBaseAndExtent(text, 0, text, text.textContent!.length);
+      });
+    const checkRange = () =>
+      b.waitForFunction((text) => {
+        const paragraph = Array.from(document.querySelectorAll(".pm-doc p")).find((p) => p.textContent === text);
+        if (!paragraph) return false;
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const rects = Array.from(range.getClientRects());
+        const spans = document.querySelectorAll(".peer-selection");
+        return (
+          rects.length >= 2 &&
+          spans.length === rects.length &&
+          rects.every((r, i) => {
+            const mark = spans[i].getBoundingClientRect();
+            return (
+              Math.abs(mark.left - r.left) < 3 && Math.abs(mark.top - r.top) < 3 && Math.abs(mark.right - r.right) < 3
+            );
+          })
+        );
+      }, middle);
+    await checkRange();
+    // Suppress fresh positions so the receiver must map the range through its own edit.
+    await a.evaluate(() => {
+      document.documentElement.dataset.quiet = "yes";
+    });
+    await at(b, "alpha line");
+    await b.keyboard.insertText(" first");
+    await shows(a, "alpha line first");
+    await checkRange();
+    await b.keyboard.press(MOD + "+z");
+    await waitForFile(t.file, note.replace("1 + 1", "1 + 1 + 7"));
+    await checkRange();
+    await a.evaluate(() => {
+      delete document.documentElement.dataset.quiet;
+    });
+    await a.keyboard.press("ArrowRight");
+    await endAt(b, middle);
+    await a.goto(t.shared + "?open=Lab%20notes.md");
+    await b.locator(".peer-layer > *").first().waitFor({ state: "detached", timeout: 3000 });
+    await a.goto(t.shared + "?open=a.md");
+    await at(a, "alpha line");
+    await endAt(b, "alpha line");
+    newCode(t.hub);
+    await b.locator(".peer-layer > *").first().waitFor({ state: "detached", timeout: 5000 });
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("two socket editors converge on prose, fenced code and an embedded card after a lost reply and reopen", {
+  skip: here,
+  timeout: 75000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    const http: string[] = [];
+    for (const p of [a, b]) {
+      p.on("request", (r) => {
+        if (r.url().endsWith("/api/live/steps")) http.push(r.url());
+      });
+      await p.addInitScript(() => {
+        window.WebSocket = class extends WebSocket {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            const data = document.documentElement.dataset;
+            this.addEventListener("open", () => {
+              data.opens = String(Number(data.opens ?? 0) + 1);
+            });
+            this.addEventListener("message", (e) => {
+              const msg = JSON.parse(e.data);
+              if (msg.type === "event" && msg.event.type === "live-steps") data.push = "yes";
+              if (msg.type === "response" && msg.status === 200) {
+                data.accepted = "yes";
+                if (data.lose) {
+                  delete data.lose;
+                  e.stopImmediatePropagation();
+                  this.close();
+                }
+              }
+            });
+          }
+        };
+      });
+      await p.reload();
+      await p.locator("html[data-opens]").waitFor({ timeout: 5000 });
+      await shows(p, "alpha line");
+    }
+    await at(a, "alpha line");
+    const code = async (p: Page) => {
+      await p.locator(".pm-code-src").click();
+      await p.keyboard.press(END);
+    };
+    await code(b);
+    await Promise.all([a.keyboard.insertText(" prose"), b.keyboard.insertText(" + 7")]);
+    for (const p of [a, b]) {
+      await shows(p, "alpha line prose");
+      await p.locator(".pm-code-src").getByText("1 + 1 + 7").waitFor();
+      await p.locator("html[data-accepted]").waitFor({ timeout: 5000 });
+    }
+    await b.keyboard.press(MOD + "+z");
+    const prose = NOTE.replace("alpha line", "alpha line prose");
+    await waitForFile(t.file, prose);
+    await code(a);
+    await code(b);
+    await Promise.all([a.keyboard.insertText(" + 4"), b.keyboard.insertText(" + 8")]);
+    await waitForFile(t.file, (s) => /1 \+ 1 (\+ 4 \+ 8|\+ 8 \+ 4)\n/.test(s));
+    const both = fs.readFileSync(t.file, "utf8");
+    for (const p of [a, b]) {
+      await p.locator(".pm-code-src").getByText(both.split("\n")[9]).waitFor({ timeout: 5000 });
+      await p.locator("html[data-push]").waitFor({ timeout: 5000 });
+    }
+    await b.keyboard.press(MOD + "+z");
+    const one = prose.replace("1 + 1", "1 + 1 + 4");
+    await waitForFile(t.file, one);
+    await a.locator(".pm-embed .runcard").click({ position: { x: 4, y: 4 } });
+    await a.locator(".search.line").waitFor({ timeout: 3000 });
+    await a.keyboard.type("lab notes");
+    await at(b, "beta line");
+    await Promise.all([
+      a
+        .locator(".search.line")
+        .getByRole("option", { name: /^Lab notes/ })
+        .first()
+        .click(),
+      b.keyboard.insertText(" tail"),
+    ]);
+    const card = one.replace("fit.jl", "Lab notes").replace("beta line", "beta line tail");
+    await waitForFile(t.file, card);
+    await b.locator(".pm-embed .notebody").waitFor({ timeout: 5000 });
+    assert.deepEqual(http, []);
+    await at(a, "middle line");
+    await a.evaluate(() => (document.documentElement.dataset.lose = "yes"));
+    await a.keyboard.insertText(" once");
+    await a.locator('html[data-opens="2"]').waitFor({ timeout: 6000 });
+    await shows(b, "middle line once");
+    await at(b, "beta line tail");
+    await b.keyboard.insertText(" later");
+    const final = card.replace("middle line", "middle line once").replace("tail", "tail later");
+    await waitForFile(t.file, final);
+    for (const p of [a, b]) {
+      await shows(p, "beta line tail later");
+      await p.reload();
+      await shows(p, "middle line once");
+      await p.locator(".pm-code-src").getByText("1 + 1 + 4").waitFor();
+      await p.locator(".pm-embed .notebody").waitFor({ timeout: 5000 });
+    }
+    assert.equal(fs.readFileSync(t.file, "utf8"), final);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
 
 test("two people on one note: the other's edit shows as they type, the caret and undo stay one's own", {
   skip: here,
@@ -121,7 +669,7 @@ test("Ctrl Z and Ctrl Shift Z never take another person's words, whatever came i
   skip: here,
   timeout: 120_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
@@ -276,7 +824,7 @@ test("a late join gets empty lines and overtaking edits, and a pending undo goes
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada");
     await at(a, "alpha line");
@@ -324,7 +872,7 @@ test("undoing a replacement around a peer's letter restores the original once", 
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
@@ -360,7 +908,7 @@ test("typing while an older version is being kept reaches the peer and disk", {
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada"),
       b = await t.person("Grace");
@@ -392,7 +940,7 @@ test("typing while an older version is being kept reaches the peer and disk", {
 });
 
 test("the replacement waits for a second keep before showing saved", { skip: here, timeout: 60_000 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     let releaseFirst!: () => void, releaseSecond!: () => void;
     const a = await t.person("Ada"),
@@ -433,7 +981,7 @@ for (const restart of [true, false])
     skip: here,
     timeout: 90_000,
   }, async () => {
-    const t = await setup(false, 1);
+    const t = await setup(false, { logMax: 1 });
     let next: ReturnType<typeof serve> | undefined;
     try {
       const a = await t.browser.newPage();
@@ -532,7 +1080,7 @@ test("an accepted request with a lost reply stays on disk once after the last wi
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const a = await t.person("Ada");
     await a.evaluate(() => {
@@ -630,11 +1178,82 @@ test("people in the bar and Files, Edit source alone and together, follow to ano
   }
 });
 
+test("a Source keystroke made alone can reach Blocks after a peer returns", {
+  skip: here,
+  timeout: 45000,
+}, async (context) => {
+  const capture = observeTyping(context);
+  const t = await httpShare();
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    const ada = await t.person("Ada"),
+      grace = await t.person("Grace");
+    await grace.goto(t.shared + "?open=a.md&mode=source");
+    const locked = grace.locator('.cm-content[aria-readonly="true"]');
+    await locked.waitFor();
+    await grace.locator(".cm-line").nth(3).click();
+    await grace.keyboard.press(END);
+    const source = async () => (await grace.locator(".cm-line").allTextContents()).join("\n");
+    await type(grace, " ");
+    assert.equal(await source(), NOTE);
+
+    // One word attempted over a lock transition. Only g can change the
+    // blank line. Delay its submission until both people share the note again.
+    await ada.locator('.file-row[data-path="Lab notes.md"]').click();
+    await shows(ada, "first sample");
+    await grace.locator('.cm-content:not([aria-readonly="true"])').waitFor();
+    await grace.route("**/api/live/steps", async (r) => {
+      await wait;
+      await r.continue();
+    });
+    const sending = grace.waitForRequest("**/api/live/steps");
+    await type(grace, "g");
+    const request = await sending;
+    const expected = NOTE.replace("alpha line\n\nmiddle line", "alpha line\ng\nmiddle line");
+    assert.equal(await source(), expected);
+    await ada.locator('.file-row[data-path="a.md"]').click();
+    await shows(ada, "middle line");
+    await locked.waitFor();
+    await type(grace, "race1;");
+    assert.equal(await source(), expected);
+    assert.equal(fs.readFileSync(t.file, "utf8"), NOTE);
+    release();
+    await waitForFile(t.file, expected);
+    await ada
+      .locator(".pm-doc")
+      .getByText(/alpha line\s*g\s*middle line/)
+      .waitFor();
+    const model = await ada
+      .locator(".pm-doc")
+      .evaluate((root) =>
+        (root as Element & { pmViewDesc?: { node: import("prosemirror-model").Node } }).pmViewDesc?.node.toJSON(),
+      );
+    assert.deepEqual(model, JSON.parse(JSON.stringify(parse(expected).toJSON())));
+    const { batches } = capture.snapshot(expected);
+    assert.equal(batches.length, 1);
+    const [{ scope, batch, result }] = batches;
+    assert.equal(scope.window, request.postDataJSON().window);
+    assert.deepEqual([batch.version, result.version], [0, 3]);
+    assert.deepEqual(batch.steps, request.postDataJSON().steps);
+    assert.equal(await source(), expected);
+    await grace.reload();
+    await locked.waitFor();
+    assert.equal(await source(), expected);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    release();
+    await t.close();
+  }
+});
+
 test("a read-only source window catches up after losing the final steps and save on an open stream", {
   skip: here,
   timeout: 60_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     const ada = await t.person("Ada"),
       grace = await t.person("Grace");
@@ -885,7 +1504,12 @@ for (const fault of ["file", "folder", "full disk"]) {
       const refused = async (page: Page, act: () => Promise<void>) => {
         const answer = page.waitForResponse("**/api/live/save", { timeout: 5000 });
         await act();
-        assert.deepEqual(await (await answer).json(), { saved: false, why });
+        const response = await answer;
+        const { session, epoch, version } = response.request().postDataJSON();
+        assert.ok(typeof session === "string" && session.length > 0);
+        assert.ok(Number.isInteger(epoch) && epoch > 0);
+        assert.ok(Number.isInteger(version) && version > 0);
+        assert.deepEqual(await response.json(), { session, epoch, version, saved: false, why });
         assert.equal(await held(page), why);
         assert.equal(await page.locator(".toast.failed").count(), 1);
       };
@@ -1057,7 +1681,7 @@ test("a new code signs everybody out: what is typed stays, and is saved once sig
   skip: here,
   timeout: 90_000,
 }, async () => {
-  const t = await setup();
+  const t = await httpShare();
   try {
     // Without an event stream Grace learns of the sign-out on joining the note.
     // Hold that request until she has typed so the dialog can't interrupt her keystrokes.

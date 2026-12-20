@@ -51,6 +51,32 @@ async function readNote(page: Page) {
   });
 }
 
+async function sourceText(page: Page) {
+  // Chromium counts the placeholder <br> inside an empty CodeMirror line
+  // as an extra newline. Preserve exactly the line boundaries in the DOM.
+  return (await page.locator(".cm-content .cm-line").allTextContents()).join("\n");
+}
+
+test("source counts a split word across exactly one blank Markdown line", { skip }, async () => {
+  const tmp = tempDir("mlc-split-");
+  const hub = makeHub(path.join(tmp, "hub"), { id: "h_split", name: "split" });
+  const run = "owner\n\nada26;21;";
+  const note = "# Shared\n\nline one " + run + " last\n";
+  fs.writeFileSync(path.join(hub, "a.md"), note);
+  const app = await startApp(hub, { tmp });
+  try {
+    const page = await app.browser.newPage();
+    await page.goto(app.url + "?open=a.md&mode=source");
+    await page.locator(".cm-content").getByText("ada26;21; last").waitFor({ timeout: 5000 });
+    const shown = await sourceText(page);
+    assert.equal(shown, note);
+    assert.equal(shown.includes("owner\n\n\nada26;21;"), false);
+    assert.equal(shown.split(run).length, 2);
+  } finally {
+    await app.close();
+  }
+});
+
 test("only an exact peer insertion before restart can split a typed word", () => {
   const words = new Map<string, Sample>([
     ["owner9;", { by: "owner", start: 1, end: 4 }],
@@ -234,6 +260,10 @@ async function round(t: TestContext, seed: number) {
     } else await sleep(300);
     return true;
   };
+  // Grace probes the read-only editor. Alone, Source can legitimately change
+  // Markdown structure, which is outside the insertion-only replay below.
+  let probe: Promise<number> | undefined;
+  let restarting = false;
   const step = async (w: Win) => {
     if (await answer(w, false)) return;
     const what = rnd(10);
@@ -247,13 +277,35 @@ async function round(t: TestContext, seed: number) {
       await w.page.keyboard.press(END);
       return;
     }
-    if (what === 3) {
-      await w.page.keyboard.press("Enter");
-      if (source(w.name)) await w.page.keyboard.press("Enter");
+    const reader = !plain && w.name === "grace";
+    if (reader) {
+      // A stale People list can survive a restart until the next stream opens.
+      // Keep navigation and sign-in running while the reader rejoins.
+      if (restarting && phases.length && capture.snapshot("").opened.some((j) => j.by === w.name)) restarting = false;
+      const shared = await w.page.evaluate(
+        () =>
+          !!document.querySelector(".bar .pb-person.here") &&
+          !!document.querySelector('.cm-content[aria-readonly="true"]'),
+      );
+      if (restarting || !shared) {
+        say("grace waits for shared Source");
+        await sleep(rnd(700));
+        return;
+      }
     }
     const word = `${w.name}${++w.n};`; // "ada1;" is in no other word
-    const after = capture.count();
-    await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
+    const type = async () => {
+      if (what === 3) {
+        await w.page.keyboard.press("Enter");
+        if (source(w.name)) await w.page.keyboard.press("Enter");
+      }
+      const after = capture.count();
+      await w.page.keyboard.type(` ${word}`, { delay: 5 + rnd(40) });
+      return after;
+    };
+    const typing = type();
+    if (reader) probe = typing;
+    const after = await typing;
     const there = (await text(w)).includes(word),
       input = await w.page.evaluate(() => {
         const { typed, start, end } = document.documentElement.dataset;
@@ -358,6 +410,12 @@ async function round(t: TestContext, seed: number) {
         await sleep(1000 + rnd(3000));
         if (again && Date.now() > half) {
           again = false;
+          // Never split a read-only probe across two memberships. The Blocks
+          // writers and plain text rounds still type through the entire outage.
+          if (!plain) {
+            restarting = true;
+            await probe;
+          }
           say("the server stops");
           await stop();
           phases.push(capture.cut(fs.readFileSync(file, "utf8")));
@@ -438,6 +496,12 @@ async function round(t: TestContext, seed: number) {
       else views.set(w.name, await readNote(w.page));
     }
     const history = record(now);
+    if (!plain) {
+      assert.ok(probe, "never probed read-only Source");
+      for (const phase of history)
+        for (const { scope } of phase.batches)
+          assert.notEqual(windows.get(scope.window), "grace", "read-only Source submitted an edit");
+    }
     const splits = new Map<string, string>();
     const missing = [...inputOnly].filter((word) => !now.includes(word) && !versions.includes(word));
     let replay: ReturnType<typeof replayTyping> | undefined;
@@ -466,7 +530,8 @@ async function round(t: TestContext, seed: number) {
     assert.deepEqual(gone, [], `seed ${seed}: words in neither the file nor a version`);
     for (const w of wins) {
       const shown = await text(w);
-      for (const run of splits.values()) assert.equal(shown.split(run).length, 2, w.name + " missing " + run);
+      const paragraphs = source(w.name) ? await sourceText(w.page) : shown;
+      for (const run of splits.values()) assert.equal(paragraphs.split(run).length, 2, w.name + " missing " + run);
       for (const word of typed)
         assert.equal(shown.split(word).length, now.split(word).length, w.name + " count of " + word);
       const other = typed.filter((x) => now.includes(x) !== shown.includes(x));
