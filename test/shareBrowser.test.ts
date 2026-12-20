@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
+import { parse } from "../shared/noteDocument.ts";
+import { observeTyping } from "./typing.ts";
 import { Control } from "../server/control.ts";
 import type { LiveTimes } from "../server/live.ts";
 import { serve } from "../server/main.ts";
@@ -1184,6 +1186,77 @@ test("people in the bar and Files, Edit source alone and together, follow to ano
     await shows(a, "Lab notes B");
     assert.deepEqual(t.errors, []);
   } finally {
+    await t.close();
+  }
+});
+
+test("a Source keystroke made alone can reach Blocks after a peer returns", {
+  skip: here,
+  timeout: 45000,
+}, async (context) => {
+  const capture = observeTyping(context);
+  const t = await httpShare();
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    const ada = await t.person("Ada"),
+      grace = await t.person("Grace");
+    await grace.goto(t.shared + "?open=a.md&mode=source");
+    const locked = grace.locator('.cm-content[aria-readonly="true"]');
+    await locked.waitFor();
+    await grace.locator(".cm-line").nth(3).click();
+    await grace.keyboard.press(END);
+    const source = async () => (await grace.locator(".cm-line").allTextContents()).join("\n");
+    await type(grace, " ");
+    assert.equal(await source(), NOTE);
+
+    // One word attempted over a lock transition. Only g can change the
+    // blank line. Delay its submission until both people share the note again.
+    await ada.locator('.file-row[data-path="Lab notes.md"]').click();
+    await shows(ada, "first sample");
+    await grace.locator('.cm-content:not([aria-readonly="true"])').waitFor();
+    await grace.route("**/api/live/steps", async (r) => {
+      await wait;
+      await r.continue();
+    });
+    const sending = grace.waitForRequest("**/api/live/steps");
+    await type(grace, "g");
+    const request = await sending;
+    const expected = NOTE.replace("alpha line\n\nmiddle line", "alpha line\ng\nmiddle line");
+    assert.equal(await source(), expected);
+    await ada.locator('.file-row[data-path="a.md"]').click();
+    await shows(ada, "middle line");
+    await locked.waitFor();
+    await type(grace, "race1;");
+    assert.equal(await source(), expected);
+    assert.equal(fs.readFileSync(t.file, "utf8"), NOTE);
+    release();
+    await waitForFile(t.file, expected);
+    await ada
+      .locator(".pm-doc")
+      .getByText(/alpha line\s*g\s*middle line/)
+      .waitFor();
+    const model = await ada
+      .locator(".pm-doc")
+      .evaluate((root) =>
+        (root as Element & { pmViewDesc?: { node: import("prosemirror-model").Node } }).pmViewDesc?.node.toJSON(),
+      );
+    assert.deepEqual(model, JSON.parse(JSON.stringify(parse(expected).toJSON())));
+    const { batches } = capture.snapshot(expected);
+    assert.equal(batches.length, 1);
+    const [{ scope, batch, result }] = batches;
+    assert.equal(scope.window, request.postDataJSON().window);
+    assert.deepEqual([batch.version, result.version], [0, 3]);
+    assert.deepEqual(batch.steps, request.postDataJSON().steps);
+    assert.equal(await source(), expected);
+    await grace.reload();
+    await locked.waitFor();
+    assert.equal(await source(), expected);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    release();
     await t.close();
   }
 });
