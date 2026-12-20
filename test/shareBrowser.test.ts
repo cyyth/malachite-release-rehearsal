@@ -67,6 +67,177 @@ const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
 
+test("socket edits in both directions cannot mask a stalled write notification stream", {
+  skip: here,
+  timeout: 65000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Bo");
+    await a.addInitScript(() => {
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          const data = document.documentElement.dataset;
+          const stream = String(Number(data.streams ?? 0) + 1);
+          data.streams = stream;
+          this.addEventListener("message", (e) => {
+            if (data.stall === stream) {
+              e.stopImmediatePropagation();
+              if (JSON.parse(e.data).type === "live-held") data.held = "missed";
+            }
+          });
+        }
+      };
+    });
+    const steps = new Map<Page, number>();
+    const fallback: string[] = [];
+    for (const p of [a, b]) {
+      p.on("websocket", (s) =>
+        s.on("framesent", ({ payload }) => {
+          if (typeof payload === "string" && JSON.parse(payload).route === "steps")
+            steps.set(p, (steps.get(p) ?? 0) + 1);
+        }),
+      );
+      p.on("request", (r) => {
+        if (r.url().endsWith("/api/live/steps")) fallback.push(r.url());
+      });
+      const connected = p.waitForEvent("websocket");
+      await p.reload();
+      await connected;
+      await shows(p, "alpha line");
+    }
+    await at(a, "alpha line");
+    await at(b, "beta line");
+    for (const p of [a, b]) await p.locator(".peer-caret").waitFor({ timeout: 5000 });
+    fs.chmodSync(t.file, 0o444);
+    const stalled = await a.evaluate(() => {
+      const data = document.documentElement.dataset;
+      data.stall = data.streams;
+      return Number(data.stall);
+    });
+    const held = (p: Page) => p.locator(".crumb").getByText("not saved", { exact: true });
+    let alpha = "alpha line",
+      beta = "beta line";
+    // Continue sending in both directions past the silent-stream threshold.
+    // The writer still sees the window's requests, so it cannot detect the loss.
+    for (let i = 0; i < 11; i++) {
+      await a.keyboard.insertText(" a");
+      alpha += " a";
+      await shows(b, alpha);
+      await b.keyboard.insertText(" b");
+      beta += " b";
+      await shows(a, beta);
+      if (!i) {
+        await a.locator('html[data-held="missed"]').waitFor({ timeout: 4000 });
+        await held(b).waitFor({ timeout: 4000 });
+        assert.equal(steps.size, 2);
+        assert.deepEqual(fallback, []);
+      }
+      if (await held(a).count()) break;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    await held(a).waitFor({ timeout: 4000 });
+    assert.ok(Number(await a.locator("html").getAttribute("data-streams")) > stalled);
+    for (const p of [a, b]) assert.ok((steps.get(p) ?? 0) > 1);
+    assert.match((await held(a).getAttribute("title")) ?? "", /read-only/);
+    assert.equal(fs.readFileSync(t.file, "utf8"), NOTE);
+    fs.chmodSync(t.file, 0o644);
+    await a.keyboard.press(MOD + "+s");
+    const expected = NOTE.replace("alpha line", alpha).replace("beta line", beta);
+    await waitForFile(t.file, expected);
+    for (const p of [a, b]) {
+      await p.locator(".crumb").getByText("saved", { exact: true }).waitFor({ timeout: 6000 });
+      await p.reload();
+      await shows(p, alpha);
+      await shows(p, beta);
+    }
+    assert.equal(fs.readFileSync(t.file, "utf8"), expected);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    if (fs.existsSync(t.file)) fs.chmodSync(t.file, 0o644);
+    await t.close();
+  }
+});
+
+test("carets and selection clears reach peers while an edit reply is pending", {
+  skip: here,
+  timeout: 35000,
+}, async () => {
+  const t = await setup();
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Bo");
+    await a.addInitScript(() => {
+      window.WebSocket = class extends WebSocket {
+        constructor(url: string | URL, options?: string | string[]) {
+          super(url, options);
+          const data = document.documentElement.dataset;
+          this.addEventListener("open", () => {
+            data.connected = "yes";
+          });
+          this.addEventListener("message", (e) => {
+            if (data.hold && JSON.parse(e.data).type === "response") {
+              e.stopImmediatePropagation();
+              data.delayed = "yes";
+              window.addEventListener(
+                "release-edit",
+                () => {
+                  delete data.hold;
+                  this.dispatchEvent(new MessageEvent("message", { data: e.data }));
+                },
+                { once: true },
+              );
+            }
+          });
+        }
+      };
+    });
+    await a.reload();
+    await a.locator("html[data-connected]").waitFor({ timeout: 5000 });
+    await at(a, "alpha line");
+    await b.locator(".peer-caret").waitFor({ timeout: 4000 });
+    await a.evaluate(() => {
+      document.documentElement.dataset.hold = "yes";
+    });
+    await a.keyboard.insertText(" one");
+    await a.locator("html[data-delayed]").waitFor({ timeout: 3000 });
+    await shows(b, "alpha line one");
+    await a.keyboard.insertText(" two");
+    // Only the first insertion has reached the server. The remaining
+    // positions must refer to the document Bo can actually see.
+    await at(a, "beta line");
+    await b.waitForFunction(
+      () => {
+        const p = Array.from(document.querySelectorAll(".pm-doc p")).find((p) => p.textContent === "beta line");
+        const c = document.querySelector(".peer-caret")?.getBoundingClientRect();
+        if (!p || !c) return false;
+        const r = document.createRange();
+        r.selectNodeContents(p);
+        const rect = r.getBoundingClientRect();
+        return Math.abs(c.left - rect.right) < 3 && Math.abs(c.top - rect.top) < 4;
+      },
+      undefined,
+      { timeout: 2500 },
+    );
+    await a.keyboard.press("Shift+ArrowLeft");
+    await b.locator(".peer-selection").first().waitFor({ timeout: 1500 });
+    await a.keyboard.press("ArrowRight");
+    await b.locator(".peer-selection").waitFor({ state: "detached", timeout: 1500 });
+    await a.mouse.move(0, 0);
+    await a.locator(".pm-doc").blur();
+    await b.locator(".peer-layer > *").first().waitFor({ state: "detached", timeout: 1500 });
+    assert.equal(await a.locator("html").getAttribute("data-hold"), "yes");
+    await a.evaluate(() => window.dispatchEvent(new Event("release-edit")));
+    await shows(b, "alpha line one two");
+    await waitForFile(t.file, NOTE.replace("alpha line", "alpha line one two"));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("signed-in peers see independent pointers, carets and selections in their own layout", {
   skip: here,
   timeout: 65000,

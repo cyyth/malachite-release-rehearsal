@@ -60,7 +60,6 @@ const stream = () => {
 };
 /** An event to the page as if the server had sent it. */
 export const tell = (e: Record<string, unknown>) => {
-  heard = Date.now();
   if (e.type === "alive" && !sharedHub) return;
   if (e.type === "joined") {
     // the browser opens a broken stream again by itself, and what was said between the two is lost
@@ -81,7 +80,14 @@ function openStream() {
   stop = undefined;
   if (!hearing.size) return;
   opened = heard = Date.now();
-  const off = [onServerReplaced(() => void look(), stream()), eventStream(stream())(tell)];
+  const off = [
+    onServerReplaced(() => void look(), stream()),
+    eventStream(stream())((event) => {
+      // Socket edits can continue when the stream carrying write failures stalls.
+      heard = Date.now();
+      tell(event);
+    }),
+  ];
   stop = () => {
     for (const f of off) f();
   };
