@@ -7,7 +7,7 @@ import type { SettingsIO } from "@paperboatlab/ui/workspace";
 export const appBase = typeof document === "undefined" ? "" : (document.documentElement.dataset.base ?? "");
 const said = typeof document === "undefined" ? undefined : document.documentElement.dataset.guest;
 /** Others' page, and whether cells run from it; null: Malachite's own window. */
-export const guest: { cells: boolean } | null = said ? { cells: said === "cells" } : null;
+export const guest: { cells: boolean } | null = said ? { cells: said === "cells" || said === "julia" } : null;
 
 /** Others are on this hub too, here or in the window of the computer that shares it: a change that comes in is
  *  someone's typing, and not this window's to undo. */
@@ -91,6 +91,9 @@ export const guestCommands = (commands: Command[]): Command[] =>
       ]
         .filter((c) => (appBase && c.id === "hub.switch") || !OFF.test(c.id))
         .map((c) => (NO_CELLS && CELL_COMMANDS.test(c.id) ? { ...c, enabled: false, why: NO_CELLS } : c));
+
+export const cellRestriction = (lang: string) =>
+  said === "julia" && lang !== "julia" ? "Only Julia is enabled in this hub." : NO_CELLS;
 
 const KEY = "malachite.guest.settings";
 const kept = (): Record<string, unknown> => {

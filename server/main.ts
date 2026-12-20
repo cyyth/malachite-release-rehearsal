@@ -33,7 +33,7 @@ import { makeRoutes } from "./routes/makeRoutes.ts";
 import { readerRoutes } from "./routes/readerRoutes.ts";
 import { siteRoutes } from "./routes/siteRoutes.ts";
 import type { Who } from "./who.ts";
-import { type Guest, Share, SHARE_HELP, shareArgs, shareTo, type ShareTo, shareWords } from "./share.ts";
+import { type Guest, Share, sharedJulia, SHARE_HELP, shareArgs, shareTo, type ShareTo, shareWords } from "./share.ts";
 import { codeFile, newCode, spoken } from "./shareCode.ts";
 
 export const DEFAULT_PORT = 30474; // Malachite's home port (paperboat/apps.toml); other hubs get --port from the CLI (30500–30599)
@@ -457,7 +457,11 @@ export function serve(
       writeMs,
       ...times,
     });
-    shared = share = new Share(to ?? { at: [], cells: false }, need().hub.root, {
+    // The host grants note execution independently of Julix. A hub file or
+    // browser request cannot turn this on, and an unrelated launch stays closed.
+    const hub = need().hub;
+    const cells = !!gateway && sharedJulia(process.env.PAPERBOAT_SHARE_CELLS, hub);
+    shared = share = new Share(to ?? { at: [], cells }, hub.root, {
       hello,
       maxPayload: LIVE_MAX,
       hub: () => cur?.hub,

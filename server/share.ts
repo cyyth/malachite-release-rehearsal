@@ -29,6 +29,21 @@ import { actAs, type Check } from "./who.ts";
 // ── the address ──
 
 /** What `--share` asks for: where to listen, the port (none: Malachite's own), and whether cells run from there. */
+export function sharedJulia(raw: string | undefined, hub: Pick<Hub, "id" | "root" | "example">) {
+  if (!raw) return false;
+  const policy = JSON.parse(raw);
+  if (
+    policy?.root !== hub.root ||
+    policy.hub !== hub.id ||
+    policy.execute !== "julia" ||
+    hub.example ||
+    Object.keys(policy).some((k) => !["root", "hub", "execute"].includes(k))
+  ) {
+    throw Error("Expected an explicit Julia cell grant for this hub.");
+  }
+  return true;
+}
+
 export type ShareTo = { at: { ip: string; name: string }[]; port?: number; cells: boolean };
 
 const EVERY = "every-network";
@@ -417,6 +432,11 @@ export class Share {
     if (!this.here()) return this.away(req, res);
     // a file of the app's page, or a route by its name: the lists have every one, and what they haven't is refused
     const page = read && url.pathname !== "/events" && !url.pathname.startsWith("/api/") && this.o.isPage(url.pathname);
+    const julia = base && this.to.cells;
+    const session = req.headers["x-paperboat-session-id"];
+    const permit = julia
+      ? () => typeof session === "string" && this.people.gateway.get(session) === person && !!this.here()
+      : undefined;
     const fields = openRoute(page ? "GET page" : `${req.method} ${url.pathname}`, this.to.cells);
     const plain: Guest["plain"] = (r) => ({ ...r, error: this.withoutPlaces(r.error) });
     const guest: Guest = {
@@ -424,12 +444,20 @@ export class Share {
       check: (u, body) => {
         const hub = this.here(); // another one may have opened while the body came
         if (!hub) throw new HubError(say("malachite.msg.share-hub-closed"), 503);
+        if (
+          permit &&
+          (!permit() ||
+            (["/api/ask", "/api/restart", "/api/interrupt"].includes(u.pathname) &&
+              (body as { lang?: unknown })?.lang !== "julia"))
+        ) {
+          throw new HubError(say("malachite.msg.share-cells-off"), 403);
+        }
         checkFields(fields, u, body, hub);
       },
       page: (html) =>
         html.replace(
           /<html\b/,
-          `<html data-guest="${this.to.cells ? "cells" : "no-cells"}"${base ? ` data-base="${base}"` : ""}`,
+          `<html data-guest="${julia ? "julia" : this.to.cells ? "cells" : "no-cells"}"${base ? ` data-base="${base}"` : ""}`,
         ),
       plain,
       listen: () => {
@@ -456,8 +484,11 @@ export class Share {
       const hub = this.here();
       if (hub) checkPath(hub, rel, how);
     };
-    await actAs({ name: person.name, guest: person.id, color: person.color }, check, () =>
-      this.o.answer(req, res, guest),
+    await actAs(
+      { name: person.name, guest: person.id, color: person.color },
+      check,
+      () => this.o.answer(req, res, guest),
+      permit,
     );
   }
   private fail(res: http.ServerResponse, e: unknown) {

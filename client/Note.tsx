@@ -21,7 +21,7 @@ import type { Lang } from "../shared/langs.ts";
 import { cardState } from "../shared/cells.ts";
 import type { Cell, NoteData, Output, Props, Run } from "./api.ts";
 import { webCellHash } from "./cellHash.ts";
-import { NO_CELLS } from "./guest.ts";
+import { cellRestriction } from "./guest.ts";
 
 const PROPS: Record<string, [IconName, string]> = {
   created: ["calendar", "created"],
@@ -219,8 +219,8 @@ function Out({ o }: { o: Output }) {
 export type CodeLook = { settings: EditorSettings; appTheme: "light" | "dark" };
 
 /** At a cell that doesn't run from here (a hub shared without --share-cells, guest.ts), in place of its Run. */
-const NoCells = () => (
-  <span className="nocell" title={NO_CELLS}>
+const NoCells = ({ why }: { why: string }) => (
+  <span className="nocell" title={why}>
     doesn't run from this computer
   </span>
 );
@@ -242,6 +242,7 @@ export function CellView({
   onRun: () => void;
   onStop: () => void;
 }) {
+  const restriction = cellRestriction(cell.lang);
   const busy = run?.state === "running" || run?.state === "queued";
   return (
     <div className={`cell${busy ? " run" : ""}`}>
@@ -262,8 +263,8 @@ export function CellView({
           </span>
         )}
         <span className="row-end">
-          {NO_CELLS ? (
-            <NoCells />
+          {restriction ? (
+            <NoCells why={restriction} />
           ) : busy ? (
             <Key size="sm" icon="debug-stop" onClick={onStop} title="Stop (restarts the session if it doesn't stop)">
               Stop
@@ -337,6 +338,7 @@ export function RunCard({
   look: CodeLook;
   acts: CardActs;
 }) {
+  const restriction = cellRestriction(cell.lang);
   const [src, setSrc] = useState(false);
   const { run, good, state } = cardState(cell, runs, saved),
     file = cell.file!,
@@ -348,7 +350,7 @@ export function RunCard({
     ? "A sealed note's cards keep their outputs"
     : `Run the file in the hub's session (${describe("Ctrl Enter")})`;
   const go = () => {
-    if (!sealed && !cell.big && !NO_CELLS) acts.run(cell);
+    if (!sealed && !cell.big && !restriction) acts.run(cell);
   };
   const pill = {
     fresh: <>cached · {clockTime(run?.ran)}</>,
@@ -397,8 +399,8 @@ export function RunCard({
         </span>
       )}
       <span className="row-end">
-        {cell.big ? null : NO_CELLS ? (
-          <NoCells />
+        {cell.big ? null : restriction ? (
+          <NoCells why={restriction} />
         ) : busy ? (
           <Key
             size="sm"
@@ -438,16 +440,16 @@ export function RunCard({
               label: "Rerun",
               icon: "play",
               shortcut: "Ctrl Enter",
-              disabled: sealed || busy || !!cell.big || !!NO_CELLS,
-              why: NO_CELLS,
+              disabled: sealed || busy || !!cell.big || !!restriction,
+              why: restriction,
               run: go,
             },
             {
               id: "clear",
               label: "Clear output",
               icon: "circle-slash",
-              disabled: sealed || busy || state === "never" || !!NO_CELLS,
-              why: NO_CELLS,
+              disabled: sealed || busy || state === "never" || !!restriction,
+              why: restriction,
               run: () => acts.clear(cell),
             },
           ]}
@@ -509,7 +511,7 @@ export function RunCard({
           <code>
             {run.hash.slice(0, 7)} → {cell.hash.slice(0, 7)}
           </code>
-          {!NO_CELLS && (
+          {!restriction && (
             <span className="row-end">
               <Key size="sm" kind="primary" icon="play" title={runTitle} onClick={go} disabled={sealed}>
                 Rerun
@@ -522,11 +524,11 @@ export function RunCard({
         <div className="rnever">
           <b>Not run yet</b>
           <span>
-            {NO_CELLS
-              ? `${NO_CELLS}.`
+            {restriction
+              ? `${restriction}.`
               : "Run it to see its output here. Malachite keeps the result against the file's text, so the note opens with it next time and knows when the file has changed."}
           </span>
-          {!NO_CELLS && (
+          {!restriction && (
             <Key size="sm" icon="play" title={runTitle} onClick={go} disabled={sealed}>
               Run
             </Key>
