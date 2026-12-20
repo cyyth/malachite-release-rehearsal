@@ -93,6 +93,7 @@ import { useNoteHistory } from "./noteHistory.ts";
 import { useTabActions } from "./tabActions.ts";
 import type { TemplateShelf } from "./templateWords.ts";
 import { TopBar } from "./TopBar.tsx";
+import { useSharedHub, HubPeople } from "@paperboatlab/ui/workspace";
 import { People, discs } from "./People.tsx";
 import { useLive } from "./useLive.ts";
 import { useDraft } from "./useDraft.ts";
@@ -580,6 +581,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // the hub's files as the kit's tree rows: in Important files, no minor one but the open file (and its folders),
   // which says it is hidden there. Never the hub's own .malachite: it is not a file of the user's, and its file may
   // be open (the hub's settings) without the folder ever showing (malachite#476)
+  const sharedView = useSharedHub(appBase ? "malachite" : undefined, current);
   const shownPath = revealed?.path ?? current;
   const entries = useMemo(() => {
     const out: FileEntry[] = [];
@@ -596,7 +598,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
           name: e.name,
           depth,
           kind: e.kind === "dir" ? "folder" : "file",
-          people: present.filter((p) => p.note === e.path).map((p) => p.disc),
+          people: sharedView ? sharedView.files[e.path] : present.filter((p) => p.note === e.path).map((p) => p.disc),
           ...(badge ? { badge } : {}),
           ...(e.icon ? { icon: e.icon } : {}),
         });
@@ -606,7 +608,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     };
     walk(tree, 0);
     return out;
-  }, [tree, hub?.conflicts, allFiles, shownPath, people]);
+  }, [tree, hub?.conflicts, allFiles, shownPath, people, sharedView]);
   // Rename…'s prompt for a note a toctree lists (tocFixes, set once the fixes are made below)
   const renamedRef = useRef<(from: string, to: string) => void>(() => {});
   const shownItems = useMemo(() => (allFiles ? items : items.filter((i) => !i.minor)), [items, allFiles]);
@@ -679,6 +681,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     stopCell,
     switchTo,
   } = useWindowActions({
+    sharedView,
     apps,
     clashed,
     draft,
@@ -703,7 +706,12 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   // Only deliberate file picks follow the preference. Links and tab navigation stay in this hub.
   const pickFile = (path: string, keep = false) => {
     const target = fileClick(path, { apps: registry, self: "malachite", click: shared.otherFiles ?? "preview" });
-    if (appBase && path.toLowerCase().endsWith(".psf"))
+    const url = sharedView?.destination(path);
+    if (url)
+      void settle().then((ok) => {
+        if (ok) location.assign(url);
+      }, fail);
+    else if (appBase && path.toLowerCase().endsWith(".psf"))
       window.open(
         appBase.slice(0, -"malachite".length) + "simplicial/?open=" + encodeURIComponent(path),
         "_blank",
@@ -975,7 +983,13 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
       >
         <Morph app="malachite" label="Malachite" before={settle} />
         <TopBar
-          people={<People people={people} open={open} />}
+          people={
+            sharedView ? (
+              <HubPeople hub={sharedView} open={(path) => pickFile(path, true)} />
+            ) : (
+              <People people={people} open={open} />
+            )
+          }
           {...{
             bar,
             closeHub,
@@ -1156,6 +1170,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
             locked,
             open,
             openApp,
+            sharedView,
             searchItems,
             set,
             setEditor,

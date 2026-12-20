@@ -89,7 +89,7 @@ export const guestCommands = (commands: Command[]): Command[] =>
             ]
           : []),
       ]
-        .filter((c) => !OFF.test(c.id))
+        .filter((c) => (appBase && c.id === "hub.switch") || !OFF.test(c.id))
         .map((c) => (NO_CELLS && CELL_COMMANDS.test(c.id) ? { ...c, enabled: false, why: NO_CELLS } : c));
 
 const KEY = "malachite.guest.settings";

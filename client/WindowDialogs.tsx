@@ -27,6 +27,7 @@ export type WindowDialogsProps = {
   set: ReturnType<typeof useSettings>[1];
   setEditor: (next: EditorSettings) => void;
   shared: SharedSettings;
+  sharedView?: import("@paperboatlab/ui/workspace").SharedHub;
   switchTo: (it: Extract<SwitchItem, { kind: "app" }>) => Promise<number | void>;
   ws: Workspace | null | undefined;
 };
@@ -60,7 +61,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
           <AppSwitcher
             items={switcher}
             example={!!example}
-            labels={Object.fromEntries(apps.map((a) => [a.name, a.label]))}
+            labels={o.sharedView?.labels ?? Object.fromEntries(apps.map((a) => [a.name, a.label]))}
             onClose={() => setSwitcher(null)}
             onApp={(it) => {
               setSwitcher(null);
