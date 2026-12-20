@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fenceAt } from "../shared/cells.ts";
+import { headings } from "../shared/reader/content.ts";
 import { split } from "../shared/frontmatter.ts";
 import { destText, diagramLinks, mdDests, parse, unread } from "./note.ts";
 import { mdTarget } from "../shared/reader/paths.ts";
@@ -37,6 +38,10 @@ export function diagramLabels(svg: string): string[] {
 }
 export type Resolved = { link: string; path: string | null };
 
+// Skip dependency subtrees before reading them, including on incremental walks.
+// Files, history and explicit file operations have their own visibility rules.
+const dependency = (dir: string) => dir.split("/").some((part) => part === "deps" || part === "node_modules");
+
 export class Index {
   private all = new Map<string, Item>();
   /** The paths by a lower-cased name and file name: what `[[x]]` finds without walking every item. */
@@ -56,7 +61,7 @@ export class Index {
   build(found?: (n: number) => void) {
     this.all.clear();
     this.named.clear();
-    const files = this.hub.files();
+    const files = this.hub.files("", dependency);
     found?.(files.length);
     for (const f of files) this.update(f.path, path.join(this.hub.root, f.path)); // the walk stays in the hub
     this.came = false;
@@ -78,6 +83,7 @@ export class Index {
       } else if (had) gone.add(rel);
     };
     for (const rel of changed) {
+      if (dependency(path.posix.dirname(rel))) continue;
       let st: fs.Stats | null = null;
       try {
         st = fs.statSync(this.hub.resolve(rel));
@@ -85,7 +91,7 @@ export class Index {
         /* gone, or outside the hub */
       }
       if (st?.isDirectory()) {
-        const files = this.hub.files(rel),
+        const files = this.hub.files(rel, dependency),
           here = new Set(files.map((f) => f.path));
         for (const p of this.under(rel)) if (!here.has(p)) read(p);
         for (const f of files) {
@@ -118,7 +124,7 @@ export class Index {
     try {
       abs ??= this.hub.resolve(rel);
       st = fs.statSync(abs);
-      if (!st.isFile() || this.hub.ignored(rel)) {
+      if (!st.isFile() || this.hub.ignored(rel) || dependency(path.posix.dirname(rel))) {
         this.delete(rel);
         return null;
       }
@@ -146,6 +152,8 @@ export class Index {
     } else {
       const n = parse(text, name);
       it = { ...base, title: n.title, props: n.props, tags: n.tags, links: n.links, cells: n.cells.length };
+      const sections = headings(n.body).map((h) => h.text);
+      if (sections.length) it.sections = sections;
       if (n.mdLinks.length) it.mdLinks = n.mdLinks;
       const ds = diagramLinks(text).map((l) => path.posix.join(path.posix.dirname(rel), l));
       if (ds.length) it.diagrams = [...new Set(ds)];

@@ -85,6 +85,12 @@ test("run cards: never run, Run and Ctrl Enter, cached, stale, Run all, Clear, s
       /models\/step\.jl[\s\S]*julia[\s\S]*not run/,
     );
     assert.match(await card(one, "fit.py").locator(".chd").innerText(), /fit\.py[\s\S]*python[\s\S]*not run/);
+    const startButtons = card(one, "models/step.jl").getByRole("button", { name: "Run", exact: true });
+    assert.equal(await startButtons.count(), 2);
+    for (const key of await startButtons.all()) {
+      assert.equal(await key.locator("kbd").count(), 0);
+      assert.match((await key.getAttribute("title")) ?? "", /Enter/);
+    }
     await shoot(one, "never");
 
     // Run: the file's text runs; its output below; cached
@@ -131,6 +137,7 @@ test("run cards: never run, Run and Ctrl Enter, cached, stale, Run all, Clear, s
       1,
       "the head's key is Rerun",
     );
+    assert.equal(await card(one, "models/step.jl").getByRole("button", { name: "Rerun", exact: true }).count(), 2);
     await shoot(one, "stale");
 
     // Note › Run all cells runs the cards, in the note's order

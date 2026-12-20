@@ -40,6 +40,7 @@ export type Item = {
   title: string;
   props: Props;
   tags: string[];
+  sections?: string[]; // heading targets for the note and embed pickers
   links: string[]; // as written: [[name]]
   mdLinks?: string[]; // a note's Markdown link and image paths, decoded, from its folder (`mdTarget` finds the file)
   cells: number;

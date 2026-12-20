@@ -756,3 +756,29 @@ test("undo in Files, checked on disk: stamps, a refusal with its reason, what a 
   );
   assert.equal(v.clearTrash(), 1);
 });
+
+test("links stay inside this hub and skip dependencies on build and change", () => {
+  const v = new Hub(tmp());
+  const save = (p: string, text: string) => {
+    const file = path.join(v.root, p);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  save("src/deps/a/guide.md", "# Not a note");
+  save("deps/b.md", "# External package");
+  save("notes/guide.md", "# Intro\n\n## Target\n\n~~~\n## Sample\n~~~\n");
+  save("notes/use.md", "[[guide#Target]]");
+  const outside = tmp();
+  fs.writeFileSync(path.join(outside, "external.md"), "# Outside");
+  fs.symlinkSync(outside, path.join(v.root, "foreign"));
+  const ix = new Index(v);
+  ix.build();
+  assert.deepEqual([...ix.items.keys()].sort(), ["notes/guide.md", "notes/use.md"]);
+  assert.deepEqual(ix.items.get("notes/guide.md")?.sections, ["Intro", "Target"]);
+  save("notes/guide.md", "# Revised");
+  ix.apply(["notes/guide.md", "deps", "src/deps", "src/deps/a/guide.md", "foreign/external.md"]);
+  assert.deepEqual(ix.items.get("notes/guide.md")?.sections, ["Revised"]);
+  assert.equal(ix.items.size, 2);
+  assert.equal(ix.update("deps/b.md"), null);
+  assert.ok(fs.existsSync(path.join(v.root, "deps/b.md")));
+});
