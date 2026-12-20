@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { Control } from "../server/control.ts";
+import type { LiveTimes } from "../server/live.ts";
 import { serve } from "../server/main.ts";
 import { newCode, readCode, spoken } from "../server/shareCode.ts";
 import { CTRL, END, makeHub, skip, startApp, tempDir, waitForFile } from "./browser.ts";
@@ -18,7 +19,7 @@ const MOD = CTRL === "⌘" ? "Meta" : "Control";
 const NAME = "hub.test";
 const here = skip || (process.platform !== "linux" && "only Linux has 127.0.0.2 without being asked for it");
 
-async function setup(cells = false, logMax?: number, httpOnly = false) {
+async function setup(cells = false, live: LiveTimes = {}, httpOnly = false) {
   const tmp = tempDir("mlc-shared-");
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_shared", name: "lab" });
   const file = path.join(hub, "a.md");
@@ -28,7 +29,7 @@ async function setup(cells = false, logMax?: number, httpOnly = false) {
   fs.writeFileSync(path.join(hub, "page.html"), "<p>hi</p>\n");
   const app = await startApp(hub, {
     tmp,
-    live: { logMax },
+    live,
     share: { at: [{ ip: "127.0.0.2", name: NAME }], cells },
     args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.2`],
   });
@@ -66,6 +67,77 @@ const type = (page: Page, text: string) => page.keyboard.type(text, { delay: 10 
 const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
+
+test("a successful flush clears the hidden draft of a reader after switching notes", {
+  skip: here,
+  timeout: 45_000,
+}, async () => {
+  const t = await setup(false, { writeMs: 60_000, retryMs: 60_000 });
+  try {
+    const a = await t.person("Ada"),
+      b = await t.person("Bo");
+    await b.addInitScript(() => {
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        const reply = await request(...args);
+        if (String(args[0]) === "/api/live/leave" && reply.ok && (await reply.clone().json()).saved === true) {
+          document.documentElement.dataset.flushed = "true";
+          await new Promise<void>((done) => window.addEventListener("release", () => done(), { once: true }));
+        }
+        return reply;
+      };
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          const data = document.documentElement.dataset;
+          this.addEventListener("message", (e) => {
+            const notice = JSON.parse(e.data);
+            if (notice.path !== "a.md" || !["live-held", "live-saved"].includes(notice.type) || !e.isTrusted) return;
+            e.stopImmediatePropagation();
+            data[notice.type === "live-held" ? "held" : "saved"] = String(notice.sequence);
+            window.addEventListener(
+              notice.type,
+              () => this.dispatchEvent(new MessageEvent("message", { data: e.data })),
+              { once: true },
+            );
+          });
+        }
+      };
+    });
+    await b.reload();
+    await shows(b, "alpha line");
+    const dirty = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await at(a, "alpha line");
+    await a.keyboard.insertText(" first");
+    await shows(b, "alpha line first");
+    fs.chmodSync(t.file, 0o444);
+    await a.keyboard.press(MOD + "+s");
+    await b.locator('html[data-held="1"]').waitFor({ timeout: 5000 });
+    assert.equal(await b.evaluate(dirty), false);
+    fs.chmodSync(t.file, 0o644);
+    await b.locator('.file-row[data-path="Lab notes.md"]').click();
+    await shows(b, "first sample");
+    await b.locator('html[data-saved="2"]').waitFor({ timeout: 5000 });
+    await b.evaluate(() => window.dispatchEvent(new Event("live-held")));
+    await b.waitForFunction(dirty, undefined, { timeout: 5000 });
+    await b.locator('html[data-flushed="true"]').waitFor({ timeout: 5000 });
+    await b.evaluate(() => window.dispatchEvent(new Event("release")));
+    await b.waitForFunction(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })), undefined, {
+      timeout: 5000,
+    });
+    await b.evaluate(() => window.dispatchEvent(new Event("live-saved")));
+    assert.equal(await b.evaluate(dirty), false);
+    assert.equal(fs.readFileSync(t.file, "utf8"), NOTE.replace("alpha line", "alpha line first"));
+    await b.locator('.file-row[data-path="a.md"]').click();
+    await shows(b, "alpha line first");
+    await b.locator(".crumb").getByText("saved", { exact: true }).waitFor();
+    assert.equal(await b.evaluate(dirty), false);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    if (fs.existsSync(t.file)) fs.chmodSync(t.file, 0o644);
+    await t.close();
+  }
+});
 
 test("socket edits in both directions cannot mask a stalled write notification stream", {
   skip: here,
@@ -907,7 +979,7 @@ for (const restart of [true, false])
     skip: here,
     timeout: 90_000,
   }, async () => {
-    const t = await setup(false, 1);
+    const t = await setup(false, { logMax: 1 });
     let next: ReturnType<typeof serve> | undefined;
     try {
       const a = await t.browser.newPage();

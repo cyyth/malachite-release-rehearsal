@@ -1940,6 +1940,80 @@ test("a write refused when the last window leaves is retried", async () => {
   world.stop();
 });
 
+for (const timing of ["after receipt", "before receipt", "missing", "both late", "new failure"] as const)
+  test(`a reader leaving across a writer retry clears the protected draft: ${timing}`, async (t) => {
+    const world = new World({ writeMs: 60_000, retryMs: 60_000 });
+    t.after(() => world.stop());
+    const a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    a.type(" first", "alpha");
+    await world.tick();
+    assert.deepEqual([b.live.version, b.live.written, b.asks.includes("steps")], [1, 0, false]);
+    const statuses: Head[] = [];
+    const drafts = new Map<string, string>();
+    b.session.subscribe((status) => {
+      statuses.push(status.head);
+      if (status.head === "saved") drafts.delete("a.md");
+      else if (status.why) drafts.set("a.md", b.text);
+    });
+    world.failWrite = true;
+    assert.equal((await a.session.save()).saved, false);
+    const held = b.stream.events.splice(0).find((e) => e.type === "live-held");
+    assert.equal(held?.sequence, 1);
+    assert.ok(held);
+    const response = gate();
+    world.failWrite = false;
+    b.delay = { route: "leave", until: response.promise };
+    const leaving = b.session.part();
+    await turn();
+    const saved = b.stream.events.splice(0).find((e) => e.type === "live-saved");
+    assert.ok(saved);
+    assert.equal(saved.sequence, 2);
+    assert.equal(world.file, b.text);
+    const first = b.text;
+    if (timing !== "both late") {
+      b.session.event(held);
+      assert.equal(drafts.get("a.md"), first);
+    }
+    if (timing === "before receipt") b.session.event(saved);
+    if (timing === "new failure") {
+      await world.tick();
+      a.type(" second", "beta");
+      await world.tick();
+      world.failWrite = true;
+      assert.equal((await a.session.save()).saved, false);
+    }
+    response.resolve();
+    await leaving;
+    if (timing === "both late") b.session.event(held);
+    if (timing !== "missing" && timing !== "before receipt") b.session.event(saved);
+    await world.tick();
+    if (timing === "new failure") {
+      assert.equal(world.file, first);
+      assert.deepEqual([b.head, b.live.version, b.text], ["not saved", 2, a.text]);
+      assert.ok(!statuses.includes("saved"));
+      world.failWrite = false;
+      assert.equal((await a.session.save()).saved, true);
+      await world.tick();
+    }
+    assert.equal(b.head, "saved");
+    assert.equal(b.status.why, undefined);
+    assert.equal(b.live.written, b.live.version);
+    assert.equal(statuses.at(-1), "saved");
+    assert.equal(drafts.size, 0);
+    assert.equal(b.asks.at(-1), "leave");
+    assert.equal(world.file, a.text);
+    assert.deepEqual(
+      world.written.map((w) => w.text),
+      timing === "new failure" ? [first, a.text] : [first],
+    );
+    assert.deepEqual(world.rescued, []);
+    const fresh = world.open("Cy", "win-cy-00003");
+    await world.tick();
+    assert.deepEqual([fresh.text, fresh.head], [world.file, "saved"]);
+  });
+
 test("a failed leave flush stays subscribed and a late failure cannot undo the retry", async (t) => {
   const world = new World({ writeMs: 60_000 }),
     a = world.open("Ada", "win-ada-0001"),
