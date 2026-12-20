@@ -21,6 +21,7 @@ import { useDialogs, useLayout, useTabs } from "./state/context.tsx";
 import type { Draft } from "./useDraft.ts";
 
 export type WindowActionsOf = {
+  sharedView?: import("@paperboatlab/ui/workspace").SharedHub;
   apps: RegistryApp[];
   clashed: (path: string) => boolean;
   draft: RefObject<Draft | null>;
@@ -110,6 +111,7 @@ export function useWindowActions(o: WindowActionsOf) {
     focusFiles();
   };
   const openSwitcher = () => {
+    if (o.sharedView) return setSwitcher(o.sharedView.targets);
     if (ws)
       void api
         .sessions()
@@ -119,11 +121,15 @@ export function useWindowActions(o: WindowActionsOf) {
   /** What is typed saved first (Switch app…, Back through a morph); a save that didn't go through stays here. */
   const settle = () => saveAll();
   const switchTo = (it: Extract<SwitchItem, { kind: "app" }>) =>
-    openInApp(
-      { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file },
-      async () => ({ url: it.url }),
-      { mode: shared.open, before: settle, path: "" },
-    ).catch(fail);
+    o.sharedView
+      ? settle().then((ok) => {
+          if (ok) location.assign(it.url);
+        })
+      : openInApp(
+          { app: it.app, label: apps.find((a) => a.name === it.app)?.label ?? it.app, file: it.file },
+          async () => ({ url: it.url }),
+          { mode: shared.open, before: settle, path: "" },
+        ).catch(fail);
   /** The installed app that opens a file, if another does. */
   const appFor = (p: string) => {
     const o = ownerOf(p);
