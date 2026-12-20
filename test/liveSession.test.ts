@@ -2092,6 +2092,121 @@ async function typingPair(t: TestContext) {
   return { world, ada, owner, initial, capture, keys, samples, windows, type, move, send, post, deliver };
 }
 
+test("replay verifies edited lifetimes and an empty rejoin between two writers after restart", async (t) => {
+  const { world, initial, capture, keys, windows, owner, ada, send, move } = await typingPair(t);
+  await send(owner, 1, " owner1;");
+  for (const w of world.wins) w.offline();
+  world.live.close();
+  world.stop();
+  const first = capture.cut(world.file);
+  world.live = world.make({ writeMs: 60_000 });
+  const reconnect = async (w: Win) => {
+    w.stream = new Stream();
+    world.live.open(w.stream as unknown as http.ServerResponse, w.id, w.who);
+    w.back();
+    await world.tick();
+  };
+  await reconnect(owner);
+  move(owner, "owner1;");
+  for (const part of [" ow", "ne", "r", "2", ";"]) await send(owner, 2, part);
+  assert.equal(world.file, first.disk);
+  owner.offline();
+  world.live.closed(owner.stream as unknown as http.ServerResponse);
+  const written = first.disk.replace("owner1;", "owner1; owner2;");
+  assert.equal(world.file, written);
+
+  // The next stream drops after reading the saved file, before any edit.
+  const short = new Stream() as unknown as http.ServerResponse;
+  const tab = "win-ada-signin";
+  world.live.open(short, tab, ada.who);
+  world.live.join({ window: tab, path: "a.md", scoped: true }, ada.who);
+  world.live.closed(short);
+  await reconnect(ada);
+  move(ada, "owner2;");
+  await send(ada, 1, " ada1;");
+  world.live.join({ window: ada.id, path: "a.md", scoped: true }, ada.who);
+  await ada.session.save();
+  world.live.join({ window: ada.id, path: "a.md", scoped: true }, ada.who);
+  const last = capture.cut(world.file);
+  assert.deepEqual(
+    last.opened.map((j) => [j.submitted, j.version, j.saved, j.sequence]),
+    [
+      [1, 0, true, 0],
+      [6, 0, true, 0],
+      [6, 0, true, 0],
+      [7, 6, false, 0],
+      [7, 6, true, 1],
+    ],
+  );
+  assert.equal(last.disk, written.replace("owner2;", "owner2; ada1;"));
+  const prove = (trace: typeof last) => replayTyping(world.root, initial, [first, trace], keys, windows, () => {}).doc;
+  assert.equal(serialize(prove(last)), last.disk);
+  // Keep the final file intact. Each of these breaks the intervening proof.
+  const reject = (change: (trace: typeof last) => void, reason: RegExp) => {
+    const trace = structuredClone(last);
+    change(trace);
+    assert.throws(() => prove(trace), reason);
+  };
+  reject((p) => p.opened.splice(1, 1), /missing or unordered join/);
+  reject((p) => {
+    p.opened[1].text = first.disk;
+  }, /reproduce the file/);
+  reject((p) => {
+    p.opened[2].text += " ";
+  }, /reproduce the file/);
+  reject((p) => {
+    p.opened[1].saved = false;
+  }, /wrong initial join/);
+  reject((p) => {
+    p.opened[1].sequence = 1;
+  }, /wrong initial join/);
+  reject((p) => {
+    p.opened[1].version = 1;
+  }, /wrong initial join/);
+  reject((p) => {
+    p.opened[2].session = p.opened[0].session;
+  }, /repeated session/);
+  reject((p) => {
+    p.opened[1].submitted--;
+  }, /mixed sessions/);
+  reject((p) => {
+    p.opened[1].actor = "other-guest";
+  }, /unknown window/);
+  reject((p) => {
+    p.opened[1].by = "owner";
+  }, /unknown window/);
+  reject((p) => {
+    p.opened[3].version--;
+  }, /join differs/);
+  reject((p) => {
+    p.opened[4].sequence = 0;
+  }, /inconsistent saved state/);
+  reject((p) => {
+    p.decisions[0].session = p.opened[2].session;
+  }, /mixed sessions/);
+  reject((p) => {
+    p.decisions[0].kind = "duplicate";
+  }, /unexplained submission/);
+  reject((p) => {
+    p.decisions.splice(2, 1);
+  }, /missing or unordered submission/);
+  reject((p) => {
+    p.batches[0].batch.session = p.opened[2].session;
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches[2].batch.version--;
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches.splice(2, 1);
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches.splice(2, 0, p.batches[1]);
+  }, /discontinuous/);
+  reject((p) => {
+    p.batches[4].batch.batch = p.batches[0].batch.batch;
+  }, /duplicate or empty/);
+});
+
 test("a whole peer batch can move pending typing over Enter and into the new paragraph", async (t) => {
   const { world, ada, owner, initial, capture, keys, samples, windows, type, post, deliver } = await typingPair(t);
   owner.session.apply(owner.session.state.tr.split(71, 1, [{ type: schema.nodes.paragraph }]));
