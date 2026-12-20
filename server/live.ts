@@ -12,7 +12,7 @@ import path from "node:path";
 import { writeWhole } from "@paperboatlab/ui/write-server";
 import type { Node } from "prosemirror-model";
 import { OrderedSession, Receipts } from "@paperboatlab/collab/core";
-import { people, textPresence, type TextPresence } from "@paperboatlab/collab/presence";
+import { people, TextPresenceRelay } from "@paperboatlab/collab/presence";
 import { applySteps } from "@paperboatlab/collab/rich-text/server";
 import { say } from "../shared/messages.ts";
 import { parse, serialize } from "../shared/noteDocument.ts";
@@ -62,7 +62,6 @@ type Window = {
   note: string | null;
   /** The notes it is in: the one it shows, and any whose words it still has to send. */
   notes: Set<string>;
-  sharing?: string;
   /** When it last sent anything. */
   seen: number;
   lostAt: number;
@@ -169,59 +168,36 @@ export class Live {
     const w = this.windows.get(id);
     return w && same(w.who, who) ? w.res : null;
   }
-  /** Only the socket's authenticated, visible document can supply positions. */
+  // Deliver only to other signed-in editors viewing this note. Each socket
+  // checks its own credentials and current read access before sending.
+  private readonly peers = new TextPresenceRelay((scope, event) => {
+    const s = this.sessions.get(scope.document);
+    if (!s || s.order.id !== event.session) return;
+    for (const id of s.scoped) {
+      const other = this.windows.get(id);
+      if (other?.res && other.note === s.rel && other.who && other.who.guest !== scope.actor)
+        this.sockets.get(other.res)?.send(event);
+    }
+  });
+
   presence(id: string, stream: http.ServerResponse, body: Record<string, unknown>) {
     const w = this.windows.get(id);
-    if (!w?.who || w.res !== stream || !w.note || body.path !== w.note) return;
+    if (!w?.who || w.res !== stream || !w.note) return;
     const s = this.sessions.get(w.note);
-    if (
-      !s?.scoped.has(id) ||
-      body.session !== s.order.id ||
-      body.epoch !== s.order.epoch ||
-      body.version !== s.order.version ||
-      !canRead(this.need(), s.rel)
-    )
-      return;
-    const value = textPresence(body, s.doc.content.size);
-    if (!value) return;
-    if (!value.pointer && !value.selection) this.clearPresence(w);
-    else {
-      w.sharing = s.rel;
-      this.broadcastPresence(w, s, value);
-    }
+    if (!s?.scoped.has(id) || !canRead(this.need(), s.rel)) return;
+    const { name, color } = w.who;
+    const slot = this.names?.list.indexOf(name) ?? -1;
+    this.peers.receive(
+      s.order,
+      this.scope(w, s.rel),
+      { name, color: color ?? 1 + (Math.max(0, slot) % COLORS) },
+      s.doc.content.size,
+      body,
+    );
   }
 
   unplug(id: string, stream: http.ServerResponse) {
-    const w = this.windows.get(id);
-    if (w?.res === stream) this.clearPresence(w);
-  }
-
-  private clearPresence(w: Window) {
-    if (!w.sharing) return;
-    const s = this.sessions.get(w.sharing);
-    w.sharing = undefined;
-    if (s) this.broadcastPresence(w, s, null);
-  }
-
-  private broadcastPresence(w: Window, s: Session, value: TextPresence | null) {
-    if (!w.who) return;
-    const { name, color } = w.who;
-    const slot = this.names?.list.indexOf(name) ?? -1;
-    const event = {
-      type: "live-presence",
-      path: s.rel,
-      session: s.order.id,
-      epoch: s.order.epoch,
-      version: s.order.version,
-      by: w.id,
-      name,
-      color: color ?? 1 + (Math.max(0, slot) % COLORS),
-      value,
-    };
-    for (const id of s.scoped) {
-      const other = this.windows.get(id);
-      if (other?.res && other.note === s.rel && !same(w.who, other.who)) this.sockets.get(other.res)?.send(event);
-    }
+    if (this.windows.get(id)?.res === stream) this.peers.clear(id);
   }
 
   private sessions = new Map<string, Session>();
@@ -270,7 +246,7 @@ export class Live {
       w.note = null;
       w.notes.clear();
     }
-    this.clearPresence(w);
+    this.peers.clear(w.id);
     w.res?.end(); // its stream before this one
     w.res = res;
     w.seen = this.now();
@@ -300,7 +276,7 @@ export class Live {
   }
   /** The window is no longer in `rel`; `gone`: its connection went, it still has the note open. */
   private leaveNote(w: Window, rel: string, gone = false) {
-    if (w.sharing === rel) this.clearPresence(w);
+    this.peers.clear(w.id, rel);
     if (!gone) {
       w.notes.delete(rel);
       if (w.note === rel) w.note = null;
@@ -509,7 +485,7 @@ export class Live {
     if (bytes.length > NOTE_MAX) throw new HubError(say("malachite.msg.too-large"), 413);
     // a window is in the note it shows, and stays in another note it still has words to send in
     if (body.shown !== false) {
-      if (w.note !== rel) this.clearPresence(w);
+      if (w.note !== rel) this.peers.clear(w.id);
       w.note = rel;
     }
     w.notes.add(rel);

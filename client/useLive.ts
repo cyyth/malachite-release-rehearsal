@@ -5,7 +5,7 @@ import type { Presence } from "../shared/types.ts";
 import type { NoteData } from "./api.ts";
 import { ask, listen, look, onBack, onWay, refusedAs, wayNow, windowId } from "./connection.ts";
 import { goneBy, guest, sharedHub } from "./guest.ts";
-import { LiveSocket } from "./liveSocket.ts";
+import { liveSocket } from "./liveSocket.ts";
 import { LiveSession, type Ask } from "./liveSession.ts";
 
 const request: Ask = async (route, body, keepalive) => {
@@ -36,7 +36,7 @@ export function useLive(o: {
   const sessions = useMemo(() => new Map<string, LiveSession>(), [o.hub]);
   const socket = useMemo(
     () =>
-      new LiveSocket(request, () => {
+      liveSocket(request, () => {
         for (const session of sessions.values()) session.again();
       }),
     [sessions],

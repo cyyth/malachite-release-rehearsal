@@ -231,6 +231,7 @@ export class Share {
           !!this.here();
         const channel: WebSocketChannel = {
           isOpen: () => ws.readyState === ws.OPEN,
+          bufferedAmount: () => ws.bufferedAmount,
           send(text) {
             if (ws.bufferedAmount > 8 << 20) {
               stop();
@@ -292,7 +293,6 @@ export class Share {
               stop();
               return true;
             }
-            if (event.type === "live-presence" && ws.bufferedAmount > 64 * 1024) return true;
             if (!canRead(this.here()!, String(event.path))) return true;
             return endpoint.event(event);
           },
