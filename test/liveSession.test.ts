@@ -886,6 +886,97 @@ test("the server can't write the file: nothing is lost, the status says so, and 
   world.stop();
 });
 
+for (const outcome of ["retry", "new failure", "new success", "restart after failure"] as const)
+  test(`rejoin supersedes the delayed Save after a peer's ${outcome}`, async (t) => {
+    const world = new World({ writeMs: 60_000, retryMs: 60_000 });
+    t.after(() => world.stop());
+    const a = world.open("Ada", "win-ada-0001"),
+      b = world.open("Bo", "win-bo-0002");
+    await world.tick();
+    a.type(" first", "alpha");
+    await world.tick();
+    const first = a.text,
+      response = gate();
+    world.failWrite = outcome === "retry";
+    a.delay = { route: "save", until: response.promise };
+    const old = a.session.save();
+    await turn();
+    assert.equal(world.file, world.failWrite ? NOTE : first);
+    a.offline();
+    await world.tick();
+    if (outcome !== "retry") {
+      b.type(" second", "beta");
+      await world.tick();
+    }
+    const version = outcome === "retry" ? 1 : 2,
+      held = outcome === "new failure" || outcome === "restart after failure";
+    world.failWrite = held;
+    assert.equal((await b.session.save()).saved, !held);
+    await world.tick();
+    assert.equal(a.live.written, 0);
+    a.back();
+    await world.tick();
+    assert.equal(a.text, b.text);
+    assert.deepEqual(
+      [a.live.version, a.live.written, a.head],
+      [version, held ? 0 : version, held ? "not saved" : "saved"],
+    );
+    const latest = a.status;
+    assert.equal(latest.why, held ? "the disk is full" : undefined);
+    const changes: LiveStatus[] = [];
+    const unsubscribe = a.session.subscribe((status) => changes.push(status));
+    response.resolve();
+    const result = await old;
+    await world.tick();
+    unsubscribe();
+    assert.deepEqual(changes, [], "the old reply cannot mark a draft dirty or clear a newer failure");
+    assert.equal(result.why, latest.why);
+    assert.equal(result.saved, outcome === "retry");
+    assert.deepEqual(a.status, latest);
+    assert.equal(a.live.written, held ? 0 : version);
+    assert.equal(world.file, held ? first : b.text);
+    await a.session.part();
+    if (held) assert.ok(!a.asks.includes("leave"));
+    if (outcome === "restart after failure") {
+      const draft = a.text;
+      a.offline();
+      b.offline();
+      world.stop();
+      world.live = world.make({ writeMs: 60_000, retryMs: 60_000 });
+      world.live.open(a.stream as unknown as http.ServerResponse, a.id, a.who);
+      world.failKeep = true;
+      a.back();
+      await world.tick();
+      assert.deepEqual([a.head, a.session.pending, world.file], ["not saved", true, first]);
+      assert.ok(!a.asks.includes("leave"));
+      world.failKeep = false;
+      await world.tick();
+      assert.deepEqual(world.rescued, [{ text: draft, by: a.who }]);
+      assert.equal(a.asks.at(-1), "leave");
+      const fresh = world.open("Cy", "win-cy-00003");
+      await world.tick();
+      assert.deepEqual([fresh.text, fresh.head, world.file], [first, "saved", first]);
+      return;
+    }
+    if (held) {
+      world.failWrite = false;
+      assert.equal((await b.session.save()).saved, true);
+      await world.tick();
+    }
+    assert.equal(a.asks.at(-1), "leave");
+    assert.equal(a.live.written, version);
+    assert.equal(world.file, b.text);
+    assert.deepEqual(
+      world.written.map((w) => w.text),
+      outcome === "retry" ? [first] : [first, b.text],
+    );
+    assert.deepEqual(world.rescued, []);
+    const fresh = world.open("Cy", "win-cy-00003");
+    await world.tick();
+    assert.equal(fresh.text, world.file);
+    assert.equal(fresh.head, "saved");
+  });
+
 test("a write on the event stream overtakes an older join or Save answer", async () => {
   const path = "a.md";
   const position = { session: "one", epoch: 1, version: 1 };
