@@ -552,6 +552,14 @@ figure.media.img figcaption { margin-top: 6px; font-size: var(--size-2xs); color
 .pm-doc .pm-lpen:hover { color: var(--text); background: var(--line); }
 /* Blocks' handles: the block's kind glyph in the margin is its handle; picked up, a small raised plate */
 .pm-editor { position: relative; }
+.peer-layer { position: absolute; inset: 0; overflow: clip; pointer-events: none; user-select: none; z-index: 3; }
+.peer-layer > span { position: absolute; pointer-events: none; }
+.peer-selection { background: currentColor; opacity: .24; }
+.peer-caret { width: 2px; min-height: 1em; background: currentColor; }
+.peer-caret::before { content: ""; position: absolute; top: 0; left: -2px; width: 6px; height: 4px; background: currentColor; border-radius: 2px; }
+.peer-pointer { width: 13px; height: 17px; filter: drop-shadow(0 1px 1px var(--surface)); }
+.peer-pointer::before { content: ""; position: absolute; width: 13px; height: 17px; background: currentColor; clip-path: polygon(0 0, 100% 65%, 52% 68%, 24% 100%); }
+.peer-pointer::after { content: attr(data-name); position: absolute; left: 10px; top: 13px; max-width: 13em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--surface-raised); border: 1px solid currentColor; padding: 1px 5px; border-radius: var(--radius-sm); font: 600 var(--size-xs) var(--font-sans); }
 .pm-handle { all: unset; position: absolute; z-index: 5; box-sizing: border-box; min-width: 26px; height: 22px; padding: 0 3px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); color: var(--text-muted); cursor: grab; touch-action: none; }
 .pm-handle .pb-icon { width: 14px; height: 14px; }
 .pm-handle .pm-glyph { font: 600 10.5px/1 var(--font-mono); letter-spacing: -.02em; }

@@ -281,6 +281,10 @@ export class Share {
             return { status: 500, body: null };
           }
         });
+        endpoint.onPresence((body) => {
+          if (!valid()) return stop();
+          live.presence(id, stream, body);
+        });
         live.sockets.set(stream, {
           close: stop,
           send: (event) => {
@@ -288,6 +292,7 @@ export class Share {
               stop();
               return true;
             }
+            if (event.type === "live-presence" && ws.bufferedAmount > 64 * 1024) return true;
             if (!canRead(this.here()!, String(event.path))) return true;
             return endpoint.event(event);
           },
@@ -295,6 +300,7 @@ export class Share {
         stream.once("close", stop);
         ws.on("error", stop);
         ws.once("close", () => {
+          live.unplug(id, stream);
           live.sockets.delete(stream);
           stream.off("close", stop);
           endpoint.dispose();

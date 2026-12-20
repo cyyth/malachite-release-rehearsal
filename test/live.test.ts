@@ -227,6 +227,84 @@ async function shared(live: LiveTimes = {}, people?: string[]) {
   };
 }
 
+test("presence is ephemeral and scoped to the signed-in window's current note and version", {
+  skip,
+  timeout: 15000,
+}, async () => {
+  const t = await shared();
+  const links: WebSocket[] = [];
+  try {
+    const ada = await t.window("Ada", "ada-window-1"),
+      bo = await t.window("Bo", "bo-window-1");
+    const join = { path: "a.md", scoped: true };
+    const { session } = (await ada.post("join", join)).json;
+    await bo.post("join", join);
+    const before = await t.versions();
+    for (const w of [ada, bo]) {
+      const ws = new WebSocket(t.there.replace("http:", "ws:") + "/api/live/socket?window=" + w.id, {
+        headers: { cookie: w.cookie!, origin: t.there },
+      });
+      links.push(ws);
+      await once(ws, "open");
+    }
+    const [sender, recipient] = links;
+    const events: Heard[] = [];
+    recipient.on("message", (raw) => {
+      const { event } = JSON.parse(String(raw));
+      if (event?.type === "live-presence") events.push(event);
+    });
+    const data = { selection: { head: 4, anchor: 2 }, pointer: { pos: 6 } };
+    const send = (changes: Heard = {}) =>
+      sender.send(
+        JSON.stringify({
+          type: "presence",
+          body: { ...data, path: "a.md", session, epoch: 1, version: 0, ...changes },
+        }),
+      );
+    for (const invalid of [
+      { path: "b.md" },
+      { session: "stale" },
+      { epoch: 2 },
+      { version: 1 },
+      { pointer: { pos: 5000 } },
+    ])
+      send(invalid);
+    send({ name: "Bo", by: bo.id, color: 999, pointer: { pos: 6, secret: "extra" } });
+    await until(() => events.length > 0);
+    assert.deepEqual(
+      events.map((e) => e.value),
+      [data],
+    );
+    assert.equal(events[0].by, ada.id);
+    assert.equal(events[0].name, "Ada");
+    assert.notEqual(events[0].color, 999);
+    await ada.post("join", { path: "b.md", scoped: true });
+    await until(() => events.length === 2);
+    assert.equal(events[1].value, null);
+    // Keep the old note joined for pending edits. It can no longer publish.
+    send({ pointer: { pos: 1 } });
+    // A reply on this same socket is a barrier for the previous frame.
+    const response = once(sender, "message");
+    sender.send(JSON.stringify({ type: "request", id: "1", route: "steps", body: { window: bo.id, path: "a.md" } }));
+    assert.equal(JSON.parse(String((await response)[0])).status, 403);
+    await ada.post("join", join);
+    send();
+    await until(() => events.length >= 3);
+    sender.terminate();
+    await until(() => events.at(-1)?.value === null);
+    assert.deepEqual(
+      events.map((e) => e.value),
+      [data, null, data, null],
+    );
+    assert.deepEqual(bo.of("live-presence"), []);
+    assert.equal(t.text(), NOTE);
+    assert.deepEqual(await t.versions(), before);
+  } finally {
+    for (const ws of links) ws.terminate();
+    await t.close();
+  }
+});
+
 test("socket edits require the signed-in stream, writable note and current session for each batch", {
   skip,
   timeout: 15000,

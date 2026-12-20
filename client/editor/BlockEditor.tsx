@@ -42,6 +42,7 @@ import { codeHighlight, highlightKey } from "./highlight.ts";
 import { FindBar, findMarks } from "./find.tsx";
 import { mergeStep } from "./mergeDoc.ts";
 import { redo, undo } from "./ownUndo.ts";
+import { showPeers } from "./peers.ts";
 import { roles } from "./roles.ts";
 import type { DocStates, EditorPalette } from "@paperboatlab/ui/editor";
 import { calloutKind } from "../../shared/reader/callouts.ts";
@@ -1265,6 +1266,7 @@ export function BlockEditor({
       },
     });
     session?.attach(view);
+    const hidePeers = session?.socket && showPeers(view, session, session.socket);
     viewRef.current = view;
     setView(view);
     onReady?.({
@@ -1344,6 +1346,7 @@ export function BlockEditor({
           }))
         : undefined;
     return () => {
+      hidePeers?.();
       session?.detach();
       detach?.();
       viewRef.current = null;

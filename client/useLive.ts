@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Presence } from "../shared/types.ts";
 import type { NoteData } from "./api.ts";
 import { ask, listen, look, onBack, onWay, refusedAs, wayNow, windowId } from "./connection.ts";
-import { goneBy, sharedHub } from "./guest.ts";
+import { goneBy, guest, sharedHub } from "./guest.ts";
 import { LiveSocket } from "./liveSocket.ts";
 import { LiveSession, type Ask } from "./liveSession.ts";
 
@@ -47,7 +47,10 @@ export function useLive(o: {
     if (!path || !o.note) return;
     const known = sessions.get(path);
     if (known && !known.status().gone && !known.status().off && known.status().sealed === !!sealed) return known;
-    return new LiveSession({ path, window: windowId, text: o.note.text, ask: socket.ask, connected });
+    return new LiveSession(
+      { path, window: windowId, text: o.note.text, ask: socket.ask, connected },
+      guest ? socket : undefined,
+    );
   }, [path, sealed, sessions, socket]);
 
   useEffect(() => {

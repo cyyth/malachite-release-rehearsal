@@ -1,13 +1,15 @@
 // The hub decides when live editing is unavailable and how source edits enter the note.
 import { RichTextSession } from "@paperboatlab/collab/rich-text";
 import type { LiveOptions } from "@paperboatlab/collab/session";
+import type { LiveSocket } from "./liveSocket.ts";
 import { noteCodec } from "./editor/livePlugin.ts";
 import { mergeStep } from "./editor/mergeDoc.ts";
 
 export type { LiveRoute, Answer, Ask, Head, LiveStatus, LiveOptions } from "@paperboatlab/collab/session";
 
 export class LiveSession extends RichTextSession {
-  constructor(o: LiveOptions) {
+  readonly socket?: LiveSocket;
+  constructor(o: LiveOptions, socket?: LiveSocket) {
     super(
       {
         ...o,
@@ -19,6 +21,7 @@ export class LiveSession extends RichTextSession {
       },
       noteCodec,
     );
+    this.socket = socket;
   }
   override event(e: Record<string, unknown>) {
     if (e.type !== "live-head") return super.event(e);

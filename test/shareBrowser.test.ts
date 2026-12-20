@@ -67,6 +67,199 @@ const shows = (page: Page, text: string, ms = 10_000) =>
   page.locator(".pm-doc").getByText(text).waitFor({ timeout: ms });
 const question = (page: Page) => page.getByRole("dialog", { name: "a.md changed on disk" });
 
+test("signed-in peers see independent pointers, carets and selections in their own layout", {
+  skip: here,
+  timeout: 65000,
+}, async () => {
+  const t = await setup();
+  try {
+    const middle = "A paragraph about a shared experiment with enough words to wrap across the narrower page.";
+    const note = NOTE.replace("middle line", middle);
+    fs.writeFileSync(t.file, note);
+    const a = await t.person("Ada"),
+      b = await t.person("Grace");
+    const frames: string[] = [];
+    for (const p of [a, b]) {
+      p.setDefaultTimeout(7000);
+      p.on("websocket", (s) =>
+        s.on("framesent", ({ payload }) => {
+          if (typeof payload === "string" && JSON.parse(payload).type === "presence") frames.push(payload);
+        }),
+      );
+      await p.addInitScript(() => {
+        window.WebSocket = class extends WebSocket {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            this.addEventListener("open", () => {
+              const data = document.documentElement.dataset;
+              data.online = String(Number(data.online ?? 0) + 1);
+            });
+            window.addEventListener("break-link", () => this.close(), { once: true });
+          }
+          override send(data: Parameters<WebSocket["send"]>[0]) {
+            if (
+              document.documentElement.dataset.quiet &&
+              typeof data === "string" &&
+              JSON.parse(data).type === "presence"
+            )
+              return;
+            super.send(data);
+          }
+        };
+      });
+      await p.reload();
+      await p.locator("html[data-online]").waitFor();
+      await shows(p, "alpha line");
+    }
+    await a.setViewportSize({ width: 1100, height: 840 });
+    await b.setViewportSize({ width: 750, height: 640 });
+    await b.locator(".livecol").evaluate((el) => ((el as HTMLElement).style.zoom = "1.2"));
+    const endAt = async (p: Page, line: string) => {
+      await p.waitForFunction((text) => {
+        const el = Array.from(document.querySelectorAll(".pm-doc p,.pm-code-src code")).find(
+          (e) => e.textContent === text,
+        );
+        const cursor = document.querySelector(".peer-caret");
+        if (!el || !cursor) return false;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const r = Array.from(range.getClientRects()).at(-1)!,
+          c = cursor.getBoundingClientRect();
+        return Math.abs(c.left - r.right) < 3 && Math.abs(c.top - r.top) < 4;
+      }, line);
+    };
+    const select = async (from: Page, to: Page) => {
+      await from.keyboard.press("Shift+ArrowLeft");
+      await to.locator(".peer-selection").first().waitFor();
+      const colors = await to
+        .locator(".peer-caret,.peer-selection")
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+      assert.equal(new Set(colors).size, 1);
+      await from.keyboard.press("ArrowRight");
+      await to.locator(".peer-selection").waitFor({ state: "detached" });
+    };
+    await at(a, "alpha line");
+    await endAt(b, "alpha line");
+    await select(a, b);
+    await b.locator(".pm-code-src").click();
+    await b.keyboard.press(END);
+    await endAt(a, "1 + 1");
+    await select(b, a);
+    await endAt(a, "1 + 1");
+    const focus = () =>
+      b.evaluate(() => [
+        document.activeElement?.className,
+        getSelection()?.anchorOffset,
+        getSelection()?.focusOffset,
+        document.querySelector(".edit")?.scrollTop,
+      ]);
+    await b.locator(".edit").evaluate((el) => {
+      (el as HTMLElement).style.maxHeight = "190px";
+      el.scrollTop = 70;
+    });
+    const before = await focus();
+    assert.ok(Number(before[3]) > 0);
+    const card = a.locator(".pm-embed");
+    await card.hover();
+    await b.waitForFunction(() => {
+      const target = document.querySelector(".pm-embed")?.getBoundingClientRect(),
+        arrow = document.querySelector('.peer-pointer[data-name="Ada"]')?.getBoundingClientRect();
+      return (
+        target &&
+        arrow &&
+        Math.abs(arrow.left - target.left - target.width / 2) < 4 &&
+        Math.abs(arrow.top - target.top - target.height / 2) < 4
+      );
+    });
+    await endAt(b, "alpha line");
+    assert.deepEqual(await focus(), before);
+    await b.locator(".edit").evaluate((el) => {
+      (el as HTMLElement).style.maxHeight = "";
+      el.scrollTop = 0;
+    });
+    await endAt(b, "alpha line");
+    await b.locator(".pm-doc").getByText(middle).hover();
+    await a.locator('.peer-pointer[data-name="Grace"]').waitFor({ state: "attached" });
+    await endAt(a, "1 + 1");
+    assert.equal(fs.readFileSync(t.file, "utf8"), note);
+    assert.ok(frames.length > 0 && frames.every((f) => f.length < 512 && !f.includes("alpha line")));
+    for (const p of [a, b]) assert.equal(await p.locator(".editor-tab-dirty").count(), 0);
+    await Promise.all([a.keyboard.insertText(" prose"), b.keyboard.insertText(" + 7")]);
+    await waitForFile(t.file, note.replace("alpha line", "alpha line prose").replace("1 + 1", "1 + 1 + 7"));
+    await endAt(a, "1 + 1 + 7");
+    await endAt(b, "alpha line prose");
+    await a.keyboard.press(MOD + "+z");
+    await waitForFile(t.file, note.replace("1 + 1", "1 + 1 + 7"));
+    await endAt(a, "1 + 1 + 7");
+    await a.evaluate(() => window.dispatchEvent(new Event("break-link")));
+    await a.locator('html[data-online="2"]').waitFor();
+    await at(a, "beta line");
+    await endAt(b, "beta line");
+    await select(a, b);
+    await a.evaluate(() => {
+      document.documentElement.dataset.quiet = "yes";
+    });
+    await b.locator(".peer-caret").waitFor({ state: "detached", timeout: 10000 });
+    await a.evaluate(() => {
+      delete document.documentElement.dataset.quiet;
+    });
+    await at(a, middle);
+    await a
+      .locator(".pm-doc")
+      .getByText(middle)
+      .evaluate((el) => {
+        const text = el.firstChild!;
+        getSelection()!.setBaseAndExtent(text, 0, text, text.textContent!.length);
+      });
+    const checkRange = () =>
+      b.waitForFunction((text) => {
+        const paragraph = Array.from(document.querySelectorAll(".pm-doc p")).find((p) => p.textContent === text);
+        if (!paragraph) return false;
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const rects = Array.from(range.getClientRects());
+        const spans = document.querySelectorAll(".peer-selection");
+        return (
+          rects.length >= 2 &&
+          spans.length === rects.length &&
+          rects.every((r, i) => {
+            const mark = spans[i].getBoundingClientRect();
+            return (
+              Math.abs(mark.left - r.left) < 3 && Math.abs(mark.top - r.top) < 3 && Math.abs(mark.right - r.right) < 3
+            );
+          })
+        );
+      }, middle);
+    await checkRange();
+    // Suppress fresh positions so the receiver must map the range through its own edit.
+    await a.evaluate(() => {
+      document.documentElement.dataset.quiet = "yes";
+    });
+    await at(b, "alpha line");
+    await b.keyboard.insertText(" first");
+    await shows(a, "alpha line first");
+    await checkRange();
+    await b.keyboard.press(MOD + "+z");
+    await waitForFile(t.file, note.replace("1 + 1", "1 + 1 + 7"));
+    await checkRange();
+    await a.evaluate(() => {
+      delete document.documentElement.dataset.quiet;
+    });
+    await a.keyboard.press("ArrowRight");
+    await endAt(b, middle);
+    await a.goto(t.shared + "?open=Lab%20notes.md");
+    await b.locator(".peer-layer > *").first().waitFor({ state: "detached", timeout: 3000 });
+    await a.goto(t.shared + "?open=a.md");
+    await at(a, "alpha line");
+    await endAt(b, "alpha line");
+    newCode(t.hub);
+    await b.locator(".peer-layer > *").first().waitFor({ state: "detached", timeout: 5000 });
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("two socket editors converge on prose, fenced code and an embedded card after a lost reply and reopen", {
   skip: here,
   timeout: 75000,

@@ -6,6 +6,14 @@ import { appBase, guest } from "./guest.ts";
 // A single edit transport belongs to this page's authenticated stream. A failed
 // upgrade leaves the HTTP/SSE pair usable on older servers and proxies.
 export class LiveSocket {
+  private readonly presence = new Set<(event?: Record<string, unknown>) => void>();
+  listenPresence(f: (event?: Record<string, unknown>) => void) {
+    this.presence.add(f);
+    return () => void this.presence.delete(f);
+  }
+  publish(data: Record<string, unknown>) {
+    return wayNow() === "here" && !!this.socket && this.socket.bufferedAmount < 65536 && !!this.link?.presence(data);
+  }
   private generation = 0;
   private oversized = false;
   private socket?: WebSocket;
@@ -58,8 +66,13 @@ export class LiveSocket {
     let opened = false;
     link.onOpen(() => {
       opened = true;
+      for (const f of this.presence) f();
     });
-    link.onEvent(tell);
+    link.onEvent((e) => {
+      if (e.type === "live-presence") {
+        for (const f of this.presence) f(e);
+      } else tell(e);
+    });
     link.onClose(() => {
       if (opened) this.reconnect();
       else this.close();
@@ -75,6 +88,7 @@ export class LiveSocket {
 
   close() {
     this.generation++;
+    for (const f of this.presence) f();
     clearTimeout(this.retry);
     this.link?.dispose();
     this.link = undefined;
