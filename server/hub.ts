@@ -1197,7 +1197,6 @@ export class Hub {
     this.trashBin ??= new FolderTrash({
       root: this.root,
       dir: path.join(this.root, ".paperboat", "trash"),
-      keepOut: [".paperboat/history", ".paperboat/log", ".paperboat/out"],
     });
     this.trashBin.actor = this.actor; // as it is now
     return this.trashBin;
