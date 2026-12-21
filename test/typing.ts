@@ -697,6 +697,25 @@ export function replayTyping(
     const head = rows.find((row) => row.chars.includes(letters[first]))!;
     const tail = rows.find((row) => row.chars.includes(letters[end]))!;
     const pieces = [head.chars];
+    // Our Enter can also bisect the peer's word. Include its prefix so
+    // account verifies the whole peer input, never just the trailing key.
+    if (head === tail && head.enter?.by === letters[first].by) {
+      const prior = rows[rows.indexOf(head) - 1].chars;
+      const prefix = prior.at(-1);
+      if (prefix && prefix.char !== ";" && prefix.by !== head.enter.by) {
+        const peer = input.get(prefix)!;
+        const suffix = head.chars.find((l) => input.get(l)?.word === peer.word);
+        if (
+          !suffix ||
+          suffix.version >= letters[end].version ||
+          head.enter.version !== prefix.version + 1 ||
+          head.enter.at !== prefix.at + 1
+        )
+          return;
+        checkDelivery(peer, head.enter);
+        pieces.unshift(prior);
+      }
+    }
     if (tail !== head) {
       // A peer can press Enter at the exact edge between two keys. Require
       // the accepted split and its paragraph to survive on disk together.
@@ -726,21 +745,45 @@ export function replayTyping(
       // checkPositions and account below include these letters as well.
       let previousCall = index.get(letters[end])!;
       for (let pos = start; pos < boundary; pos++) {
-        const extra = marks[pos];
-        if (!extra || index.get(extra)! < previousCall) return;
+        let extra = marks[pos];
+        if (!extra) {
+          // A later Enter can add a paragraph before the original suffix.
+          // Require its two boundary positions, the accepted Enter and the
+          // space from the same submission, even if reopen trimmed it.
+          const visible = marks[pos + 2];
+          if (marks[pos + 1] || !visible || pos + 2 >= boundary) return;
+          const i = letters.indexOf(visible) - (visible.char === " " ? 0 : 1);
+          const enter = letters[i - 1],
+            space = letters[i];
+          if (
+            !enter ||
+            enter.char ||
+            space.char !== " " ||
+            index.get(enter) !== index.get(space) ||
+            index.get(enter)! <= previousCall ||
+            before.get(enter)!.right ||
+            space.at !== enter.at + 2 ||
+            (space !== visible && (marks.includes(space) || visible.by !== space.by || visible.at !== space.at + 1))
+          )
+            return;
+          pieces.push([]);
+          extra = space;
+          pos += space === visible ? 2 : 1;
+        }
+        if (index.get(extra)! < previousCall) return;
         const key = input.get(extra);
         const edge = before.get(extra)!;
         if (!key || key.block !== edge.block || key.left !== edge.left || key.right !== "" || edge.right) return;
         if (pos === start && (extra.char !== " " || index.get(extra)! === previousCall)) return;
         previousCall = index.get(extra)!;
-        head.chars.push(extra);
+        pieces.at(-1)!.push(extra);
       }
       pieces.push(tail.chars);
     }
     const combined = pieces
       .map((part) => {
         const raw = part.map((l) => l.char).join("");
-        return part === head.chars ? raw : raw.trimStart();
+        return part === pieces[0] ? raw : raw.trimStart();
       })
       .join("\n\n");
     if (combined.includes(word)) return;

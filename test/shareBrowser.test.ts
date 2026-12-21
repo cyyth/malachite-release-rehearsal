@@ -1198,6 +1198,12 @@ test("desktop and gateway people menus keep same-name identities, multi-window l
   try {
     const [graceA, graceB, graceC] = await Promise.all([t.person("Grace"), t.person("Grace"), t.person("Grace")]);
     await Promise.all([t.person("Ada"), t.person("Bo")]);
+    // Keep a real second window on the original note. A navigation in
+    // a single tab need not retain the old note in the presence list.
+    const otherA = await graceA.context().newPage();
+    otherA.on("pageerror", (error) => t.errors.push(String(error)));
+    await otherA.goto(t.shared + "?open=a.md");
+    await shows(otherA, "beta line");
     const owner = await (await t.browser.newContext()).newPage();
     owner.on("pageerror", (error) => t.errors.push(String(error)));
     await owner.goto(`${t.url}?open=a.md`);
@@ -1232,6 +1238,9 @@ test("desktop and gateway people menus keep same-name identities, multi-window l
     await menu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).waitFor();
     assert.equal(await overflow(owner), overflowBeforeMove, "one actor across notes remains one top-bar person");
     assert.equal(await topbarGraces(owner), gracesBeforeMove, "opening another note does not add another person");
+    const original = menu.getByRole("menuitem", { name: /Grace.*a\.md/, disabled: false });
+    await original.nth(2).waitFor();
+    assert.equal(await original.count(), 3);
     assert.ok((await menu.getByRole("menuitem", { name: /Grace/ }).count()) >= 4);
     await menu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).click();
     await owner.locator(".pm-doc").getByText("first sample").waitFor();
@@ -1243,22 +1252,31 @@ test("desktop and gateway people menus keep same-name identities, multi-window l
     await gatewayMenu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).click();
     await graceB.locator(".pm-doc").getByText("first sample").waitFor();
 
-    await graceC.evaluate(
-      () =>
-        new Promise<void>((done) => {
-          const stream = new EventSource("/events?window=grace-window-disconnected");
-          stream.onmessage = (event) => {
-            if (JSON.parse(event.data).type === "joined") {
-              stream.close();
-              done();
-            }
-          };
-        }),
-    );
+    // Presence groups windows by actor and document. Both other Graces
+    // lose a hub-only stream, even if a sign-in tab already left one.
+    for (const [i, page] of [graceA, graceC].entries()) {
+      await page.evaluate(
+        (id) =>
+          new Promise<void>((done) => {
+            const stream = new EventSource("/events?window=grace-window-disconnected-" + id);
+            stream.onmessage = (event) => {
+              if (JSON.parse(event.data).type === "joined") {
+                stream.close();
+                done();
+              }
+            };
+          }),
+        i,
+      );
+    }
     await peopleButton(graceB).click();
-    await gatewayMenu
-      .getByRole("menuitem", { name: /Grace.*Disconnected since .*In the hub/, disabled: true })
-      .waitFor();
+    const disconnected = gatewayMenu.getByRole("menuitem", {
+      name: /Grace.*Disconnected since .*In the hub/,
+      disabled: true,
+    });
+    await disconnected.nth(1).waitFor();
+    assert.equal(await disconnected.count(), 2);
+    assert.equal(await disconnected.nth(0).isVisible(), true);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
