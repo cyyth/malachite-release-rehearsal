@@ -133,7 +133,7 @@ export function serve(
     // $PAPERBOAT_HOME/hubs.toml: every app's list of hubs (an example: never)
     keep(hub, "this hub in your list of hubs", () => remember(hub.id, hub.root));
     // while this serves the hub, `paperboat hub move` refuses to move it from under us (an example is no hub to move)
-    const serving = path.join(hub.root, ".malachite", "serving.pid");
+    const serving = path.join(hub.root, ".paperboat", "serving.pid");
     if (!hub.example) writeWhole(serving, String(process.pid), { within: hub.root });
     // the history: other machines' pasts first, then what changed while no Malachite was watching
     doing("Reading the history");
@@ -228,7 +228,7 @@ export function serve(
         saveSoon();
       }, 120);
     });
-    // the Views page's files in .malachite/views/, which the tree's watch leaves out (a dot folder)
+    // the Views page's files in .paperboat/views/, which the tree's watch leaves out (a dot folder)
     let viewsTimer: NodeJS.Timeout | undefined;
     const viewsWatcher = hub.watchViews(() => {
       clearTimeout(viewsTimer);

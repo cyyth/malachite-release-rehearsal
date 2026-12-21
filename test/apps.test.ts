@@ -20,8 +20,8 @@ case "$1 $2" in
   "example open") [ "$3" = malachite/tank-lab ] || { echo '{"error":"no such example"}'; exit 2; }; echo "$*" > "$(dirname "$0")/example-args"; echo '{"id":"malachite/tank-lab","path":"/home/x/examples/malachite/tank-lab","session":{}}' ;;
   "example copy") [ "$3" = malachite/tank-lab ] || { echo '{"error":"no such example"}'; exit 2; }; echo "$*" > "$(dirname "$0")/example-args"
     to="$5/tank-lab"; [ -e "$to" ] && { printf '{"error":"%s is there already; copy it to another folder"}' "$to"; exit 2; }
-    mkdir -p "$to/.malachite/log/lab" "$to/.malachite/history"; echo '{}' > "$to/.malachite/log/lab/2026-11.jsonl"; : > "$to/.malachite/history/lab.bundle"
-    printf 'id = "h_tanklabgolden"\nname = "tank-lab"\nschema = 3\n' > "$to/.malachite/hub.toml"; echo "# Tank" > "$to/tank.md"
+    mkdir -p "$to/.paperboat/log/lab" "$to/.paperboat/history"; echo '{}' > "$to/.paperboat/log/lab/2026-11.jsonl"; : > "$to/.paperboat/history/lab.bundle"
+    printf 'id = "h_tanklabgolden"\nname = "tank-lab"\nschema = 3\n' > "$to/.paperboat/hub.toml"; echo "# Tank" > "$to/tank.md"
     printf '{"id":"malachite/tank-lab","app":"malachite","path":"%s","cache":false}' "$to" ;;
   "session list") echo '[{"id":"julix-1","app":"julix","url":"http://127.0.0.1:30473/","project":"/w","started":5}]' ;;
   "app open") echo "$*" > "$(dirname "$0")/app-args"; printf '{"id":"%s-1","url":"http://127.0.0.1:30473/","project":"%s"}' "$3" "$4" ;;
@@ -171,12 +171,12 @@ test("the example banner's Copy: the CLI copies, the copy becomes a hub of its o
       "opened once it is its own hub",
     );
     assert.equal(r.json.session.project, into);
-    const conf = fs.readFileSync(path.join(into, ".malachite", "hub.toml"), "utf8");
+    const conf = fs.readFileSync(path.join(into, ".paperboat", "hub.toml"), "utf8");
     assert.match(conf, /^id = "h_\w+"$/m);
     assert.doesNotMatch(conf, /h_tanklabgolden/, "a new id: not a second root of the example's");
     assert.match(conf, /^name = "tank-lab"$/m, "its other settings stay");
     assert.deepEqual(
-      fs.readdirSync(path.join(into, ".malachite")),
+      fs.readdirSync(path.join(into, ".paperboat")),
       ["hub.toml"],
       "none of the example's log or history",
     );

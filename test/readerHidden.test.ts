@@ -93,7 +93,7 @@ test("reader.toml's hidden: read as written (one line or several, comments, quot
 function hubWith(files: Record<string, string | Buffer>) {
   const root = tempDir("malachite-hidden-");
   for (const [f, t] of Object.entries({
-    ".malachite/hub.toml": 'id = "h_hidden"\nname = "Hid"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_hidden"\nname = "Hid"\nschema = 3\n',
     ...files,
   })) {
     fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
@@ -117,7 +117,7 @@ function open(root: string) {
 test("setReader hidden: a list or comma-separated paths, written as a list, back at [] it goes; a bad path is refused", () => {
   const root = hubWith({ "index.md": "# Hi\n", "assets/a.png": PNG });
   const hub = new Hub(root);
-  const file = path.join(root, ".malachite", "reader.toml");
+  const file = path.join(root, ".paperboat", "reader.toml");
   setReader(hub, "hidden", "assets, ./shots/ , assets");
   assert.equal(
     fs.readFileSync(file, "utf8"),
@@ -185,7 +185,7 @@ test("contents: a hidden note is no row, no Other page, its toctree unread; a li
 });
 
 const GUIDE: Record<string, string | Buffer> = {
-  ".malachite/reader.toml": 'hidden = ["assets", "diagrams/*.svg", "notes/draft.md", "gone-folder"]\n',
+  ".paperboat/reader.toml": 'hidden = ["assets", "diagrams/*.svg", "notes/draft.md", "gone-folder"]\n',
   "index.md": "# Guide\n\n```toctree\n[[start]]\n[[notes/draft]]\n```\n",
   "start.md":
     "# Start\n\nThe flow ![[diagrams/flow.svg]] and ![shot](assets/shot.png).\n\nSee [[notes/draft|the draft]] and [[notes/final]].\n\n![[notes/draft]]\n",
@@ -237,7 +237,7 @@ test("the export without the hidden pages, with the pictures a shown page embeds
     said.join("\n"),
   );
   assert.ok(
-    said.some((s) => s.startsWith("warning hidden-unused .malachite/reader.toml: hidden: gone-folder matches no file")),
+    said.some((s) => s.startsWith("warning hidden-unused .paperboat/reader.toml: hidden: gone-folder matches no file")),
     said.join("\n"),
   );
   assert.equal(
@@ -308,7 +308,7 @@ test("the reader's routes: a hidden note is no page (404), not in the reader's c
 // malachite#522: nothing a shown page or the export prints of a hidden note, its title above all. The notes are named
 // apart from what the pages write of them, so a name or a path that gets out is seen.
 const SECRET: Record<string, string> = {
-  ".malachite/reader.toml": 'hidden = ["sealed", "notes/kept-back.md"]\n',
+  ".paperboat/reader.toml": 'hidden = ["sealed", "notes/kept-back.md"]\n',
   "index.md": "# Guide\n\n```toctree\n[[open]]\n[[kept-back]]\n[[sealed/zq-one]]\n[[wrapper]]\n```\n",
   "open.md":
     "# Open\n\n```toctree\n[[sealed/zq-one]]\n[[notes/kept-back]]\n```\n\nSee [[kept-back|the plan]] and [the other](sealed/zq-one.md).\n\n![[wrapper]]\n",

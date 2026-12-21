@@ -14,8 +14,8 @@ test("the reader window shows the server-gone card when its server stops", {
   const dir = tempDir("mlc-rgone-"),
     hub = path.join(dir, "hub"),
     bin = path.join(dir, "paperboat");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_rgone"\nname = "rgone"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_rgone"\nname = "rgone"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "index.md"), "# Start\n\nSee [[motor]].\n");
   fs.writeFileSync(path.join(hub, "motor.md"), "# Motor notes\n\nThe rack.\n");
   fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });

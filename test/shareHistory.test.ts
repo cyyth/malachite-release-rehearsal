@@ -41,7 +41,7 @@ let n = 0;
 async function shared({ share = true } = {}) {
   const id = `h_who${++n}`,
     root = makeHub(path.join(tmp, `hub${n}`), { id, name: `lab ${n}` });
-  fs.appendFileSync(path.join(root, ".malachite/hub.toml"), 'author = "Owner"\n');
+  fs.appendFileSync(path.join(root, ".paperboat/hub.toml"), 'author = "Owner"\n');
   fs.writeFileSync(path.join(root, "a.md"), NOTE);
   const app = serve(root, 0, new Control(path.join(tmp, "none.sock"), false), undefined, {
     historyIdleMs: 3600_000,
@@ -509,8 +509,8 @@ test("a view someone else changed is not written over while no version can be ma
   try {
     const ada = await t.person("Ada"),
       bo = await t.person("Bo"),
-      url = "/api/view?path=.malachite/views/pumps.toml",
-      file = path.join(t.root, ".malachite/views/pumps.toml");
+      url = "/api/view?path=.paperboat/views/pumps.toml",
+      file = path.join(t.root, ".paperboat/views/pumps.toml");
     await ada("PUT", url, { text: 'name = "Pumps"\ntype = "table"\n' });
     await t.checkpoint();
     disk.fill();
@@ -521,7 +521,7 @@ test("a view someone else changed is not written over while no version can be ma
     disk.room();
     await bo("PUT", url, { text: 'name = "Pumps"\ntype = "list"\n' });
     await t.checkpoint();
-    const who = t.git("log", "--format=%an", "--", ".malachite/views/pumps.toml").trim().split("\n");
+    const who = t.git("log", "--format=%an", "--", ".paperboat/views/pumps.toml").trim().split("\n");
     assert.deepEqual(who, ["Bo", "Ada", "Ada"]);
   } finally {
     await t.close();

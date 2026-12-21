@@ -43,7 +43,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     conf = path.join(tmp, "config"),
     shots = process.env.PB_SHOTS;
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_diagramtest"\nname = "diagrams"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_diagramtest"\nname = "diagrams"\nschema = 3\n',
     "notes/tank.md": NOTE,
     "pic.svg": PLAIN,
     "notes/broken.md": "# Broken\n\n![Merged badly](diagrams/broken-1.diagram.svg)\n",
@@ -54,7 +54,7 @@ test("a quick diagram: drawn on a line, kept as a .diagram.svg beside the note, 
     bin = path.join(tmp, "paperboat");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Lab"\n',
-    ".malachite/hub.toml": 'id = "h_diagramexample"\nname = "lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_diagramexample"\nname = "lab"\nschema = 3\n',
     "flow.md": "# Flow\n\n![The flow](diagrams/flow-1.diagram.svg)\n",
     "diagrams/flow-1.diagram.svg": DIA,
   });

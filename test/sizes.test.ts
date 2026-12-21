@@ -63,8 +63,8 @@ test("Open file…'s preview gives a note's size in the kit's steps: 20 kB, not 
 }, async () => {
   const tmp = tempDir("mlc-sizes-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite/hub.toml"), 'id = "h_sizestest"\nname = "sizes"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat/hub.toml"), 'id = "h_sizestest"\nname = "sizes"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "big.md"), `# Big\n\n${"x".repeat(20e3 - 8)}\n`);
   assert.equal(fs.statSync(path.join(hub, "big.md")).size, 20e3);
   const { browser, url, close } = await startApp(hub, { tmp, sock: path.join(tmp, "control.sock") });

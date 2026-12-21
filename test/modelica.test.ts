@@ -11,8 +11,8 @@ import { skip, startApp, tempDir } from "./browser.ts";
 test("a .mo with a /* block comment */ opens, highlighted, and nothing throws", { skip, timeout: 60_000 }, async () => {
   const tmp = tempDir("malachite-modelica-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_modelica"\nname = "modelica"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_modelica"\nname = "modelica"\nschema = 3\n');
   fs.writeFileSync(
     path.join(hub, "Tank.mo"),
     "model Tank /* the tank,\n  over two lines */\n  Real h(start = 1); // its level\nend Tank;\n",

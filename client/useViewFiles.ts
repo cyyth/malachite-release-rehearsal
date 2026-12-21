@@ -1,4 +1,4 @@
-// The view files (`.malachite/views/<name>.toml`, and any still in `views/`, malachite#477) read into the page's shared
+// The view files (`.paperboat/views/<name>.toml`, and any still in `views/`, malachite#477) read into the page's shared
 // state, and read again when one changes (anyone's edit: the server says `views`): the Views page and the Graph both
 // follow the current one, so this runs in the window, not in either page. A broken file says where and is left out.
 import { type ToastNews, parseToml } from "@paperboatlab/ui";

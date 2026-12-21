@@ -22,7 +22,7 @@ The notes in no `toctree` are the **Other pages**: listed apart at the end of th
 - **Contents**, at the left: the chapters fold and unfold; the page being read is marked. {kbd}`Ctrl B` shows and hides them.
 - **The page**, in the middle: its place in the contents above it (the chapters as links) and "read only"; a link to another page moves the reader there, Back goes back, and a link to a file that isn't a note opens it in a new tab.
 - **On this page**, at the right: the page's headings, the one being read in ink; a click scrolls to it.
-- **The margin**: from 0.5.1, the width of the page's column: **Zen** (a narrow, calm column), **Normal** (today's) or **Fill** (the column takes the pane). {menu}`Settings > Hub > Reader > Margin` sets it, and the hub keeps it in `.malachite/reader.toml` (`margin = "zen"`, `"normal"` or `"fill"`); a hub that names none, or anything else, reads as Normal. The text keeps 24 px beside it, and 8 px on a narrow page.
+- **The margin**: from 0.5.1, the width of the page's column: **Zen** (a narrow, calm column), **Normal** (today's) or **Fill** (the column takes the pane). {menu}`Settings > Hub > Reader > Margin` sets it, and the hub keeps it in `.paperboat/reader.toml` (`margin = "zen"`, `"normal"` or `"fill"`); a hub that names none, or anything else, reads as Normal. The text keeps 24 px beside it, and 8 px on a narrow page.
 
 **Search** ({kbd}`Ctrl K`, or the Search key) finds pages by their titles and headings, then by the words in them.
 
@@ -49,7 +49,7 @@ In a hub, press {kbd}`Ctrl K`, then choose "Export hub as a site…": it writes 
   .malachite-site             says the folder is an export, so the next one may replace it
 ```
 
-Each page is whole HTML that reads without script: the contents as a list of links, previous and next as links, a cell as its code and its saved output. Links are relative. Nothing else of the hub goes out: no `.malachite/`, no note the reader doesn't show, no file no page shows (a link to such a file is its text only). From 0.5.0, a picture of a light and dark pair ([Notes](notes.md), Light and dark pictures) takes its twin with it, and each page shows the one in the system's theme, or the site's (`data-theme="dark"` on its `<html>`).
+Each page is whole HTML that reads without script: the contents as a list of links, previous and next as links, a cell as its code and its saved output. Links are relative. Nothing else of the hub goes out: no `.paperboat/`, no note the reader doesn't show, no file no page shows (a link to such a file is its text only). From 0.5.0, a picture of a light and dark pair ([Notes](notes.md), Light and dark pictures) takes its twin with it, and each page shows the one in the system's theme, or the site's (`data-theme="dark"` on its `<html>`).
 
 The folder must be outside the hub, and empty or an earlier export: an export replaces what the last one wrote there and keeps any file you added beside it (a `CNAME`, say), and it refuses a folder with files no export made.
 
@@ -77,7 +77,7 @@ exported Rig guide: 17 pages to _site/
 the check: 1 error, 1 warning
 ```
 
-The hub is a folder, or the name or id of a hub this computer knows (a folder is taken first). The export only reads it: nothing is written in the hub (no `.malachite/` made, no log, no outputs) or in `$PAPERBOAT_HOME` (no list of hubs, no history, no remembered folder), so it works on a read-only checkout, on a computer with no Paperboat home and no daemon.
+The hub is a folder, or the name or id of a hub this computer knows (a folder is taken first). The export only reads it: nothing is written in the hub (no `.paperboat/` made, no log, no outputs) or in `$PAPERBOAT_HOME` (no list of hubs, no history, no remembered folder), so it works on a read-only checkout, on a computer with no Paperboat home and no daemon.
 
 `--check` is the docs' warnings-as-errors. It lists every problem, then exits with 1 when one of them is an error (the export is written all the same). `--json` gives them as `problems`, each with its `level`, `kind`, `note`, `line` when known, and `message`. It fails on:
 

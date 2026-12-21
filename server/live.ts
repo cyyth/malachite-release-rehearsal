@@ -368,7 +368,7 @@ export class Live {
     if (!this.names || this.names.root !== hub.root) {
       let list: unknown = [];
       try {
-        list = JSON.parse(fs.readFileSync(path.join(hub.root, ".malachite", "people.json"), "utf8"));
+        list = JSON.parse(fs.readFileSync(path.join(hub.root, ".paperboat", "people.json"), "utf8"));
       } catch {
         /* none yet */
       }
@@ -380,7 +380,7 @@ export class Live {
       this.names.list.push(name);
       if (this.names.list.length > NAMES_MAX) this.names.list.splice(0, this.names.list.length - NAMES_MAX);
       try {
-        writeWhole(path.join(hub.root, ".malachite", "people.json"), JSON.stringify(this.names.list), {
+        writeWhole(path.join(hub.root, ".paperboat", "people.json"), JSON.stringify(this.names.list), {
           within: hub.root,
         });
       } catch {

@@ -28,13 +28,13 @@ function standIn(): string {
   const files: Record<string, string> = {
     "golden.py": "# the golden harness\n",
     "malachite/tank-lab/example.toml": 'kind = "malachite"\napp = "malachite"\nname = "Tank Lab"\n',
-    "malachite/tank-lab/.malachite/hub.toml": 'id = "h_tanklabgolden"\nname = "tank-lab"\nschema = 3\nauthor = "lab"\n',
+    "malachite/tank-lab/.paperboat/hub.toml": 'id = "h_tanklabgolden"\nname = "tank-lab"\nschema = 3\nauthor = "lab"\n',
     "malachite/tank-lab/start-here.md":
       "---\nid: n_start\nstatus: open\n---\n\n# Start here\n\n```python\n6 * 7\n```\n",
     "malachite/tank-lab/projects/a.md": "# A\n",
     "malachite/tank-lab/views/board.toml": 'name = "Board"\nshow = "board"\ngroup = "status"\n',
     "hubs/my-hub/example.toml": 'kind = "hub"\napp = "malachite"\nname = "My Hub"\n',
-    "hubs/my-hub/.malachite/hub.toml": 'id = "h_myhubexample"\nname = "my-hub"\nschema = 2\n', // older: a writable hub would upgrade it
+    "hubs/my-hub/.paperboat/hub.toml": 'id = "h_myhubexample"\nname = "my-hub"\nschema = 2\n', // older: a writable hub would upgrade it
     "hubs/my-hub/start-here.md": "# Start here\n",
     "hubs/my-hub/log/2026-01.jsonl": "{}\n", // schema 2's log at the root: a writable hub would move it
   };
@@ -143,7 +143,7 @@ test("an older paperboat names no root: $PAPERBOAT_EXAMPLES_DIR and GitHub's cop
 });
 
 test("PAPERBOAT_EXAMPLE says the folder this server started on is an example, wherever it is", async () => {
-  const dir = path.join(tmp("ex-flag-"), "lab"); // in no root paperboat names, and no hub (.malachite/) yet
+  const dir = path.join(tmp("ex-flag-"), "lab"); // in no root paperboat names, and no hub (.paperboat/) yet
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, "example.toml"), 'app = "malachite"\nname = "Flag Lab"\n');
   fs.writeFileSync(path.join(dir, "a.md"), "# A\n");

@@ -207,8 +207,8 @@ test("another hub starts over: no view of the old hub's current, no way back, no
 
 // a view's file renamed or deleted (malachite#480), here or in another window: the window that shows it follows
 test("a view renamed: the window on it follows to its new file, the address too; the others stay", () => {
-  const a = readView(".malachite/views/a.toml", { name: "A", filter: { kind: "task" } });
-  const b = readView(".malachite/views/b.toml", { name: "B", filter: { kind: "note" } });
+  const a = readView(".paperboat/views/a.toml", { name: "A", filter: { kind: "task" } });
+  const b = readView(".paperboat/views/b.toml", { name: "B", filter: { kind: "note" } });
   let s = loaded([a, b], [a.path!, b.path!]);
   s = viewsReducer(s, { type: "views/pick", at: a.path });
   s = viewsReducer(s, { type: "views/whole" }); // the Graph's way back names it too
@@ -216,32 +216,32 @@ test("a view renamed: the window on it follows to its new file, the address too;
   const after = viewsReducer(s, {
     type: "views/renamed",
     from: a.path!,
-    to: ".malachite/views/tasks.toml",
+    to: ".paperboat/views/tasks.toml",
     name: "Tasks",
   });
-  assert.deepEqual(after.files, [".malachite/views/tasks.toml", b.path]);
-  assert.equal(after.back, ".malachite/views/tasks.toml");
+  assert.deepEqual(after.files, [".paperboat/views/tasks.toml", b.path]);
+  assert.equal(after.back, ".paperboat/views/tasks.toml");
   assert.equal(after.views[0].name, "Tasks");
   assert.equal(lostView(after), null);
   const on = viewsReducer(viewsReducer(s, { type: "views/back" }), {
     type: "views/renamed",
     from: a.path!,
-    to: ".malachite/views/tasks.toml",
+    to: ".paperboat/views/tasks.toml",
     name: "Tasks",
   });
   assert.equal(currentView(on).name, "Tasks");
-  assert.equal(viewParam(on), ".malachite/views/tasks.toml", "the ?view= follows");
+  assert.equal(viewParam(on), ".paperboat/views/tasks.toml", "the ?view= follows");
   // another window on B is not moved, and a second event for the same rename (the one that did it hears it too) changes nothing
   const onB = viewsReducer(loaded([a, b], [a.path!, b.path!]), { type: "views/pick", at: b.path });
   assert.equal(
-    viewsReducer(onB, { type: "views/renamed", from: a.path!, to: ".malachite/views/tasks.toml" }).at,
+    viewsReducer(onB, { type: "views/renamed", from: a.path!, to: ".paperboat/views/tasks.toml" }).at,
     b.path,
   );
-  assert.deepEqual(viewsReducer(on, { type: "views/renamed", from: a.path!, to: ".malachite/views/tasks.toml" }), on);
+  assert.deepEqual(viewsReducer(on, { type: "views/renamed", from: a.path!, to: ".paperboat/views/tasks.toml" }), on);
 });
 
 test("a view deleted: the window on it shows the next one, else the one before, else All notes; not a lost view", () => {
-  const mk = (n: string) => readView(`.malachite/views/${n}.toml`, { name: n, filter: { kind: n } });
+  const mk = (n: string) => readView(`.paperboat/views/${n}.toml`, { name: n, filter: { kind: n } });
   const [a, b, c] = ["a", "b", "c"].map(mk);
   const all = loaded(
     [a, b, c],

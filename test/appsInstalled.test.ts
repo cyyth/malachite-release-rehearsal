@@ -15,8 +15,8 @@ test("an app installed or removed while Malachite is open shows on the file's ca
   const hub = path.join(tmp, "hub"),
     bin = path.join(tmp, "paperboat"),
     state = path.join(tmp, "installed.txt");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_appsinst"\nname = "appsinst"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_appsinst"\nname = "appsinst"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "fit.jl"), "x = 1\n");
   fs.writeFileSync(state, "no");
   fs.writeFileSync(

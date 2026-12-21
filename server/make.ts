@@ -31,7 +31,7 @@ export function kindOf(file: string, kinds: Kind[]): Kind | null {
 export async function makeFiles(run: Run, list: string[], asked: Set<string> = new Set()): Promise<MakeFile[]> {
   const kinds: Kind[] = await run(["addon", "kinds"]);
   return list
-    .filter((p) => asked.has(p) || (!p.startsWith("packages/") && !p.startsWith(".malachite/")))
+    .filter((p) => asked.has(p) || (!p.startsWith("packages/") && !p.startsWith(".paperboat/")))
     .map((p) => {
       const k = kindOf(p, Array.isArray(kinds) ? kinds : []);
       return { path: p, takes: k?.label ?? null, kind: k?.kind ?? null };

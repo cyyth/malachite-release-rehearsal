@@ -15,8 +15,8 @@ test("the Files key shows and focuses the hub's tree; Alt A switches to the app 
   const tmp = tempDir("mlc-hubfiles-");
   const hub = path.join(tmp, "hub"),
     bin = path.join(tmp, "paperboat");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite/hub.toml"), 'id = "h_hubfiles"\nname = "lab"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat/hub.toml"), 'id = "h_hubfiles"\nname = "lab"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "step.md"), "# Step\n");
   const julix = http
     .createServer((_q, r) => r.end("<!doctype html><title>lab · Julix</title><p>Julix</p>"))

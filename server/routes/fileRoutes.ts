@@ -331,8 +331,8 @@ export const fileRoutes: Routes<HubCtx> = {
     };
   },
   "GET /api/tree": async ({ hub }) => withIcons(hub.shown(), readIcons(hub.root)),
-  // the Views page's files, `.malachite/views/*.toml` and any still in `views/` with their text, and its own write: the
-  // only one that may write in `.malachite/views/` (malachite#477)
+  // the Views page's files, `.paperboat/views/*.toml` and any still in `views/` with their text, and its own write: the
+  // only one that may write in `.paperboat/views/` (malachite#477)
   "GET /api/views": async ({ hub }) => ({ home: hub.viewsHome, files: hub.views() }),
   "PUT /api/view": async ({ body, q, hub }) => {
     hub.writeView(q("path"), String(body.text ?? ""));
@@ -350,7 +350,7 @@ export const fileRoutes: Routes<HubCtx> = {
     emit({ type: "views", renamed: { from: String(body.from), to: String(body.to) } });
     return { path: String(body.to) };
   },
-  // a folder's Set icon… or Reset icon (no icon) in Files: its line of .malachite/icons.toml (paperboat-ui#358)
+  // a folder's Set icon… or Reset icon (no icon) in Files: its line of .paperboat/icons.toml (paperboat-ui#358)
   "POST /api/icon": async ({ body, hub }) => ({ icons: setIcon(hub, String(body.path), body.icon) }),
   "GET /api/index": async ({ index }) => index.list(),
   "GET /api/note": async ({ q, hub, sessions }) => {

@@ -18,8 +18,8 @@ test("Open in Julix morphs the page into Julix at the file, after a save; a fail
   const hub = path.join(tmp, "hub"),
     bin = path.join(tmp, "paperboat"),
     jl = path.join(hub, "fit.jl");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite/hub.toml"), 'id = "h_morphtest"\nname = "morph"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat/hub.toml"), 'id = "h_morphtest"\nname = "morph"\nschema = 3\n');
   fs.writeFileSync(jl, "k = 1\n");
   const julix = http
     .createServer((_q, r) => r.end("<!doctype html><title>morph · Julix</title><p>Julix</p>"))

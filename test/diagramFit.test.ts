@@ -19,7 +19,7 @@ test("Three steps fits Plan, Do and Check inside a narrow canvas", { skip, timeo
   const tmp = tempDir("malachite-dgfit-"),
     hub = path.join(tmp, "hub");
   for (const [f, text] of Object.entries({
-    ".malachite/hub.toml": 'id = "h_dgfit"\nname = "dgfit"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_dgfit"\nname = "dgfit"\nschema = 3\n',
     "notes/tank.md": "# Tank\n\nThe steps, in order.\n\nEnd.\n",
   })) {
     fs.mkdirSync(path.dirname(path.join(hub, f)), { recursive: true });

@@ -80,7 +80,7 @@ const EXPORTS = Object.fromEntries(
   ),
 );
 const FILES: Record<string, string | Buffer> = {
-  ".malachite/hub.toml": 'id = "h_readertest"\nname = "reader"\nschema = 3\n',
+  ".paperboat/hub.toml": 'id = "h_readertest"\nname = "reader"\nschema = 3\n',
   "index.md": `---
 id: n_index
 title: Every embed
@@ -209,7 +209,7 @@ function fixture(dir: string) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), t);
   }
-  const out = path.join(dir, ".malachite/out/n_index");
+  const out = path.join(dir, ".paperboat/out/n_index");
   fs.mkdirSync(out, { recursive: true });
   const runtime = { name: "julia", version: "1.12.1", backend: "podman" };
   const save = (run: Run) => fs.writeFileSync(path.join(out, `${run.hash}.json`), JSON.stringify(run));

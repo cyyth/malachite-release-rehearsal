@@ -41,7 +41,7 @@ test("Read mode: a run card's ran time is in the reader's zone, and says which",
   const hub = makeHub(path.join(tmp, "hub"), { id: "h_ran", name: "Ran hub" });
   fs.writeFileSync(path.join(hub, "index.md"), "---\nid: n_ran\ntitle: Ran\n---\n# Ran\n\n![[fit.py]]\n");
   fs.writeFileSync(path.join(hub, "fit.py"), FIT);
-  const out = path.join(hub, ".malachite/out/n_ran");
+  const out = path.join(hub, ".paperboat/out/n_ran");
   fs.mkdirSync(out, { recursive: true });
   const hash = cellHash("python", FIT, "fit.py");
   fs.writeFileSync(

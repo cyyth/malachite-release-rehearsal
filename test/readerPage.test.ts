@@ -100,7 +100,7 @@ test("Read mode: contents, previous and next, search, Other pages, the hub's bar
     assert.ok(seen, "the heading is on screen");
 
     // the hub's own bar, and Other pages hidden (reader.toml, read again as the page opens)
-    fs.writeFileSync(path.join(hub, ".malachite", "reader.toml"), 'title = "The rig book"\nother_pages = "hidden"\n');
+    fs.writeFileSync(path.join(hub, ".paperboat", "reader.toml"), 'title = "The rig book"\nother_pages = "hidden"\n');
     await page.goto(`${url}reader/?page=stations/placing`);
     await doc.getByRole("heading", { name: "Placing blocks", level: 1 }).waitFor();
     await page.locator(".pb-reader-lockup").getByText("The rig book").waitFor();

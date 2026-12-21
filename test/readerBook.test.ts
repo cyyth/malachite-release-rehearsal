@@ -19,7 +19,7 @@ const built = fs.existsSync(RENDER_JS) ? false : "no dist/render.js (npm run bui
 function guideHub(): string {
   const root = tmp("book-hub-");
   const files: Record<string, string> = {
-    ".malachite/hub.toml": 'id = "h_book"\nname = "Rig guide"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_book"\nname = "Rig guide"\nschema = 3\n',
     "index.md": "# Rig guide\n\nRead this first.\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
     "getting-started.md":
       "# Getting started\n\n## Install\n\nInstall it.\n\n## First run\n\nSee [[stations/wiring]].\n",
@@ -213,7 +213,7 @@ test("contents, a page, search; Other pages listed, then hidden", { skip: built 
     assert.deepEqual(s.json.pages[4].headings, ["Ports", "Ports"]);
 
     // other_pages = "hidden": no page for an Other page, no words of one
-    fs.writeFileSync(path.join(root, ".malachite", "reader.toml"), 'other_pages = "hidden"\n');
+    fs.writeFileSync(path.join(root, ".paperboat", "reader.toml"), 'other_pages = "hidden"\n');
     const gone = await get("/api/reader/page?page=glossary");
     assert.equal(gone.status, 404);
     assert.equal(gone.json.id, "malachite.msg.reader-no-page");

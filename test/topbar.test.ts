@@ -45,9 +45,9 @@ test("narrow windows: the bar's keys show their icons only and every one is in t
 }, async () => {
   const tmp = tempDir("malachite-topbar-");
   const hub = path.join(tmp, "Lab notebook");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.writeFileSync(
-    path.join(hub, ".malachite", "hub.toml"),
+    path.join(hub, ".paperboat", "hub.toml"),
     'id = "h_topbartest"\nname = "Lab notebook"\nschema = 3\n',
   );
   fs.writeFileSync(path.join(hub, "a.md"), "# A note\n\nSome text.\n\n[[b]]\n");

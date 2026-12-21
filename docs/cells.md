@@ -1,6 +1,6 @@
 # Cells
 
-A cell is a fenced `julia` or `python` block in a note. It runs in the hub's session for that language, on a lease from `paperboatd`; the runtime runs in a container and pulls its image the first time ("Downloading the Julia runtime" while it does). Outputs are kept under `.malachite/out/` (an example's in Paperboat's cache, so the example stays as it is).
+A cell is a fenced `julia` or `python` block in a note. It runs in the hub's session for that language, on a lease from `paperboatd`; the runtime runs in a container and pulls its image the first time ("Downloading the Julia runtime" while it does). Outputs are kept under `.paperboat/out/` (an example's in Paperboat's cache, so the example stays as it is).
 
 ## Running cells
 
@@ -12,7 +12,7 @@ A cell is a fenced `julia` or `python` block in a note. It runs in the hub's ses
 
 Cells write into the hub you opened. A cell runs in its note's folder, and a run card in its file's, so a relative path lands beside the note: `plt.savefig("figure.svg")` or `CSV.write("results.csv", df)` in `notes/tank.md` writes `notes/figure.svg` or `notes/results.csv`, and `out/data.csv` writes `notes/out/data.csv`. An absolute path, or `../`, reaches any folder of the hub. The files are yours: written as you, in the hub you opened, and they show in the file tree as they appear. The hub's history keeps a version of each a few seconds later, as of a note you save; a new hub's `ignore` leaves `out/` out of the history and the tree, so write what a run makes again into an `out/` folder ([Hubs](hubs.md)).
 
-A cell can't write the hub's own folder, `.malachite/`: its settings, the history bundles, the kept outputs, the trash. Writing, adding, removing or renaming anything there fails with *Read-only file system*. Paperboat mounts the folder read-only over the hub in the runtime's container, which needs Paperboat 0.6.0 or later. With an older Paperboat (0.5.0 and before), a cell writes nothing in the hub, and the first write it refuses says so. Natively, with no container engine, the runtime is your own process: a cell writes the hub, and nothing keeps it out of `.malachite/`.
+A cell can't write the hub's own folder, `.paperboat/`: its settings, the history bundles, the kept outputs, the trash. Writing, adding, removing or renaming anything there fails with *Read-only file system*. Paperboat mounts the folder read-only over the hub in the runtime's container, which needs Paperboat 0.6.0 or later. With an older Paperboat (0.5.0 and before), a cell writes nothing in the hub, and the first write it refuses says so. Natively, with no container engine, the runtime is your own process: a cell writes the hub, and nothing keeps it out of `.paperboat/`.
 
 In an example, a cell writes nothing. A write into it fails with *is read-only: it is an example; copy it to change it*, whatever path it names. The runtime's working folder and the temporary folder can still be written. Click **copy it** to make a hub of your own, where cells write as above.
 

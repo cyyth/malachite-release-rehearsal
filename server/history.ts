@@ -1,6 +1,6 @@
 // A hub's history: Git underneath, never shown as Git. The Git folder lives outside the
 // hub ($PAPERBOAT_HOME/hubs/<id>/git), so no .git is ever synced with the files; the history travels
-// inside the hub as one bundle per machine (.malachite/history/<machine>.bundle), written whole and then
+// inside the hub as one bundle per machine (.paperboat/history/<machine>.bundle), written whole and then
 // renamed, so a sync client never sees half a file and no two machines write the same one. Opening the
 // hub elsewhere fetches every other machine's bundle and merges it: the files came by the sync, the
 // bundles bring their past. People see versions and Restore.
@@ -123,14 +123,14 @@ export class History {
   excludes() {
     const lines = [
       ".*",
-      "!/.malachite/",
-      "/.malachite/*",
-      "!/.malachite/hub.toml",
-      "!/.malachite/reader.toml",
-      "!/.malachite/icons.toml",
-      "!/.malachite/views/", // the Views page's files (malachite#477): the view files only
-      "/.malachite/views/*",
-      "!/.malachite/views/*.toml",
+      "!/.paperboat/",
+      "/.paperboat/*",
+      "!/.paperboat/hub.toml",
+      "!/.paperboat/reader.toml",
+      "!/.paperboat/icons.toml",
+      "!/.paperboat/views/", // the Views page's files (malachite#477): the view files only
+      "/.paperboat/views/*",
+      "!/.paperboat/views/*.toml",
       "*.tmp",
       ...this.hub.conf.ignore.split(/\s+/).filter(Boolean),
     ];
@@ -160,8 +160,8 @@ export class History {
   }
 
   /** What is versioned whatever the hub's own .gitignore says (malachite#484): the hub's settings, `reader.toml` and
-   *  `icons.toml`, and its view files (in `.malachite/views/`, and any in `views/`). The work tree's .gitignore wins over
-   *  `info/exclude`, so a hub that ignores `.malachite/*` (the examples do) would leave them out; they are added by name. */
+   *  `icons.toml`, and its view files (in `.paperboat/views/`, and any in `views/`). The work tree's .gitignore wins over
+   *  `info/exclude`, so a hub that ignores `.paperboat/*` (the examples do) would leave them out; they are added by name. */
   private always(): string[] {
     const out: string[] = [];
     const file = (rel: string) => {
@@ -171,8 +171,8 @@ export class History {
         /* not there */
       }
     };
-    for (const f of ["hub.toml", "reader.toml", "icons.toml"]) file(`.malachite/${f}`);
-    for (const dir of [".malachite/views", "views"]) {
+    for (const f of ["hub.toml", "reader.toml", "icons.toml"]) file(`.paperboat/${f}`);
+    for (const dir of [".paperboat/views", "views"]) {
       let names: string[] = [];
       try {
         names = fs.readdirSync(path.join(this.hub.root, dir));
@@ -490,7 +490,7 @@ export class History {
     } catch (e) {
       throw plainGit(e);
     }
-    // views/ of a version from before they moved to .malachite/views/: moved again, and in place of the view of that
+    // views/ of a version from before they moved to .paperboat/views/: moved again, and in place of the view of that
     // name (Restore is the hub as it was; the state before it was saved first), so there are never two
     this.hub.moveViews(this.restoredViews(id, rel));
     const when = this.git("log", "-1", "--format=%aI", id).trim().slice(0, 16).replace("T", " ");
@@ -546,7 +546,7 @@ export class History {
       const rel = entry.slice(entry.indexOf("\t") + 1); // "<mode> <type> <sha><TAB><path>"
       if (
         entry &&
-        (!safePath(rel) || (entry.startsWith("120000") && /^\.malachite(\/|$)/i.test(rel.replace(IGNORED, ""))))
+        (!safePath(rel) || (entry.startsWith("120000") && /^\.paperboat(\/|$)/i.test(rel.replace(IGNORED, ""))))
       )
         throw unsafe(rel);
     }
@@ -669,7 +669,7 @@ export class History {
   /** This machine's history, packed in one file in the hub (written whole, then renamed). */
   pack() {
     if (!this.ok || !this.hasHead()) return;
-    const dir = path.join(this.hub.root, ".malachite", "history"),
+    const dir = path.join(this.hub.root, ".paperboat", "history"),
       to = path.join(dir, `${machine()}.bundle`),
       tmp = `${to}.${process.pid}.tmp`;
     checkWithin(this.hub.root, to);
@@ -701,7 +701,7 @@ export class History {
 
   /** Every other machine's bundle, merged in: their past joins ours; the files on disk stay as they are. */
   merge(): string[] {
-    const dir = path.join(this.hub.root, ".malachite", "history"),
+    const dir = path.join(this.hub.root, ".paperboat", "history"),
       joined: string[] = [];
     if (!this.ok || !fs.existsSync(dir)) return joined;
     for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".bundle") && f !== `${machine()}.bundle`)) {

@@ -98,8 +98,8 @@ let n = 0;
 async function shared(live: LiveTimes = {}, people?: string[]) {
   const id = `h_live${++n}`,
     root = makeHub(path.join(tmp, `hub${n}`), { id, name: `lab ${n}` });
-  fs.appendFileSync(path.join(root, ".malachite/hub.toml"), 'author = "Owner"\n');
-  if (people) fs.writeFileSync(path.join(root, ".malachite", "people.json"), JSON.stringify(people));
+  fs.appendFileSync(path.join(root, ".paperboat/hub.toml"), 'author = "Owner"\n');
+  if (people) fs.writeFileSync(path.join(root, ".paperboat", "people.json"), JSON.stringify(people));
   for (const [f, text] of [
     ["a.md", NOTE],
     ["b.md", "# B\n\nsecond\n"],
@@ -1159,7 +1159,7 @@ test("words kept once the deletion is a version already: a version of their own 
 
 test("Edits: words typed where another deleted, kept before that person's version while it waits, after it once it is made", async () => {
   const root = makeHub(path.join(tmp, "rescue"), { id: "h_rescue", name: "rescue" });
-  fs.appendFileSync(path.join(root, ".malachite/hub.toml"), 'author = "Owner"\n');
+  fs.appendFileSync(path.join(root, ".paperboat/hub.toml"), 'author = "Owner"\n');
   fs.writeFileSync(path.join(root, "a.md"), NOTE);
   const hub = new Hub(root),
     history = new History(hub),
@@ -1578,7 +1578,7 @@ test("who is here: this note, another note, and never one's own; a colour to eac
       { name: "Bo", color: 1, state: "here", note: "a.md" },
       { name: "Cy", color: 3, state: "away", note: "b.md" },
     ]);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".malachite", "people.json"), "utf8")), [
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".paperboat", "people.json"), "utf8")), [
       "Bo",
       "Ada",
       "Cy",
@@ -1739,7 +1739,7 @@ test("a colour is kept with the name in the hub: a name already in it has the on
         ["Bo", 3],
       ],
     );
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".malachite", "people.json"), "utf8")), [
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.root, ".paperboat", "people.json"), "utf8")), [
       "Zoe",
       "Ada",
       "Bo",
@@ -1905,7 +1905,7 @@ test("only signed in, only one's own window, only a note, within limits", { skip
     for (const [p, refused] of [
       ["../outside.md", "malachite.msg.outside-hub"],
       ["/outside.md", "malachite.msg.file-not-found"], // read from the hub's folder, as every path is
-      [".malachite/hub.toml", "malachite.msg.share-hidden"],
+      [".paperboat/hub.toml", "malachite.msg.share-hidden"],
       ["packages/mine/a.md", "malachite.msg.share-packages"],
     ] as const)
       assert.equal((await ada.join(p)).json.id, refused, p);

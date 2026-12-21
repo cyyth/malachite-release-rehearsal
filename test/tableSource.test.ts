@@ -40,7 +40,7 @@ test("a table in its source: the toolbar, Tab and Enter keep it an aligned GFM t
     conf = path.join(tmp, "config"),
     shots = process.env.PB_SHOTS;
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_tabletest"\nname = "tables"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_tabletest"\nname = "tables"\nschema = 3\n',
     "tank.md": NOTE,
     "new.md": "# New\n\nA line.\n",
   });
@@ -48,7 +48,7 @@ test("a table in its source: the toolbar, Tab and Enter keep it an aligned GFM t
     bin = path.join(tmp, "paperboat");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Lab"\n',
-    ".malachite/hub.toml": 'id = "h_tableexample"\nname = "lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_tableexample"\nname = "lab"\nschema = 3\n',
     "tank.md": NOTE,
   });
   fs.writeFileSync(

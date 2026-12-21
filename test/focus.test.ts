@@ -33,8 +33,8 @@ test("Ctrl Shift F in a note: Files and Links collapse, and come back as they we
 }, async () => {
   const tmp = tempDir("malachite-focus-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_focustest"\nname = "focus"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_focustest"\nname = "focus"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "a.md"), "x\n\n```python\n6 * 7\n```\n");
   const { browser, url, close } = await startApp(hub, { tmp, bin: standInCli(tmp) });
   try {

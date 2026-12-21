@@ -82,7 +82,7 @@ class World {
 
   constructor(times: LiveTimes = {}) {
     this.root = path.join(tmp, "hub" + ++worlds);
-    fs.mkdirSync(path.join(this.root, ".malachite"), { recursive: true });
+    fs.mkdirSync(path.join(this.root, ".paperboat"), { recursive: true });
     fs.writeFileSync(path.join(this.root, "a.md"), NOTE);
     fs.writeFileSync(path.join(this.root, "b.md"), OTHER);
     this.live = this.make(times);

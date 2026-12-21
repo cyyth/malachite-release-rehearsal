@@ -28,8 +28,8 @@ test("a hub made here is trusted; one added isn't until you trust it; untrust ta
   assert.equal(made.code, 0, made.err);
   // a hub made elsewhere (its own hub.toml), added here
   const theirs = path.join(home, "shared", "theirs");
-  fs.mkdirSync(path.join(theirs, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(theirs, ".malachite", "hub.toml"), 'id = "their-hub-id"\nname = "theirs"\n');
+  fs.mkdirSync(path.join(theirs, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(theirs, ".paperboat", "hub.toml"), 'id = "their-hub-id"\nname = "theirs"\n');
   assert.equal(hub("add", theirs).code, 0);
   assert.deepEqual(trusted(), [
     ["lab", true],

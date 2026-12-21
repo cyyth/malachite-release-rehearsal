@@ -11,8 +11,8 @@ import { skip, startApp, tempDir } from "./browser.ts";
 test("the Files menu: a mouse press on Open opens the file", { skip, timeout: 60_000 }, async () => {
   const tmp = tempDir("malachite-filemenu-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_filemenu"\nname = "filemenu"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_filemenu"\nname = "filemenu"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "pump.md"), "# Pump\n\nThe pump's own words.\n");
 
   const { browser, url, close } = await startApp(hub, { tmp, bin: standInCli(tmp) });
@@ -33,20 +33,20 @@ test("the Files menu: a mouse press on Open opens the file", { skip, timeout: 60
   }
 });
 
-test("a folder's Set icon…: the kit's picker, a search, a pick; drawn, in .malachite/icons.toml; Ctrl Z; Reset icon", {
+test("a folder's Set icon…: the kit's picker, a search, a pick; drawn, in .paperboat/icons.toml; Ctrl Z; Reset icon", {
   skip,
   timeout: 60_000,
 }, async () => {
   const tmp = tempDir("malachite-foldericon-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_icon"\nname = "icon"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_icon"\nname = "icon"\nschema = 3\n');
   fs.mkdirSync(path.join(hub, "Literature"));
   fs.writeFileSync(path.join(hub, "Literature", "paper.md"), "# Paper\n");
   fs.writeFileSync(path.join(hub, "pump.md"), "# Pump\n");
   const icons = () => {
     try {
-      return fs.readFileSync(path.join(hub, ".malachite", "icons.toml"), "utf8");
+      return fs.readFileSync(path.join(hub, ".paperboat", "icons.toml"), "utf8");
     } catch {
       return "";
     }

@@ -48,10 +48,10 @@ export const PAPERBOAT_WINDOW = `window.paperboatWindow = { platform: "linux", m
 /** A new empty folder under the system's temporary folder, by its real path (the server compares real paths). */
 export const tempDir = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
-/** An empty hub at `dir`, folders made: its `.malachite/hub.toml`, schema 3. */
+/** An empty hub at `dir`, folders made: its `.paperboat/hub.toml`, schema 3. */
 export function makeHub(dir: string, o: { id: string; name: string }) {
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), `id = "${o.id}"\nname = "${o.name}"\nschema = 3\n`);
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), `id = "${o.id}"\nname = "${o.name}"\nschema = 3\n`);
   return dir;
 }
 

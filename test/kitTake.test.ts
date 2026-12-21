@@ -21,14 +21,14 @@ test("Ctrl Z on the Views page: nothing is undone behind a dialog", { skip, time
   const tmp = tempDir("mlc-kittake-");
   const hub = rig(tmp, {
     "tide.md": "# Tide\n",
-    ".malachite/views/work.toml": view("Work"),
-    ".malachite/views/later.toml": view("Later"),
+    ".paperboat/views/work.toml": view("Work"),
+    ".paperboat/views/later.toml": view("Later"),
   });
-  const later = path.join(hub, ".malachite/views/later.toml");
+  const later = path.join(hub, ".paperboat/views/later.toml");
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
-    await page.goto(`${url}?view=.malachite/views/later.toml`);
+    await page.goto(`${url}?view=.paperboat/views/later.toml`);
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
     await page.locator(".views .panel-head > b", { hasText: "Later" }).waitFor();
     // a file step of the window's: the view deleted

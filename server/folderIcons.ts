@@ -1,4 +1,4 @@
-// A hub's folder icons (paperboat-ui#358): `.malachite/icons.toml`, one line a folder, its path from the hub's root
+// A hub's folder icons (paperboat-ui#358): `.paperboat/icons.toml`, one line a folder, its path from the hub's root
 // to its emoji (`"Literature" = "📚"`), set from a folder's Set icon… in Files and drawn by the kit's tree
 // (`FileEntry.icon`). Emoji only: nothing to go missing, nothing to tint in dark. A move rewrites a folder's key and
 // those under it; a folder deleted for good (out of the trash) loses its line, one in the trash keeps it, so Undo and
@@ -10,7 +10,7 @@ import { type Hub, HubError } from "./hub.ts";
 import { say } from "../shared/messages.ts";
 import type { Entry } from "../shared/types.ts";
 
-export const iconsFile = (root: string) => path.join(root, ".malachite", "icons.toml");
+export const iconsFile = (root: string) => path.join(root, ".paperboat", "icons.toml");
 const HEAD =
   "# This hub's folder icons: a folder's path from the hub's root, then its emoji. Set from Files › Set icon….";
 const KEY = /^\s*("(?:[^"\\\n]|\\.)*"|[A-Za-z0-9_-]+)\s*=\s*("(?:[^"\\\n]|\\.)*")\s*(?:#.*)?$/;

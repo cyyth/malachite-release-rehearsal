@@ -1,7 +1,7 @@
 // End to end in a browser: the Files panel's All files toggle, in its ⋯ menu. Important files is the default and has
 // no mark or chip; it leaves the settings and what a build writes out of the tree and Search; All files shows them; the
 // choice is kept in settings.json, so another window has it; Ctrl K and the View menu switch it too; a minor file open
-// in Important stays in the tree, marked hidden (but never in the hub's own .malachite); an example (read-only) does the same. Needs the built page and a Chrome, as
+// in Important stays in the tree, marked hidden (but never in the hub's own .paperboat); an example (read-only) does the same. Needs the built page and a Chrome, as
 // keys.test.ts. PB_SHOTS=<dir> keeps a screenshot of each mode, light and dark.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -33,12 +33,12 @@ test("Important files by default, All files by the toggle, kept for every window
   const hub = path.join(tmp, "hub"),
     conf = path.join(tmp, "config"),
     shots = process.env.PB_SHOTS;
-  write(hub, { ".malachite/hub.toml": 'id = "h_filestest"\nname = "files"\nschema = 3\n', ...FILES });
+  write(hub, { ".paperboat/hub.toml": 'id = "h_filestest"\nname = "files"\nschema = 3\n', ...FILES });
   // an example where a stand-in paperboat says examples are: read-only
   const ex = path.join(tmp, "examples", "malachite", "lab");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Lab"\n\n[[check]]\ngolden = "index.json"\n',
-    ".malachite/hub.toml": 'id = "h_filesexample"\nname = "lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_filesexample"\nname = "lab"\nschema = 3\n',
     "index.json": "{}\n",
     ...FILES,
   });
@@ -105,20 +105,20 @@ test("Important files by default, All files by the toggle, kept for every window
     assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
     let shown = await rows(one);
-    for (const r of ["Project.toml", ".malachite", "build"])
+    for (const r of ["Project.toml", ".paperboat", "build"])
       assert.ok(!shown.includes(r), `${r} hidden in Important: ${shown}`);
     assert.doesNotMatch(await searched(one, "Project"), /Project\.toml/, "Search follows the mode");
     assert.equal(shownIn(), undefined, "the default is not saved");
     await shoot(one, "important");
 
-    // All files, from ⋯: the settings, the Julia environment, the build (its view moved into .malachite when it opened). Kept in settings.json (every Malachite
+    // All files, from ⋯: the settings, the Julia environment, the build (its view moved into .paperboat when it opened). Kept in settings.json (every Malachite
     // window's); no chip and no mark for it either
     await toggle(one).click();
     await waitFor(() => shownIn() === "all");
     assert.equal(await chip(one), false, "All files: no chip");
     assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     // each row waited for (the tree may draw them over more than one paint), not one snapshot
-    for (const r of ["Project.toml", ".malachite", "sim"])
+    for (const r of ["Project.toml", ".paperboat", "sim"])
       await one
         .getByRole("treeitem", { name: new RegExp(`^${r.replace(".", "\\.")}`) })
         .first()
@@ -132,9 +132,9 @@ test("Important files by default, All files by the toggle, kept for every window
     await one.reload();
     await one.getByRole("treeitem", { name: /^Project\.toml/ }).waitFor();
 
-    // .malachite/ is the hub's own: Rename and Move to trash greyed with why, Del and a drag refused, hub.toml read-only
+    // .paperboat/ is the hub's own: Rename and Move to trash greyed with why, Del and a drag refused, hub.toml read-only
     // (folders start closed: open it first)
-    await one.locator('.file-row[data-path=".malachite"]').focus();
+    await one.locator('.file-row[data-path=".paperboat"]').focus();
     await one.keyboard.press("ArrowRight");
     const own = one.getByRole("treeitem", { name: /^hub\.toml/ });
     await own.click({ button: "right" });
@@ -147,15 +147,15 @@ test("Important files by default, All files by the toggle, kept for every window
       .getByText(/hub\.toml is the hub's own/)
       .first()
       .waitFor();
-    assert.equal(await one.locator('.file-row[data-path=".malachite"]').getAttribute("draggable"), "true"); // the kit's rows drag; .malachite's start is stopped
-    await one.locator('.file-row[data-path=".malachite"]').dragTo(one.getByRole("treeitem", { name: /^tools/ }));
+    assert.equal(await one.locator('.file-row[data-path=".paperboat"]').getAttribute("draggable"), "true"); // the kit's rows drag; .paperboat's start is stopped
+    await one.locator('.file-row[data-path=".paperboat"]').dragTo(one.getByRole("treeitem", { name: /^tools/ }));
     await own.click();
     await one.locator(".cm-content").waitFor();
     await one.locator(".cm-line").first().click();
     await one.keyboard.type("zz"); // read-only: the keys move about it, the text stays
     assert.equal(await one.locator(".cm-line").first().innerText(), 'id = "h_filestest"');
     assert.ok(
-      fs.existsSync(path.join(hub, ".malachite", "hub.toml")) && !fs.existsSync(path.join(hub, "tools", ".malachite")),
+      fs.existsSync(path.join(hub, ".paperboat", "hub.toml")) && !fs.existsSync(path.join(hub, "tools", ".paperboat")),
       "the hub's own stays where it is",
     );
 
@@ -173,7 +173,7 @@ test("Important files by default, All files by the toggle, kept for every window
       .getByRole("treeitem", { name: /^Project\.toml/ })
       .getByText("hidden")
       .waitFor();
-    assert.ok(!(await rows(two)).includes("views"), "the view moved into .malachite when the hub opened");
+    assert.ok(!(await rows(two)).includes("views"), "the view moved into .paperboat when the hub opened");
     // the View menu has the same toggle, off now
     await two.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
     assert.equal(await two.getByRole("menuitemcheckbox", { name: "All files" }).getAttribute("aria-checked"), "false");
@@ -204,17 +204,17 @@ test("Important files by default, All files by the toggle, kept for every window
 // a hub as Malachite leaves it (malachite#476): its own folder holds the settings, the history, the activity log and the
 // trash. Important files, which is what a hub shows first, leaves all of it out of the tree, Ctrl K and the count,
 // even when a file in it is open; All files shows it, and the choice is kept.
-test("a hub's own .malachite is never in Important files, the default; All files shows it", {
+test("a hub's own .paperboat is never in Important files, the default; All files shows it", {
   skip,
   timeout: 120_000,
 }, async () => {
   const tmp = tempDir("malachite-own-");
   const hub = path.join(tmp, "hub");
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_owntest"\nname = "own"\nschema = 3\n',
-    ".malachite/history/laptop.bundle": "bundle",
-    ".malachite/log/laptop/2026-12.jsonl": "{}\n",
-    ".malachite/trash/2026-12-10T15-50-53-467Z-b58a85/old.md": "# old\n",
+    ".paperboat/hub.toml": 'id = "h_owntest"\nname = "own"\nschema = 3\n',
+    ".paperboat/history/laptop.bundle": "bundle",
+    ".paperboat/log/laptop/2026-12.jsonl": "{}\n",
+    ".paperboat/trash/2026-12-10T15-50-53-467Z-b58a85/old.md": "# old\n",
     "a.md": "# A\n",
     "tools/fit.jl": "1 + 1\n",
   });
@@ -248,14 +248,14 @@ test("a hub's own .malachite is never in Important files, the default; All files
       return got.join("\n");
     };
 
-    // no saved choice: Important files, with nothing to say so (no chip, ⋯ unmarked), and none of .malachite
+    // no saved choice: Important files, with nothing to say so (no chip, ⋯ unmarked), and none of .paperboat
     const one = await open();
     await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
     assert.deepEqual(await rows(one), ["tools", "a.md"]);
     assert.equal(await one.locator(".files-chip").count(), 0, "the default has no chip");
     assert.equal(await one.locator(".files-more-key[data-marked]").count(), 0, "and ⋯ carries no mark");
     assert.equal(await count(one), "2", "the count has its two files");
-    assert.equal(await searched(one, "hub.toml"), "", "Ctrl K finds nothing of .malachite");
+    assert.equal(await searched(one, "hub.toml"), "", "Ctrl K finds nothing of .paperboat");
     assert.equal(saved(), undefined, "the default is not written");
 
     // ⋯ offers All files, off: one check in the menu, and the other two places have the same name
@@ -264,17 +264,17 @@ test("a hub's own .malachite is never in Important files, the default; All files
     assert.equal(await item.getAttribute("aria-checked"), "false");
     await item.click();
     await waitFor(() => saved() === "all");
-    await one.getByRole("treeitem", { name: /^\.malachite/ }).waitFor();
+    await one.getByRole("treeitem", { name: /^\.paperboat/ }).waitFor();
     assert.equal(await one.locator(".files-chip").count(), 0, "All files has no chip either");
     await one.getByRole("menubar").getByRole("menuitem", { name: "View", exact: true }).click();
     assert.equal(await one.getByRole("menuitemcheckbox", { name: "All files" }).getAttribute("aria-checked"), "true");
     await one.keyboard.press("Escape");
-    await one.locator('.file-row[data-path=".malachite"]').focus();
+    await one.locator('.file-row[data-path=".paperboat"]').focus();
     await one.keyboard.press("ArrowRight");
     await one.getByRole("treeitem", { name: /^hub\.toml/ }).waitFor();
 
     // the hub's settings open in All files: it is a file of the open hub like any other. Turn All files off from Ctrl K
-    // (the same name), and .malachite goes from the tree although its file stays open in its tab
+    // (the same name), and .paperboat goes from the tree although its file stays open in its tab
     await one.getByRole("treeitem", { name: /^hub\.toml/ }).click();
     await one.locator(".cm-content").waitFor();
     await one.keyboard.press("ControlOrMeta+k");
@@ -283,7 +283,7 @@ test("a hub's own .malachite is never in Important files, the default; All files
     await waitFor(() => saved() === "important");
     await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
     await one.waitForTimeout(500);
-    assert.deepEqual(await rows(one), ["tools", "a.md"], "the open .malachite/hub.toml has no row in Important files");
+    assert.deepEqual(await rows(one), ["tools", "a.md"], "the open .paperboat/hub.toml has no row in Important files");
     await one.reload();
     await one.getByRole("treeitem", { name: /^tools/ }).waitFor();
     await one.waitForTimeout(500);
@@ -292,7 +292,7 @@ test("a hub's own .malachite is never in Important files, the default; All files
     // a saved choice is kept: All
     fs.writeFileSync(settings, '{"malachite.files":"all"}');
     const two = await open();
-    await two.getByRole("treeitem", { name: /^\.malachite/ }).waitFor();
+    await two.getByRole("treeitem", { name: /^\.paperboat/ }).waitFor();
     assert.equal(await count(two), "2");
   } finally {
     await close();

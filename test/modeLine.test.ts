@@ -21,8 +21,8 @@ test("a long note: the mode line stays at the pane's bottom while editing mid-no
   const tmp = tempDir("malachite-modeline-");
   const hub = path.join(tmp, "hub"),
     conf = path.join(tmp, "config");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_modeline"\nname = "modeline"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_modeline"\nname = "modeline"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "long.md"), NOTE);
   fs.mkdirSync(path.join(conf, "paperboat"), { recursive: true });
   fs.mkdirSync(path.join(tmp, "home"), { recursive: true });

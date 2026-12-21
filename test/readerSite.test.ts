@@ -394,7 +394,7 @@ test("a hub exported by the site export: the reader over its pages, its contents
 }, async () => {
   const hub = makeHub(path.join(dir, "hub"), { id: "h_sitereader", name: "Rig hub" });
   const notes: Record<string, string> = {
-    ".malachite/reader.toml": 'title = "Rig handbook"\n',
+    ".paperboat/reader.toml": 'title = "Rig handbook"\n',
     "index.md": "# Rig guide\n\nRead this first.\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
     "getting-started.md": "# Getting started\n\n## Install\n\nSee [[stations/wiring|the wiring]].\n",
     "stations/index.md": "# Stations\n\nA station is one rig.\n\n```toctree\n[[wiring]]\n```\n",
@@ -442,7 +442,7 @@ test("a hub exported with a Margin: the column's width and gutter, under reader.
   timeout: 90_000,
 }, async () => {
   const { hub, index, sessions } = hubOf("margins", "h_sitemargins", {
-    ".malachite/reader.toml": 'margin = "zen"\n',
+    ".paperboat/reader.toml": 'margin = "zen"\n',
     "index.md": "# Rig guide\n\nRead this first.\n",
   });
   await exportSite({ hub, index, sessions }, path.join(dir, "margins-export"), fileURLToPath(SITE));
@@ -508,13 +508,13 @@ test("a docs site: two versions of a guide and another guide, the picker, the ba
   // the rig guide as 0.4.0 and next, the plots guide as 0.3.0, under /docs/ as the website lays them out, with the
   // site's list of versions and its merged search
   const rig = hubOf("rig-hub", "h_rigdocs", {
-    ".malachite/reader.toml": 'title = "Rig guide"\n',
+    ".paperboat/reader.toml": 'title = "Rig guide"\n',
     "index.md": "# Rig guide\n\nRead this first.\n\n```toctree\n[[getting-started]]\n[[stations/wiring]]\n```\n",
     "getting-started.md": "# Getting started\n\n## Install\n\nInstall it.\n",
     "stations/wiring.md": "# Wiring a station\n\n## Ports\n\nA port takes one flange coupling.\n",
   });
   const plots = hubOf("plots-hub", "h_plotsdocs", {
-    ".malachite/reader.toml": 'title = "Plots guide"\n',
+    ".paperboat/reader.toml": 'title = "Plots guide"\n',
     "index.md": "# Plots guide\n\nPlots of a run.\n\n```toctree\n[[axes]]\n```\n",
     "axes.md": "# Axes\n\n## Flange plots\n\nA flange's force against time.\n",
   });

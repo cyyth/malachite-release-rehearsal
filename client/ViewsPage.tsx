@@ -1,5 +1,5 @@
 // The Views page: the hub's notes by their front matter, as Board, List or Timeline. A view
-// is a file (.malachite/views/<name>.toml, client/viewFiles.ts); changing a saved one rewrites it, Rename… and Delete (the ⋯ menu) change its name and file or put it in the trash, and moving a card to
+// is a file (.paperboat/views/<name>.toml, client/viewFiles.ts); changing a saved one rewrites it, Rename… and Delete (the ⋯ menu) change its name and file or put it in the trash, and moving a card to
 // another column sets that property on the note.
 import { Icon, Key, MenuKey, Panel, Segmented, type MenuEntry, type ToastNews } from "@paperboatlab/ui";
 import type { FileStep } from "@paperboatlab/ui/files";

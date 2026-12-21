@@ -22,8 +22,8 @@ const PNG = Buffer.from(
   "base64",
 );
 const GUIDE: Record<string, string | Buffer> = {
-  ".malachite/hub.toml": 'id = "h_sitetest"\nname = "Rig hub"\nschema = 3\n',
-  ".malachite/reader.toml": 'title = "Rig guide"\nicon = "pictures/mark.png"\n',
+  ".paperboat/hub.toml": 'id = "h_sitetest"\nname = "Rig hub"\nschema = 3\n',
+  ".paperboat/reader.toml": 'title = "Rig guide"\nicon = "pictures/mark.png"\n',
   "index.md": "# Rig guide\n\nRead this first.\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
   "getting-started.md":
     "---\nhelp: [rig.panel.start, 'rig.dialog.run#First run']\n---\n# Getting started\n\n## Install\n\nInstall it.\n\n## First run\n\nSee [[stations/wiring|the wiring]] and [[glossary]].\n\n```julia\nx = 1 + 1\n```\n",
@@ -102,7 +102,7 @@ test("relUrl: from a page to a file, each name encoded", () => {
   assert.equal(relUrl("a/b.html", "a/c.html"), "c.html");
 });
 
-test("the export is the same with the hub's views in .malachite/views (and in views/, where one is left): they go out in neither", {
+test("the export is the same with the hub's views in .paperboat/views (and in views/, where one is left): they go out in neither", {
   skip,
 }, async () => {
   const tmp = tempDir("malachite-site-views-");
@@ -110,7 +110,7 @@ test("the export is the same with the hub's views in .malachite/views (and in vi
     plain = guide(path.join(tmp, "plain"));
   const withViews = guide(path.join(tmp, "with-views"), {
     ...GUIDE,
-    ".malachite/views/board.toml": 'name = "Board"\nshow = "board"\n',
+    ".paperboat/views/board.toml": 'name = "Board"\nshow = "board"\n',
     "views/left.toml": 'name = "Left"\n',
   });
   const r = await exportSite(open(plain), path.join(tmp, "a"), dist(path.join(tmp, "dist-a")));
@@ -127,8 +127,8 @@ test("the export: its files, links that resolve, pages that read without script"
   assert.equal(r.pages, 6);
   assert.deepEqual(filesIn(out), [...EXPECTED, MARK].sort());
   assert.deepEqual(r.files, EXPECTED);
-  // nothing else of the hub: not .malachite/, not a file no page shows (a link to one is no link out)
-  assert.ok(!fs.existsSync(path.join(out, ".malachite")));
+  // nothing else of the hub: not .paperboat/, not a file no page shows (a link to one is no link out)
+  assert.ok(!fs.existsSync(path.join(out, ".paperboat")));
   assert.ok(!fs.existsSync(path.join(out, "data/raw.csv")) && !fs.existsSync(path.join(out, "drafts")));
 
   for (const p of PAGES) {
@@ -239,7 +239,7 @@ test("Other pages hidden by the hub are left out", { skip }, async () => {
   const tmp = tempDir("malachite-site-");
   const root = guide(path.join(tmp, "hub"), {
     ...GUIDE,
-    ".malachite/reader.toml": 'other_pages = "hidden"\n',
+    ".paperboat/reader.toml": 'other_pages = "hidden"\n',
   });
   const out = path.join(tmp, "site");
   const r = await exportSite(open(root), out, path.join(tmp, "no-dist"));

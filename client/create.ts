@@ -38,7 +38,7 @@ export function missingIn(body: string, here: string, resolve: (link: string) =>
       target = (m[2] ?? m[5]).trim();
     if (!wiki && (/^[a-z][\w+.-]*:/i.test(target) || target.startsWith("#"))) continue; // a web address, a heading
     const p = createPath(target, wiki, here);
-    if (/^(\.malachite|~)(\/|$)/.test(p)) continue; // the hub's own, a home path: never Malachite's to make
+    if (/^(\.paperboat|~)(\/|$)/.test(p)) continue; // the hub's own, a home path: never Malachite's to make
     if (startable(p) && !(wiki ? resolve(target) : resolve(p))) out.add(p);
   }
   return [...out];

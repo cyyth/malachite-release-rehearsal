@@ -38,8 +38,8 @@ test("saves are versions with words; Restore brings a file back and keeps the cu
     h.restore(first.id, "a.md");
     assert.equal(fs.readFileSync(path.join(hub.root, "a.md"), "utf8"), "one\n");
     assert.equal(h.versions("a.md").length, 3, "the restore is a version too");
-    fs.mkdirSync(path.join(hub.root, ".malachite", "out"), { recursive: true });
-    fs.writeFileSync(path.join(hub.root, ".malachite", "out", "x.json"), "{}");
+    fs.mkdirSync(path.join(hub.root, ".paperboat", "out"), { recursive: true });
+    fs.writeFileSync(path.join(hub.root, ".paperboat", "out", "x.json"), "{}");
     assert.equal(h.save(), null, "Malachite's own files are not versioned");
   }));
 
@@ -64,7 +64,7 @@ test("two machines: the files come by the sync, each one's bundle brings its pas
     added = h.save()!;
     h.pack();
   });
-  fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
+  fs.cpSync(path.join(b, ".paperboat", "history"), path.join(a, ".paperboat", "history"), { recursive: true });
   fs.copyFileSync(path.join(b, "b.md"), path.join(a, "b.md"));
   on(homeA, "desk", () => {
     const h = new History(new Hub(a));
@@ -109,7 +109,7 @@ test("two machines: the list holds every version of both, newest first, for the 
       h.pack();
     });
     on(homeA, "desk", () => saved(new History(new Hub(a)), a, "top.md", "the desk, meanwhile\n"));
-    fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
+    fs.cpSync(path.join(b, ".paperboat", "history"), path.join(a, ".paperboat", "history"), { recursive: true });
     for (const rel of ["notes/a.md", "notes/b.md"]) fs.copyFileSync(path.join(b, rel), path.join(a, rel));
     on(homeA, "desk", () => {
       at("11:00");
@@ -160,11 +160,11 @@ test("a new hub doesn't version what apps export into an out/ folder, until out/
       })
         .split("\n")
         .filter(Boolean);
-    assert.deepEqual(tracked(), [".malachite/hub.toml", "model/M.mo"]);
-    hub.set("ignore", ".malachite/out/ *.tmp");
+    assert.deepEqual(tracked(), [".paperboat/hub.toml", "model/M.mo"]);
+    hub.set("ignore", ".paperboat/out/ *.tmp");
     h.excludes();
     h.save();
-    assert.deepEqual(tracked(), [".malachite/hub.toml", "model/M.mo", "model/out/M.fmu", "out/run.csv"]);
+    assert.deepEqual(tracked(), [".paperboat/hub.toml", "model/M.mo", "model/out/M.fmu", "out/run.csv"]);
   }));
 
 test("what no tree shows is not versioned, even what was before", () =>
@@ -183,7 +183,7 @@ test("what no tree shows is not versioned, even what was before", () =>
       })
         .split("\n")
         .filter(Boolean);
-    assert.deepEqual(tracked(), [".malachite/hub.toml", "a.md"]);
+    assert.deepEqual(tracked(), [".paperboat/hub.toml", "a.md"]);
     hub.set("ignore", "*.csv");
     h.excludes();
     fs.writeFileSync(path.join(hub.root, "b.csv"), "x");
@@ -194,7 +194,7 @@ test("what no tree shows is not versioned, even what was before", () =>
     h.save();
     assert.deepEqual(
       tracked(),
-      [".malachite/hub.toml", "a.md"],
+      [".paperboat/hub.toml", "a.md"],
       "a file versioned before it was ignored leaves the history",
     );
     assert.ok(fs.existsSync(path.join(hub.root, "b.csv")), "and stays on disk");
@@ -266,8 +266,8 @@ test("what changed since a version, by the files on disk: one file, a folder, th
     fs.rmSync(f("notes/gone.md"));
     fs.writeFileSync(f("notes/new.md"), "new\n");
     fs.writeFileSync(f("data/keep.csv"), "x\ny\n");
-    fs.mkdirSync(f(".malachite/out"), { recursive: true });
-    fs.writeFileSync(f(".malachite/out/x.json"), "{}");
+    fs.mkdirSync(f(".paperboat/out"), { recursive: true });
+    fs.writeFileSync(f(".paperboat/out/x.json"), "{}");
     fs.writeFileSync(f("scratch.tmp"), "tmp");
     assert.deepEqual(await h.diffSummary(id, "a.md"), [{ path: "a.md", status: "modified", added: 2, removed: 0 }]);
     assert.deepEqual(await h.diffSummary(id, "notes"), [
@@ -445,8 +445,8 @@ test("two histories with no version in common (each machine began before the oth
     b = tmp("hub-b-"),
     homeA = tmp("pb-a-"),
     homeB = tmp("pb-b-");
-  fs.mkdirSync(path.join(a, ".malachite"));
-  fs.writeFileSync(path.join(a, ".malachite", "hub.toml"), 'schema = 1\nid = "h_apart"\nname = "Apart"\n');
+  fs.mkdirSync(path.join(a, ".paperboat"));
+  fs.writeFileSync(path.join(a, ".paperboat", "hub.toml"), 'schema = 1\nid = "h_apart"\nname = "Apart"\n');
   fs.cpSync(a, b, { recursive: true }); // synced before either machine had a version
   for (const [home, machine, dir, file] of [
     [homeA, "desk", a, "desk.md"],
@@ -459,7 +459,7 @@ test("two histories with no version in common (each machine began before the oth
       h.pack();
     });
   // the sync brings the laptop's bundle and its file to the desk
-  fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
+  fs.cpSync(path.join(b, ".paperboat", "history"), path.join(a, ".paperboat", "history"), { recursive: true });
   fs.copyFileSync(path.join(b, "laptop.md"), path.join(a, "laptop.md"));
   const was = [process.env.PAPERBOAT_HOME, process.env.MALACHITE_MACHINE] as const;
   process.env.PAPERBOAT_HOME = homeA;

@@ -1,4 +1,4 @@
-// Settings › Hub › Reader: how Malachite reader shows the hub, `.malachite/reader.toml` (server/readerConf.ts). Seven
+// Settings › Hub › Reader: how Malachite reader shows the hub, `.paperboat/reader.toml` (server/readerConf.ts). Seven
 // rows: Title, Icon (a picture of the hub's), Start (a note), Other pages (Listed or Hidden), Margin (Zen, Normal or
 // Fill, the same presets as Settings › Malachite › Margin), On this page and Hidden (the folders, files and globs the
 // reader leaves out: a chip each, a picker for the hub's own and a well for a glob); a key that reads as its default says why under its row.
@@ -11,14 +11,14 @@ import type { Entry, ReaderConf, ReaderKey } from "../shared/types.ts";
 
 const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
-/** The hub's pictures and notes, by path, from its tree (not `.malachite/`). */
+/** The hub's pictures and notes, by path, from its tree (not `.paperboat/`). */
 export function readerChoices(tree: Entry[]): { pictures: string[]; notes: string[]; paths: string[] } {
   const pictures: string[] = [],
     notes: string[] = [],
     paths: string[] = []; // every folder and file, for Hidden
   const walk = (es: Entry[]) => {
     for (const e of es) {
-      if (e.path === ".malachite") continue;
+      if (e.path === ".paperboat") continue;
       paths.push(e.path);
       if (e.kind === "dir") walk(e.children ?? []);
       else if (PICTURE.test(e.path)) pictures.push(e.path);

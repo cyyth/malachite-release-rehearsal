@@ -1,5 +1,5 @@
 // A hub's packages when it opens: `paperboat package check <hub>` says what
-// `.malachite/hub.toml [packages]` wants. The hub's own packages (`packages/<name>/`) install for you: silently in a hub
+// `.paperboat/hub.toml [packages]` wants. The hub's own packages (`packages/<name>/`) install for you: silently in a hub
 // you trust, else after one question per new version, a toolkit unticked. A clash (that name from elsewhere) changes
 // nothing. Index packages are never installed by opening: the NeedsNotice offers them.
 import assert from "node:assert/strict";
@@ -16,9 +16,9 @@ process.env.PAPERBOAT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hubpk-home-"
  *  and keeps what it was asked. Its check says a hub's own folder as the CLI does: absolute. */
 function setup(given: object[], fails: string[] = [], at?: string) {
   const root = at ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hubpk-")));
-  fs.mkdirSync(path.join(root, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".paperboat"), { recursive: true });
   fs.writeFileSync(
-    path.join(root, ".malachite", "hub.toml"),
+    path.join(root, ".paperboat", "hub.toml"),
     'id = "h_pump"\nname = "Pump study"\nauthor = "Mara Lind"\n',
   );
   const rows = given.map((r: any) =>

@@ -31,7 +31,7 @@ test("embeds: a note's section, a note, a heading it hasn't, a CSV's plot and ro
     shots = process.env.PB_SHOTS,
     bin = path.join(tmp, "paperboat");
   for (const [f, t] of Object.entries({
-    ".malachite/hub.toml": 'id = "h_embedstest"\nname = "embeds"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_embedstest"\nname = "embeds"\nschema = 3\n',
     ...FILES,
   })) {
     fs.mkdirSync(path.dirname(path.join(hub, f)), { recursive: true });

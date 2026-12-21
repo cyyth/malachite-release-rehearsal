@@ -317,8 +317,8 @@ export function useFileActions(o: FileActionsOf) {
     });
   };
 
-  // .malachite/ (All files shows hub.toml): opened to read only; the server refuses a change there too
-  const own = (p?: string | null) => !!p && (p === ".malachite" || p.startsWith(".malachite/"));
+  // .paperboat/ (All files shows hub.toml): opened to read only; the server refuses a change there too
+  const own = (p?: string | null) => !!p && (p === ".paperboat" || p.startsWith(".paperboat/"));
   const refuse = (p: string) => {
     show(toast("malachite.msg.hub-own", { path: p }));
     return true;

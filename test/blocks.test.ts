@@ -914,11 +914,11 @@ test("Blocks: an embed written with a folder path (![[flows/mix.psf]], ![[notes/
   const tmp = tempDir("malachite-bembedpath-");
   const hub = path.join(tmp, "hub"),
     file = path.join(hub, "notes", "test.md");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(hub, "notes"));
   fs.mkdirSync(path.join(hub, "flows"));
   fs.writeFileSync(
-    path.join(hub, ".malachite", "hub.toml"),
+    path.join(hub, ".paperboat", "hub.toml"),
     'id = "h_bembedpathtest"\nname = "bembedpath"\nschema = 3\n',
   );
   fs.writeFileSync(
@@ -1638,10 +1638,10 @@ test("Blocks: a paste from elsewhere can't forge our literals, and a javascript:
   const tmp = tempDir("malachite-bclipsafe-");
   const hub = path.join(tmp, "hub"),
     file = path.join(hub, "notes", "s.md");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(hub, "notes"));
   fs.writeFileSync(
-    path.join(hub, ".malachite", "hub.toml"),
+    path.join(hub, ".paperboat", "hub.toml"),
     'id = "h_bclipsafetest"\nname = "bclipsafe"\nschema = 3\n',
   );
   const NOTE_S = "# Safe\n\nA [bad](javascript:alert(1)) link and a [good](https://example.org) one.\n\nEnd.\n";
@@ -2279,9 +2279,9 @@ async function gapHub(
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `malachite-${name}-`)));
   const hub = path.join(tmp, "hub"),
     dir = path.join(hub, "notes");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(dir, "diagrams"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), `id = "h_${name}test"\nname = "${name}"\nschema = 3\n`);
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), `id = "h_${name}test"\nname = "${name}"\nschema = 3\n`);
   for (const [f, t] of Object.entries(GAP_NOTES)) fs.writeFileSync(path.join(dir, f), t);
   fs.writeFileSync(path.join(dir, "Pump notes.md"), "# Pump notes\n\nThe head falls with flow.\n");
   fs.writeFileSync(
@@ -2291,9 +2291,9 @@ async function gapHub(
   // an example (read-only), as the Launcher lists one
   const ex = path.join(tmp, "examples", "malachite", "lab"),
     bin = path.join(tmp, "paperboat");
-  fs.mkdirSync(path.join(ex, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(ex, ".paperboat"), { recursive: true });
   fs.writeFileSync(path.join(ex, "example.toml"), 'app = "malachite"\nname = "Lab"\n');
-  fs.writeFileSync(path.join(ex, ".malachite", "hub.toml"), `id = "h_${name}example"\nname = "lab"\nschema = 3\n`);
+  fs.writeFileSync(path.join(ex, ".paperboat", "hub.toml"), `id = "h_${name}example"\nname = "lab"\nschema = 3\n`);
   fs.writeFileSync(path.join(ex, "table.md"), GAP_NOTES["table.md"]);
   fs.writeFileSync(
     bin,

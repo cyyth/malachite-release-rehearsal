@@ -91,12 +91,12 @@ test("dates read as days; a view path is free", () => {
   assert.equal(dayOf(item("a", { created: "2026-11-17T14:03:00Z" }), "created"), Date.UTC(2026, 10, 17));
   assert.equal(dayOf(item("a", { created: "soon" }), "created"), null);
   assert.equal(
-    viewPath("Tank level!", (p) => p === ".malachite/views/tank-level.toml"),
-    ".malachite/views/tank-level-2.toml",
+    viewPath("Tank level!", (p) => p === ".paperboat/views/tank-level.toml"),
+    ".paperboat/views/tank-level-2.toml",
   );
   // a name taken in the old place is taken too
   assert.equal(
     viewPath("Tank level!", (p) => p === "views/tank-level.toml"),
-    ".malachite/views/tank-level-2.toml",
+    ".paperboat/views/tank-level-2.toml",
   );
 });

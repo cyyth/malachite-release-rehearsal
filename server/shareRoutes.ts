@@ -32,6 +32,7 @@ export const OPEN: Record<string, Fields> = {
   "GET /events": {},
   "GET /api/workspace": {},
   "GET /api/hub": {},
+  "GET /api/hub/overview": {},
   "GET /api/about": {},
   // notes and files
   "GET /api/tree": {},
@@ -202,7 +203,7 @@ export function checkPath(hub: Hub, p: string, how: "read" | "write" | "move" | 
   for (const rel of new Set([hub.rel(abs), hub.rel(hub.real(abs))])) {
     const hidden = rel.split("/").some((s) => s.startsWith("."));
     const view = isViewPath(rel);
-    const shown = how === "view" ? view : how === "read" && (view || OWN_FILES.some((f) => rel === `.malachite/${f}`));
+    const shown = how === "view" ? view : how === "read" && (view || OWN_FILES.some((f) => rel === `.paperboat/${f}`));
     if (hidden && !shown) throw new HubError(say("malachite.msg.share-hidden", { path: p }), 403);
     if (how === "read") continue;
     if (!rel && how === "move") throw wholeHub();

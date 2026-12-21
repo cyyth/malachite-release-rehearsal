@@ -28,7 +28,7 @@ test("the hub switches at runtime; a plain folder asks; the store follows", asyn
     }).then(async (r) => ({ status: r.status, json: await r.json() }));
   try {
     assert.equal((await call("GET", "/api/workspace")).json.workspace.root, a);
-    assert.ok(fs.existsSync(path.join(a, ".malachite", "serving.pid")));
+    assert.ok(fs.existsSync(path.join(a, ".paperboat", "serving.pid")));
 
     // a plain folder isn't a hub: it says so, and becomes one when asked
     const asked = await call("POST", "/api/workspace", { path: plain });
@@ -36,18 +36,18 @@ test("the hub switches at runtime; a plain folder asks; the store follows", asyn
     assert.equal((await call("POST", "/api/workspace", { path: "relative/path" })).status, 400);
     const made = await call("POST", "/api/workspace", { path: plain, make: true });
     assert.equal(made.json.workspace.root, plain);
-    assert.ok(fs.existsSync(path.join(plain, ".malachite", "hub.toml")));
-    assert.ok(!fs.existsSync(path.join(a, ".malachite", "serving.pid")), "the old hub is let go");
+    assert.ok(fs.existsSync(path.join(plain, ".paperboat", "hub.toml")));
+    assert.ok(!fs.existsSync(path.join(a, ".paperboat", "serving.pid")), "the old hub is let go");
 
     // a file in a hub opens that hub, and the file
-    fs.mkdirSync(path.join(b, ".malachite"));
-    fs.writeFileSync(path.join(b, ".malachite", "hub.toml"), 'id = "h_b"\nname = "bee"\nschema = 3\n');
+    fs.mkdirSync(path.join(b, ".paperboat"));
+    fs.writeFileSync(path.join(b, ".paperboat", "hub.toml"), 'id = "h_b"\nname = "bee"\nschema = 3\n');
     fs.writeFileSync(path.join(b, "notes", "step.md"), "# Step\n");
     const opened = await call("POST", "/api/workspace", { path: path.join(b, "notes", "step.md") });
     assert.deepEqual([opened.json.workspace.name, opened.json.open], ["bee", "notes/step.md"]);
     assert.deepEqual(
       (await call("GET", "/api/tree")).json.map((e: { name: string }) => e.name),
-      [".malachite", "notes"],
+      [".paperboat", "notes"],
     ); // its settings: All files only
 
     // by id, from the hubs this machine knows
@@ -111,7 +111,7 @@ test("started on a plain folder: the Start page asks, the folder stays plain", a
   try {
     const r = await fetch(`${base}/api/workspace`).then((x) => x.json());
     assert.deepEqual([r.workspace, r.notHub], [null, { name: path.basename(plain), path: plain }]);
-    assert.ok(!fs.existsSync(path.join(plain, ".malachite")));
+    assert.ok(!fs.existsSync(path.join(plain, ".paperboat")));
   } finally {
     server.close();
   }

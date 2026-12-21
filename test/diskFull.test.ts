@@ -73,7 +73,7 @@ test("an upload over a file that fails leaves the file, at the write and at the 
       assert.equal(r.ok, false, what);
       assert.equal(r.error, "there is no space left on the disk", what);
       assert.deepEqual(
-        fs.readdirSync(hub).filter((f) => f !== ".malachite" && !f.startsWith(".git")),
+        fs.readdirSync(hub).filter((f) => f !== ".paperboat" && !f.startsWith(".git")),
         ["rig.png"],
         what,
       );
@@ -165,7 +165,7 @@ test("a full disk: Seal, a save and a new file leave what was there, and say why
       });
       return { ok: r.ok, ...((await r.json()) as { error?: string; path?: string }) };
     };
-    const files = () => fs.readdirSync(hub).filter((f) => f !== ".malachite" && !f.startsWith(".git"));
+    const files = () => fs.readdirSync(hub).filter((f) => f !== ".paperboat" && !f.startsWith(".git"));
     const whole = (what: string, r: { ok: boolean; error?: string }) => {
       assert.equal(r.ok, false, what);
       assert.match(String(r.error), /^[\w-]+\.md couldn't be saved: the disk is full$/, what);

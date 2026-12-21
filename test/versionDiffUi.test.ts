@@ -115,8 +115,8 @@ test("Restore shows what a version would bring back (Unified, Split), the hub's 
 }, async () => {
   const tmp = tempDir("malachite-diff-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_difftest"\nname = "diff"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_difftest"\nname = "diff"\nschema = 3\n');
   const [idle, newest, middle, oldest] = crafted(tmp, hub);
   const { browser, url, close } = await startApp(hub, { tmp, bin: standInCli(tmp) });
   try {

@@ -58,8 +58,8 @@ test("a [packages] written in a form this doesn't edit is refused, not half chan
 test("a settings change keeps hub.toml's tables: renaming the hub never drops its [packages]", () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "malachite-hubtoml-")));
   try {
-    fs.mkdirSync(path.join(root, ".malachite"));
-    const file = path.join(root, ".malachite", "hub.toml");
+    fs.mkdirSync(path.join(root, ".paperboat"));
+    const file = path.join(root, ".paperboat", "hub.toml");
     fs.writeFileSync(file, HEAD + '\n[packages]\nmytools = { path = "packages/mytools" }\n');
     const hub = new Hub(root);
     hub.set("name", "Pump study 2");

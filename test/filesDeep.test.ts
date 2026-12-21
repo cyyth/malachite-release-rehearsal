@@ -12,8 +12,8 @@ const DEEP = "Research/Projects/2026/calibration-north/data/raw/sensors/batch-07
 
 function hub(tmp: string) {
   const dir = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_deep"\nname = "deep"\nschema = 3\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_deep"\nname = "deep"\nschema = 3\n');
   const w = (p: string, t: string) => {
     fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
     fs.writeFileSync(path.join(dir, p), t);

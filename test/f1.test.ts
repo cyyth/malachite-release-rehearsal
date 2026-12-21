@@ -20,8 +20,8 @@ test("F1: the docs' page of the focused panel or dialog; Learn more on a refusal
 }, async () => {
   const tmp = tempDir("malachite-f1-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_f1test"\nname = "f1"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_f1test"\nname = "f1"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "pump.md"), "# Pump\n\nThe rate is 42.\n");
   const { browser, url, close } = await startApp(hub, { tmp, bin: standInCli(tmp, []) });
   try {

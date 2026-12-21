@@ -1,8 +1,8 @@
-// Where a hub's views are kept, when the hub is in the user's own Git repository (malachite#484): `.malachite/views/`,
-// unless the repository ignores it (a hub's .gitignore with `**/.malachite/*`, as the examples ship), which would make a
+// Where a hub's views are kept, when the hub is in the user's own Git repository (malachite#484): `.paperboat/views/`,
+// unless the repository ignores it (a hub's .gitignore with `**/.paperboat/*`, as the examples ship), which would make a
 // commit drop every view. Malachite asks Git (`check-ignore`, which reads and writes nothing in the repository, in
 // the user's own environment) and, when one line in the hub's own .gitignore keeps the views in Git, adds that line;
-// where no added line can help (the whole `.malachite/` ignored, or the rule in a file that is not the hub's) the
+// where no added line can help (the whole `.paperboat/` ignored, or the rule in a file that is not the hub's) the
 // views stay in `views/`. So they do where Git can't answer (it refuses the folder, is missing or is only an installer
 // stub, or doesn't come back): the user may still commit with another client. Only Git's clear "not ignored", or no
 // repository at all, moves them. Nothing else of the repository is ever staged, committed or changed.
@@ -11,8 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { withLock } from "./fileLock.ts";
 
-// the line that keeps the views: the folder .malachite/views/ taken out of what **/.malachite/* hides
-export const VIEWS_LINE = "!**/.malachite/views/";
+// the line that keeps the views: the folder .paperboat/views/ taken out of what **/.paperboat/* hides
+export const VIEWS_LINE = "!**/.paperboat/views/";
 
 /** One Git command in the user's own repository, as the user runs it: Malachite's history variables (GIT_DIR,
  *  GIT_WORK_TREE…) are not passed on, and Git takes no optional locks. Its exit code, or null where Git can't run. */
@@ -73,11 +73,11 @@ const same = (a: string, b: string) => {
 };
 
 export type ViewsPlace = {
-  /** Where views are made and moved to: `.malachite/views`, or `views` where the repository ignores the first. */
-  home: ".malachite/views" | "views";
+  /** Where views are made and moved to: `.paperboat/views`, or `views` where the repository ignores the first. */
+  home: ".paperboat/views" | "views";
   /** The line added to the hub's .gitignore, and which file. */
   added?: { file: string; line: string };
-  /** Why the views are in `views/`: the whole `.malachite/` is ignored, the rule is in a file that isn't the hub's, Git
+  /** Why the views are in `views/`: the whole `.paperboat/` is ignored, the rule is in a file that isn't the hub's, Git
    *  gave no clear answer, or the hub's .gitignore could not be read or written. */
   kept?: "folder" | "elsewhere" | "unclear" | "file";
 };
@@ -86,12 +86,12 @@ export type ViewsPlace = {
  *  path (not made yet) the servers of one machine share for this hub: two servers opening it at the same instant
  *  take turns, so the second finds the line the first added (malachite#488). */
 export function viewsPlace(root: string, lock: string): ViewsPlace {
-  if (!inRepository(root)) return { home: ".malachite/views" }; // no repository: nothing can hide them
+  if (!inRepository(root)) return { home: ".paperboat/views" }; // no repository: nothing can hide them
   return withLock(lock, () => viewsPlaceNow(root));
 }
 
 function viewsPlaceNow(root: string): ViewsPlace {
-  const home = ".malachite/views" as const;
+  const home = ".paperboat/views" as const;
   const kept = (why: NonNullable<ViewsPlace["kept"]>): ViewsPlace => ({ home: "views", kept: why });
   const probe = `${home}/view.toml`;
   const by = asked(root, probe);
@@ -100,7 +100,7 @@ function viewsPlaceNow(root: string): ViewsPlace {
   const file = ruleFile(root, probe);
   const own = path.join(root, ".gitignore");
   if (!file || !same(file, own)) return kept("elsewhere");
-  if (asked(root, ".malachite") !== "no") return kept("folder"); // a file in an ignored folder can't be taken back
+  if (asked(root, ".paperboat") !== "no") return kept("folder"); // a file in an ignored folder can't be taken back
   let was: Buffer;
   try {
     was = fs.readFileSync(own);

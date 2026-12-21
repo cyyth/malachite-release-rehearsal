@@ -31,7 +31,7 @@ const HELP_IDS = (() => {
 })();
 
 const DOCS: Record<string, string> = {
-  ".malachite/hub.toml": 'id = "h_julixref"\nname = "Julix"\nschema = 3\n',
+  ".paperboat/hub.toml": 'id = "h_julixref"\nname = "Julix"\nschema = 3\n',
   "index.md": "# Julix\n\n```toctree\n[[reference]]\n[[messages]]\n```\n",
   "reference.md":
     "# Reference\n\n## Keys\n\n```reference keys\n```\n\n## Commands\n\n```reference commands\n```\n\n## Settings\n\n```reference settings\n```\n",
@@ -93,7 +93,7 @@ test("a hub that says it is the platform guide (reader.toml platform = true) dra
   const tmp = tempDir("malachite-reference-");
   const root = write(path.join(tmp, "docs"), {
     ...DOCS,
-    ".malachite/reader.toml": "platform = true\n",
+    ".paperboat/reader.toml": "platform = true\n",
     "export/help-ids.json": JSON.stringify({
       schema: "paperboat-help-ids/1",
       ids: MESSAGES.map((m) => ({ id: m.id, kind: "message", title: m.title })),
@@ -112,7 +112,7 @@ test("a hub that says it is the platform guide (reader.toml platform = true) dra
     new RegExp(`url=\\.\\./messages\\.html#${KIT[0].replace(/\./g, "\\.")}"`),
   );
   // off by default: the same hub without the key leaves them out
-  fs.rmSync(path.join(root, ".malachite/reader.toml"));
+  fs.rmSync(path.join(root, ".paperboat/reader.toml"));
   const off = await siteOf(root, path.join(tmp, "off"), "/no-dist");
   assert.ok(!fs.readFileSync(path.join(tmp, "off", "messages.html"), "utf8").includes(`id="${KIT[0]}"`));
   assert.deepEqual(off.problems, []);
@@ -205,7 +205,7 @@ test("the line on the shared entries links the platform guide's page, from --gui
   assert.ok(!none.includes("paperboatlab.org"));
   // the platform guide itself: a link to its own page
   write(root, {
-    ".malachite/reader.toml": "platform = true\n",
+    ".paperboat/reader.toml": "platform = true\n",
     "user/shortcuts.md": "# Shortcuts\n",
     "index.md": "# Julix\n\n```toctree\n[[reference]]\n[[messages]]\n[[user/shortcuts]]\n```\n",
   });

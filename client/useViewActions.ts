@@ -26,7 +26,7 @@ export function useViewActions(o: {
   const { views, files, home, renamed, gone, pick } = useViews();
   const { step, show, fail } = o;
 
-  /** `view`'s new name: its file follows (`.malachite/views/<name>.toml`, numbered where that is taken). */
+  /** `view`'s new name: its file follows (`.paperboat/views/<name>.toml`, numbered where that is taken). */
   const rename = (view: View, name: string) => {
     const from = view.path;
     if (!from || !name || name === view.name) return;

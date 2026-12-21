@@ -42,7 +42,7 @@ test("new, list, rename, config, move, remove: the list follows the hub by its i
   assert.match(hub("show", id).out, /holds\s+0 notes/);
   assert.equal(hub("remove", "tank-rig").code, 0);
   assert.deepEqual(hub("list", "--json").json(), []);
-  assert.ok(fs.existsSync(path.join(to, ".malachite", "hub.toml")), "removing keeps the files");
+  assert.ok(fs.existsSync(path.join(to, ".paperboat", "hub.toml")), "removing keeps the files");
   assert.equal(hub("add", to).code, 0);
   assert.equal(hub("add", path.join(home, "Documents")).code, 2, "a plain folder is not a hub");
 });
@@ -65,7 +65,7 @@ test("a hub moved by hand is found again by pointing at its folder", () => {
 
 test("a hub that Malachite has open won't move", () => {
   const { path: dir } = hub("new", "busy", "--json").json();
-  fs.writeFileSync(path.join(dir, ".malachite", "serving.pid"), String(process.pid));
+  fs.writeFileSync(path.join(dir, ".paperboat", "serving.pid"), String(process.pid));
   const r = hub("move", "busy", path.join(home, "busy-2"));
   assert.equal(r.code, 2);
   assert.match(r.err, /close it first/);
@@ -109,14 +109,14 @@ test("a hub in Dropbox with a conflict copy says so", () => {
   assert.match(hub("list").out, /lab\s+Dropbox · .*Dropbox's app syncs it/);
 });
 
-test("a conflict copy of a view, in .malachite/views, says so too", () => {
+test("a conflict copy of a view, in .paperboat/views, says so too", () => {
   const dir = path.join(home, "Dropbox", "viewlab");
   assert.equal(hub("new", "viewlab", "--in", dir).code, 0);
-  fs.mkdirSync(path.join(dir, ".malachite", "views"));
-  fs.writeFileSync(path.join(dir, ".malachite", "views", "board.toml"), 'name = "Board"\n');
-  fs.writeFileSync(path.join(dir, ".malachite", "views", "board (Ana's conflicted copy 2026-11-25).toml"), "x");
+  fs.mkdirSync(path.join(dir, ".paperboat", "views"));
+  fs.writeFileSync(path.join(dir, ".paperboat", "views", "board.toml"), 'name = "Board"\n');
+  fs.writeFileSync(path.join(dir, ".paperboat", "views", "board (Ana's conflicted copy 2026-11-25).toml"), "x");
   const listed = hub("list", "--json")
     .json()
     .find((h: { name: string }) => h.name === "viewlab");
-  assert.deepEqual(listed.conflicts, [".malachite/views/board (Ana's conflicted copy 2026-11-25).toml"]);
+  assert.deepEqual(listed.conflicts, [".paperboat/views/board (Ana's conflicted copy 2026-11-25).toml"]);
 });

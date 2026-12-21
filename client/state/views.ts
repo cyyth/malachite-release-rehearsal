@@ -9,7 +9,7 @@ import { DEFAULT, isFiltered, VIEWS, type View } from "../viewFiles.ts";
 export type ViewsView = {
   views: View[];
   files: string[];
-  /** Where a view is saved (the server's `viewsHome`): `.malachite/views`, or `views`. */
+  /** Where a view is saved (the server's `viewsHome`): `.paperboat/views`, or `views`. */
   home: string;
   ready: boolean;
   at: string | null;
@@ -68,15 +68,15 @@ export function viewsReducer(s: ViewsView, a: ViewsAction): ViewsView {
     case "views/reset":
       return firstViews();
     case "views/loaded": {
-      // a view named by its old place (a bookmark's ?view=views/x.toml) that has moved to .malachite/views/
-      const moved = s.at && !a.files.includes(s.at) && a.files.includes(`.malachite/${s.at}`);
+      // a view named by its old place (a bookmark's ?view=views/x.toml) that has moved to .paperboat/views/
+      const moved = s.at && !a.files.includes(s.at) && a.files.includes(`.paperboat/${s.at}`);
       return {
         ...s,
         views: a.views,
         files: a.files,
         home: a.home ?? s.home,
         ready: true,
-        ...(moved ? { at: `.malachite/${s.at}` } : {}),
+        ...(moved ? { at: `.paperboat/${s.at}` } : {}),
       };
     }
     case "views/pick":

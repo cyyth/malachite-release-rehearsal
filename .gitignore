@@ -1,10 +1,10 @@
 node_modules/
 dist/
 *.tmp
-**/.malachite/*
-!**/.malachite/hub.toml
-!**/.malachite/reader.toml
-!**/.malachite/views/
+**/.paperboat/*
+!**/.paperboat/hub.toml
+!**/.paperboat/reader.toml
+!**/.paperboat/views/
 .examples/
 .shots/
 

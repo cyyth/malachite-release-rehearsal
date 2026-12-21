@@ -25,7 +25,7 @@ const helpIds = (...ids: string[]) =>
 
 /** An app's docs/ as a hub, clean: every link resolves, every note is in the contents, every help id documented. */
 const DOCS: Record<string, string | Buffer> = {
-  ".malachite/hub.toml": 'id = "h_rigdocs"\nname = "Rig guide"\nschema = 3\n',
+  ".paperboat/hub.toml": 'id = "h_rigdocs"\nname = "Rig guide"\nschema = 3\n',
   "index.md":
     "# Rig guide\n\nRead [[getting-started]] first.\n\n![The rig running](shots/rig-run-light.webp)\n\n```toctree\n[[getting-started]]\n[[stations/index]]\n```\n",
   "getting-started.md":
@@ -140,7 +140,7 @@ test("a hub opened read-only: its settings read as they are, every change refuse
     (e: HubError) => e.status === 403 && /opened to be read/.test(e.message),
   );
   hub.log("note.saved", "index.md");
-  assert.deepEqual(fs.readdirSync(root), ["index.md"], "no .malachite/, no log");
+  assert.deepEqual(fs.readdirSync(root), ["index.md"], "no .paperboat/, no log");
 });
 
 /** One problem each: what a clean hub gets, the problem's kind and level, and the words that say it. */
@@ -504,7 +504,7 @@ test("only platform = true makes a hub the paperboat guide; a name that starts w
   assert.doesNotMatch(plain, /data-wl="other\.md"[^>]*>b</, "not a link to its own page");
   const marked = write(path.join(tmp, "platform"), {
     ...files,
-    ".malachite/reader.toml": "platform = true\n",
+    ".paperboat/reader.toml": "platform = true\n",
   });
   await siteOf(marked, path.join(tmp, "own"), "/no-dist");
   const own = fs.readFileSync(path.join(tmp, "own", "index.html"), "utf8");
@@ -584,7 +584,7 @@ test("a link to a heading: a wiki link's `#Heading`, a deep heading, and GitHub'
 test("another guide's export is read with the ids the export gives, aliases and all (one rule)", { skip }, async () => {
   const tmp = tempDir("malachite-ids-");
   const root = write(path.join(tmp, "docs"), {
-    ".malachite/hub.toml": 'id = "h_ids"\nname = "Ids"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_ids"\nname = "Ids"\nschema = 3\n',
     "index.md":
       "# Ids\n\n## Ports\n\n## Ports\n\n## Ports 1\n\n### Ports 1\n\n## Read-only (pb#85)\n\n## Read-only (pb#85)\n\n#### Deep\n",
   });

@@ -24,9 +24,9 @@ export const MENUS: CommandMenu[] = [
   { id: "note", label: "Note" },
   { id: "help", label: "Help" },
 ];
-/** Why a command on the hub's own .malachite/ is off. */
+/** Why a command on the hub's own .paperboat/ is off. */
 export const OWN =
-  "the hub's own (.malachite/: its id and settings), read-only here: change the settings in Settings › Hub";
+  "the hub's own (.paperboat/: its id and settings), read-only here: change the settings in Settings › Hub";
 /** What F1 does (the kit's helpAtFocus, with Malachite's docs where nothing with a help id has the focus). */
 export const F1_DOES = "On a panel, page or dialog: its page in the Interface reference. Elsewhere: Malachite's docs";
 /** What the commands need, in the docs' words. */
@@ -45,7 +45,7 @@ export type CommandsOf = {
   note: { path: string; sealed: boolean; cells: number } | null;
   /** Why what would change the hub is off (an example), else undefined. */
   locked?: string;
-  /** The shown file is the hub's own (.malachite/). */
+  /** The shown file is the hub's own (.paperboat/). */
   own: boolean;
   /** Files' undo while the tree had the focus last ("Undo move of fit.jl"), else the note's. */
   undo: {

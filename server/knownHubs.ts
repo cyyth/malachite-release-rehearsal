@@ -1,6 +1,6 @@
 // The hubs this machine knows: `$PAPERBOAT_HOME/hubs.toml`, written by Malachite, read by
 // every app and the Launcher. Only where each hub is lives here; a hub's own settings travel inside it
-// (`.malachite/hub.toml`). A hub is found by its id, so a renamed or moved one is still the same hub.
+// (`.paperboat/hub.toml`). A hub is found by its id, so a renamed or moved one is still the same hub.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -110,7 +110,12 @@ export function forget(id: string) {
 /** The known hubs with their names; a folder that is gone says so (its last name is unknown). */
 export function infos(): HubInfo[] {
   return known().map((k) => {
-    const c = fs.existsSync(k.path) ? peek(k.path) : null;
+    let c: ReturnType<typeof peek> = null;
+    try {
+      c = fs.existsSync(k.path) ? peek(k.path) : null;
+    } catch {
+      c = null;
+    }
     if (!c) return { ...k, place: placeOf(k.path), name: path.basename(k.path), shown: tilde(k.path), missing: true };
     const all = [...filesIn(k.path), ...viewFilesIn(k.path)],
       conflicts = all.filter((f) => isConflictCopy(path.posix.basename(f)));
@@ -168,14 +173,14 @@ function filesIn(root: string): string[] {
   return out;
 }
 
-/** The files of a hub's `.malachite/views/` (the views, malachite#477), which `filesIn` leaves out with the other dot
+/** The files of a hub's `.paperboat/views/` (the views, malachite#477), which `filesIn` leaves out with the other dot
  *  folders: a sync client's copy of a view is a conflict like any other. */
 function viewFilesIn(root: string): string[] {
   try {
     return fs
-      .readdirSync(path.join(root, ".malachite", "views"), { withFileTypes: true })
+      .readdirSync(path.join(root, ".paperboat", "views"), { withFileTypes: true })
       .filter((d) => d.isFile())
-      .map((d) => `.malachite/views/${d.name}`);
+      .map((d) => `.paperboat/views/${d.name}`);
   } catch {
     return [];
   }

@@ -104,11 +104,11 @@ test("flow cards: a .psf, a part, a missing part, a damaged file, a .pst; the li
   const hub = path.join(tmp, "hub"),
     shots = process.env.PB_SHOTS,
     bin = path.join(tmp, "paperboat");
-  write(hub, { ".malachite/hub.toml": 'id = "h_flowstest"\nname = "flows"\nschema = 3\n', ...FILES });
+  write(hub, { ".paperboat/hub.toml": 'id = "h_flowstest"\nname = "flows"\nschema = 3\n', ...FILES });
   const ex = path.join(tmp, "examples", "malachite", "bar");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Bar"\n',
-    ".malachite/hub.toml": 'id = "h_flowsexample"\nname = "bar"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_flowsexample"\nname = "bar"\nschema = 3\n',
     ...FILES,
   });
   const examples = JSON.stringify([

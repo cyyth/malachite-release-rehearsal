@@ -1,4 +1,4 @@
-// A hub's folder icons (paperboat-ui#358): .malachite/icons.toml, set by POST /api/icon, drawn from GET /api/tree; a
+// A hub's folder icons (paperboat-ui#358): .paperboat/icons.toml, set by POST /api/icon, drawn from GET /api/tree; a
 // folder's icon follows a move, stays while the folder is in the trash and goes when the trash is emptied.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -56,7 +56,7 @@ test("POST /api/icon sets and resets a folder's icon; it follows a move and goes
     // not an emoji, not a folder, the hub's own: refused, nothing written
     assert.equal((await call("/api/icon", { path: "Lab", icon: "words" })).status, 400);
     assert.equal((await call("/api/icon", { path: "b.md", icon: "📚" })).status, 404);
-    assert.equal((await call("/api/icon", { path: ".malachite", icon: "📚" })).status, 403);
+    assert.equal((await call("/api/icon", { path: ".paperboat", icon: "📚" })).status, 403);
     // a move: the folder's icon and those under it follow
     assert.equal((await call("/api/move", { from: "Lab", to: "Bench" })).status, 200);
     assert.deepEqual(await icons(), { Bench: "🧪", "Bench/Runs": "📈" });

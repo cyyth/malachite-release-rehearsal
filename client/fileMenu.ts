@@ -104,7 +104,7 @@ export function fileMenu(e: FileEntry | undefined, a: FileActions, tab = false):
   if (!guest)
     items.push("-", { id: "make", label: MAKE_ITEM, icon: "package", run: () => a.makePackage(e.path), ...ro });
   items.push("-", { id: "rename", label: "Rename…", shortcut: "F2", run: () => a.rename(e.path), ...ro });
-  // a folder's own emoji (paperboat-ui#358): drawn by the kit's tree, kept in .malachite/icons.toml
+  // a folder's own emoji (paperboat-ui#358): drawn by the kit's tree, kept in .paperboat/icons.toml
   if (dir && !e.ghost && a.pickIcon && a.setIcon) {
     const { pickIcon, setIcon } = a;
     items.push({ id: "set-icon", label: "Set icon…", run: () => pickIcon(e), ...ro });

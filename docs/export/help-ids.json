@@ -500,7 +500,7 @@
     {
       "id": "malachite.msg.hub-own",
       "kind": "message",
-      "title": "{path} is the hub's own (.malachite/: its id and settings), read-only here: change the settings in Settings › Hub"
+      "title": "{path} is the hub's own (.paperboat/: its id and settings), read-only here: change the settings in Settings › Hub"
     },
     {
       "id": "malachite.msg.not-an-emoji",

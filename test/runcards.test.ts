@@ -40,12 +40,12 @@ test("run cards: never run, Run and Ctrl Enter, cached, stale, Run all, Clear, s
     ipc = path.join(tmp, "ipc"),
     shots = process.env.PB_SHOTS,
     evals: string[] = [];
-  write(hub, { ".malachite/hub.toml": 'id = "h_cardstest"\nname = "cards"\nschema = 3\n', ...FILES });
+  write(hub, { ".paperboat/hub.toml": 'id = "h_cardstest"\nname = "cards"\nschema = 3\n', ...FILES });
   const ex = path.join(tmp, "examples", "malachite", "lab"),
     bin = path.join(tmp, "paperboat");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Lab"\n',
-    ".malachite/hub.toml": 'id = "h_cardsexample"\nname = "lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_cardsexample"\nname = "lab"\nschema = 3\n',
     ...FILES,
   });
   fs.writeFileSync(

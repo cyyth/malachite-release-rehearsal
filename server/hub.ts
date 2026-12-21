@@ -1,5 +1,5 @@
-// The hub: the folder Malachite opens. The files are the record; `.malachite/` is a cache
-// (the outputs of cells, the trash, the activity log in `.malachite/log/<machine>/`). Every path from the page goes through
+// The hub: the folder Malachite opens. The files are the record; `.paperboat/` is a cache
+// (the outputs of cells, the trash, the activity log in `.paperboat/log/<machine>/`). Every path from the page goes through
 // `resolve`, which keeps it inside the hub.
 import fs from "node:fs";
 import os from "node:os";
@@ -72,8 +72,8 @@ export class MovedOn extends HubError {
 }
 const textHash = (text: string) => createHash("sha256").update(withoutBom(text)).digest("hex");
 
-const HIDDEN = new Set([".malachite", ".git", "node_modules", ".DS_Store"]);
-export const SCHEMA = 3; // 1: hub.toml at the root; 2: .malachite/hub.toml, with an id; 3: the log in .malachite/log/
+const HIDDEN = new Set([".paperboat", ".git", "node_modules", ".DS_Store"]);
+export const SCHEMA = 3; // 1: hub.toml at the root; 2: .paperboat/hub.toml, with an id; 3: the log in .paperboat/log/
 const MONTH = /^\d{4}-\d{2}\.jsonl$/;
 // one collator for the tree's order: `localeCompare` with options builds one per call (seconds on a big hub)
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;
@@ -82,7 +82,7 @@ const byName = new Intl.Collator(undefined, { numeric: true }).compare;
 export const machine = () => (process.env.MALACHITE_MACHINE ?? os.hostname()).replace(/[^\w.-]+/g, "-") || "machine";
 export const KEEP = ["90d", "1y", "always"] as const;
 
-/** A hub's settings (`.malachite/hub.toml`): set from its Settings pane or `paperboat hub config`, never by hand. */
+/** A hub's settings (`.paperboat/hub.toml`): set from its Settings pane or `paperboat hub config`, never by hand. */
 export type HubConfig = {
   id: string;
   name: string;
@@ -142,7 +142,7 @@ export function ignoreTest(patterns: string): (rel: string, dir?: boolean) => bo
 /** What Important files (the default) leaves out and All files shows, with `ignore`'s meaning: the
  *  settings and what Malachite, the platform or a build writes. The one list; the tree and the index mark it. */
 export const NOT_IMPORTANT = [
-  ".malachite/", // the hub's settings, history bundles, outputs
+  ".paperboat/", // the hub's settings, history bundles, outputs
   "Project.toml Manifest.toml JuliaProject.toml JuliaManifest.toml", // a Julia environment
   "station.toml descriptor.toml", // a station's settings (its source and .pst show)
   "views/*.toml", // the Views page writes them
@@ -165,7 +165,7 @@ export function goldens(root: string): string[] {
 export const newId = (prefix = "n") => `${prefix}_${Date.now().toString(36)}${randomBytes(4).toString("hex")}`;
 
 /** The settings file of a hub folder: where schema 2 keeps it, else where schema 1 did. */
-export const configFile = (root: string) => path.join(root, ".malachite", "hub.toml");
+export const configFile = (root: string) => path.join(root, ".paperboat", "hub.toml");
 const oldConfigFile = (root: string) => path.join(root, "hub.toml");
 
 /** Paperboat's home, as the paperboat CLI finds it (src/lib/paths.cpp). */
@@ -278,17 +278,17 @@ export function peek(root: string): (Partial<HubConfig> & { schema: number }) | 
   return null;
 }
 
-/** The files of `.malachite/` that belong to the hub, not to a machine: they travel with it, are versioned, and
+/** The files of `.paperboat/` that belong to the hub, not to a machine: they travel with it, are versioned, and
  *  All files shows them. hub.toml (its id and settings) and reader.toml (how Malachite reader shows it). */
 export const OWN_FILES = ["hub.toml", "reader.toml"];
 
-/** A hub's views, the files of its Views page: `.malachite/views/<name>.toml` (malachite#477: any setting with an
+/** A hub's views, the files of its Views page: `.paperboat/views/<name>.toml` (malachite#477: any setting with an
  *  entry in the GUI is a dot file). Before that they were `views/<name>.toml`, among the user's own files; a hub
  *  that can't be written (an example) still has them there, and so has one whose name the new place took. */
-export const VIEWS = ".malachite/views";
+export const VIEWS = ".paperboat/views";
 export const OLD_VIEWS = "views";
 /** Whether a hub-relative path is a view file, in either place. */
-export const isViewPath = (rel: string) => /^(\.malachite\/)?views\/[^/]+\.toml$/.test(rel);
+export const isViewPath = (rel: string) => /^(\.paperboat\/)?views\/[^/]+\.toml$/.test(rel);
 /** The longest view file name the server takes, in bytes (the page's is shorter, with room for a number). */
 const VIEW_NAME_MAX = 200;
 const VIEW_MAX = 1 << 20; // a view file is a few lines: a bigger one is not read
@@ -320,9 +320,9 @@ export function withName(text: string, name: string): string {
 
 /** A copy of a hub made a hub of its own (an example's Copy): a new id, so it isn't a second root
  *  of the original's (hubs.toml keeps one root per id, and the history's Git folder is by id), and none of what
- *  the original's machines left in `.malachite/` (the log, the history bundles, outputs, trash, serving.pid). */
+ *  the original's machines left in `.paperboat/` (the log, the history bundles, outputs, trash, serving.pid). */
 export function detach(root: string) {
-  const dir = path.join(root, ".malachite"),
+  const dir = path.join(root, ".paperboat"),
     file = configFile(root);
   for (const f of fs.readdirSync(dir))
     if (!OWN_FILES.includes(f) && f !== "views" && f !== "icons.toml") removeWithin(root, path.join(dir, f)); // the views and the folder icons are the hub's own
@@ -355,7 +355,7 @@ export class Hub {
   /** An example where it is (paperboat-examples): read-only. Nothing is written in its folder: every change is
    *  refused (403), and what Malachite keeps of it (the log, the cells' outputs) goes to `state`. */
   readonly example: Example | null;
-  /** Where Malachite keeps the hub's own state: `.malachite/` in the hub; an example's outside it, in
+  /** Where Malachite keeps the hub's own state: `.paperboat/` in the hub; an example's outside it, in
    *  `<home>/cache/malachite/examples/<its id>/`. */
   readonly state: string;
   /** Opened only to be read (`paperboat hub site` on a checkout, maybe one this machine doesn't know): its settings
@@ -363,7 +363,7 @@ export class Hub {
    *  or in `$PAPERBOAT_HOME`. */
   readonly readOnly: boolean;
   onEvent: (e: Event) => void = () => {};
-  /** Where views are made and moved to: `.malachite/views`, or `views` where the user's Git ignores the first and no line
+  /** Where views are made and moved to: `.paperboat/views`, or `views` where the user's Git ignores the first and no line
    *  in the hub's .gitignore can change that (malachite#484). */
   viewsHome: ViewsPlace["home"] = VIEWS;
   /** What the page says once, when it first asks after the hub opened (a line added to the .gitignore). */
@@ -381,7 +381,9 @@ export class Hub {
     this.readOnly = !!o.readOnly;
     if (this.readOnly) {
       this.example = null; // not asked: asking may run paperboat
-      this.state = path.join(this.root, ".malachite");
+      this.state = path.join(this.root, ".paperboat");
+      if (fs.lstatSync(this.state, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw new HubError(say("malachite.msg.hub-folder-link", { path: this.state }));
       const c = peek(this.root) ?? { schema: SCHEMA };
       if (c.schema > SCHEMA)
         throw new HubError(say("malachite.msg.hub-schema-newer", { schema: String(c.schema), reads: SCHEMA }));
@@ -392,7 +394,7 @@ export class Hub {
         author: c.author || "", // os.userInfo() throws for a CI user with no passwd entry
         created: c.created || "",
         keep: (KEEP as readonly string[]).includes(c.keep as string) ? (c.keep as HubConfig["keep"]) : "always",
-        ignore: c.ignore ?? ".malachite/out/ out/ *.tmp",
+        ignore: c.ignore ?? ".paperboat/out/ out/ *.tmp",
       };
       return;
     }
@@ -405,7 +407,7 @@ export class Hub {
           "examples",
           ...this.example.id.split("/").map((s) => s.replace(/[^\w.-]+/g, "_")),
         )
-      : path.join(this.root, ".malachite");
+      : path.join(this.root, ".paperboat");
     if (this.example) {
       // as it is: its settings read, never written (nor upgraded)
       const c = peek(this.root) ?? { schema: SCHEMA };
@@ -418,11 +420,11 @@ export class Hub {
         author: os.userInfo().username,
         created: c.created || "",
         keep: "always",
-        ignore: c.ignore ?? ".malachite/out/ out/ *.tmp",
+        ignore: c.ignore ?? ".paperboat/out/ out/ *.tmp",
       };
       return;
     }
-    // everything Malachite keeps of a hub is written in .malachite/, and Git records nothing through a link there: a
+    // everything Malachite keeps of a hub is written in .paperboat/, and Git records nothing through a link there: a
     // hub with one is not opened, before a byte of it is written (malachite#545)
     if (fs.lstatSync(this.state, { throwIfNoEntry: false })?.isSymbolicLink())
       throw new HubError(say("malachite.msg.hub-folder-link", { path: this.state }));
@@ -447,7 +449,7 @@ export class Hub {
       author: c.author || os.userInfo().username,
       created: c.created || new Date().toISOString(),
       keep: (KEEP as readonly string[]).includes(c.keep) ? (c.keep as HubConfig["keep"]) : "always",
-      ignore: c.ignore ?? ".malachite/out/ out/ *.tmp", // out/: what apps export, made again from the hub; take it out to version it
+      ignore: c.ignore ?? ".paperboat/out/ out/ *.tmp", // out/: what apps export, made again from the hub; take it out to version it
     };
     if (fresh || upgraded || !c.id || Number(c.schema) !== SCHEMA) this.save();
     if (fresh) this.log("hub.created");
@@ -463,14 +465,14 @@ export class Hub {
     this.moveViews();
   }
 
-  /** The view files in `views/` move to `.malachite/views/` (malachite#477), when the hub opens for writing. Nothing is
+  /** The view files in `views/` move to `.paperboat/views/` (malachite#477), when the hub opens for writing. Nothing is
    *  overwritten or lost: a file is linked into place (which fails where the name is taken; any other failure but a
    *  file that is gone is copied, never over a file) and only then taken from the old folder. A name the new place has
    *  with the same bytes is the same file: the old one is removed. With other bytes both files are kept (and both views are listed); what is not a view
    *  (`views/notes.txt`, a folder) stays, and the old folder goes only when nothing is left in it. Returns the paths
    *  moved. A move that can't be made (a disk that is full or refuses) leaves the file where it is, and a copy made
    *  before the old file turned out not to be removable is taken back. `replace`: names (restored by a version) that
-   *  take the place of a view of the same name in `.malachite/views/` instead of staying beside it. */
+   *  take the place of a view of the same name in `.paperboat/views/` instead of staying beside it. */
   moveViews(replace?: ReadonlySet<string>): string[] {
     if (this.readOnly || this.example || this.viewsHome !== VIEWS) return [];
     const old = path.join(this.root, OLD_VIEWS),
@@ -555,7 +557,7 @@ export class Hub {
     }
   }
 
-  /** Every view file, `.malachite/views/` first and `views/` after (an example's, or one the move left): path, time and
+  /** Every view file, `.paperboat/views/` first and `views/` after (an example's, or one the move left): path, time and
    *  text. A broken file is still here: the page says it can't read it. */
   views(): ViewFile[] {
     const out: ViewFile[] = [];
@@ -593,8 +595,8 @@ export class Hub {
     return abs;
   }
 
-  /** The views' own write, the one that may write in `.malachite/views/` (`writable()` refuses every other): a view
-   *  file, `.malachite/views/<name>.toml`, or `views/<name>.toml` where one is still. */
+  /** The views' own write, the one that may write in `.paperboat/views/` (`writable()` refuses every other): a view
+   *  file, `.paperboat/views/<name>.toml`, or `views/<name>.toml` where one is still. */
   writeView(rel: string, text: string) {
     this.writable();
     this.put(this.viewAbs(rel), text);
@@ -614,7 +616,7 @@ export class Hub {
     return { id: r.id, path: r.path };
   }
 
-  /** A view's rename: its file `from` (either place) becomes `to`, in `.malachite/views/`, with `name` for its name and
+  /** A view's rename: its file `from` (either place) becomes `to`, in `.paperboat/views/`, with `name` for its name and
    *  everything else as the file holds it now (an undo of a rename keeps what was changed after it). Never over a
    *  file: one at `to` is 409 and nothing changes; the new file is whole before the old one goes, so a view is never
    *  lost between them. `to` the same as `from` only changes the name. */
@@ -642,10 +644,10 @@ export class Hub {
     this.log("view.renamed", to, { from });
   }
 
-  /** Calls `on` when a view file in `.malachite/views/` changes, whoever changed it (the tree's watch leaves dot
-   *  folders out). Watches `.malachite/` for the folder to come, and the folder when it is there. */
+  /** Calls `on` when a view file in `.paperboat/views/` changes, whoever changed it (the tree's watch leaves dot
+   *  folders out). Watches `.paperboat/` for the folder to come, and the folder when it is there. */
   watchViews(on: () => void): { close: () => void } {
-    const parent = path.join(this.root, ".malachite"),
+    const parent = path.join(this.root, ".paperboat"),
       dir = path.join(this.root, VIEWS);
     let inner: fs.FSWatcher | undefined,
       outer: fs.FSWatcher | undefined,
@@ -672,7 +674,7 @@ export class Hub {
       });
       outer.on("error", () => outer?.close());
     } catch {
-      /* no .malachite/ */
+      /* no .paperboat/ */
     }
     attach();
     return {
@@ -690,7 +692,7 @@ export class Hub {
     if (!fs.lstatSync(old, { throwIfNoEntry: false })?.isDirectory()) return false;
     const months = fs.readdirSync(old).filter((f) => MONTH.test(f));
     if (!months.length) return false;
-    const to = path.join(this.root, ".malachite", "log", machine());
+    const to = path.join(this.root, ".paperboat", "log", machine());
     try {
       checkWithin(this.root, path.join(to, months[0]));
     } catch {
@@ -802,7 +804,7 @@ export class Hub {
   }
 
   /** Refuses a change to an example (403): it is read as it is; its banner's Copy makes one to change. And one in
-   *  or into `.malachite/` (All files shows it): moving or deleting hub.toml would give the hub a new id. */
+   *  or into `.paperboat/` (All files shows it): moving or deleting hub.toml would give the hub a new id. */
   writable(...rels: string[]) {
     if (this.readOnly) throw new HubError(say("malachite.msg.hub-read-only", { name: this.name }), 403);
     if (this.example) throw new HubError(say("malachite.msg.example-read-only", { name: this.name }), 403);
@@ -812,8 +814,8 @@ export class Hub {
       checkWho(r, "write");
     }
   }
-  /** In the hub's own folder, `.malachite/`. */
-  static own = (rel: string) => rel === ".malachite" || rel.startsWith(".malachite/");
+  /** In the hub's own folder, `.paperboat/`. */
+  static own = (rel: string) => rel === ".paperboat" || rel.startsWith(".paperboat/");
 
   /** An absolute path for a hub-relative one, or an error if it leaves the hub. */
   resolve(rel: string): string {
@@ -853,14 +855,14 @@ export class Hub {
     return !!rel && this.minorTest(rel, dir);
   }
 
-  /** The tree the page shows: the hub's, and its own files in `.malachite/` (OWN_FILES), the rest out of sight. */
+  /** The tree the page shows: the hub's, and its own files in `.paperboat/` (OWN_FILES), the rest out of sight. */
   shown(): Entry[] {
     const own: Entry[] = [];
     for (const name of OWN_FILES) {
-      const f = path.join(this.root, ".malachite", name);
+      const f = path.join(this.root, ".paperboat", name);
       if (!fs.existsSync(f)) continue;
       const st = fs.statSync(f);
-      own.push({ path: `.malachite/${name}`, name, kind: "file", size: st.size, mtime: st.mtimeMs, minor: true });
+      own.push({ path: `.paperboat/${name}`, name, kind: "file", size: st.size, mtime: st.mtimeMs, minor: true });
     }
     // the views, as the Views page keeps them (read-only in Files: the page writes them)
     const views: Entry[] = [];
@@ -870,7 +872,7 @@ export class Hub {
     }
     if (views.length) own.push({ path: VIEWS, name: "views", kind: "dir", minor: true, children: views });
     if (!own.length) return this.tree();
-    return [{ path: ".malachite", name: ".malachite", kind: "dir", minor: true, children: own }, ...this.tree()];
+    return [{ path: ".paperboat", name: ".paperboat", kind: "dir", minor: true, children: own }, ...this.tree()];
   }
 
   tree(dir = this.root, rel = this.rel(dir), skip?: (rel: string) => boolean): Entry[] {
@@ -881,10 +883,23 @@ export class Hub {
         p = rel ? `${rel}/${d.name}` : d.name;
       if (this.ignored(p, d.isDirectory()) || (d.isDirectory() && skip?.(p))) continue;
       const minor = this.minor(p, d.isDirectory()) ? { minor: true as const } : {};
-      if (d.isDirectory())
-        out.push({ path: p, name: d.name, kind: "dir", ...minor, children: this.tree(abs, p, skip) });
-      else if (d.isFile()) {
-        const st = fs.statSync(abs);
+      if (d.isDirectory()) {
+        let children: Entry[];
+        try {
+          children = this.tree(abs, p, skip);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // removed mid-walk
+          throw e;
+        }
+        out.push({ path: p, name: d.name, kind: "dir", ...minor, children });
+      } else if (d.isFile()) {
+        let st: fs.Stats;
+        try {
+          st = fs.statSync(abs);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // removed mid-walk
+          throw e;
+        }
         out.push({ path: p, name: d.name, kind: "file", size: st.size, mtime: st.mtimeMs, ...minor });
       }
     }
@@ -1175,13 +1190,14 @@ export class Hub {
     };
   }
 
-  /** The hub's trash, in the format every app writes (the kit's trash-server): `.malachite/trash/<id>/<path>` with
+  /** The hub's trash, in the format every app writes (the kit's trash-server): `.paperboat/trash/<id>/<path>` with
    *  `trashed.json` saying what, from where, who and when, so it can come back. Julix and Articula use it in a hub. */
   private trashBin?: FolderTrash;
   private get bin() {
     this.trashBin ??= new FolderTrash({
       root: this.root,
-      dir: path.join(this.root, ".malachite", "trash"),
+      dir: path.join(this.root, ".paperboat", "trash"),
+      keepOut: [".paperboat/history", ".paperboat/log", ".paperboat/out"],
     });
     this.trashBin.actor = this.actor; // as it is now
     return this.trashBin;
@@ -1225,8 +1241,8 @@ export class Hub {
   restore(id: string, undone = false, to?: string): string {
     this.writable(...(to ? [to] : []));
     const t = this.trashed().find((x) => x.id === id);
-    // what came from `.malachite/` is a view (trashView), and back in `.malachite/views` only: Restore writes nothing else
-    // there. Its path is checked in the plain form, as it lands: `x/../.malachite/…` and a link into it are in it too
+    // what came from `.paperboat/` is a view (trashView), and back in `.paperboat/views` only: Restore writes nothing else
+    // there. Its path is checked in the plain form, as it lands: `x/../.paperboat/…` and a link into it are in it too
     const at = t && this.rel(this.real(this.resolve(t.path)));
     if (t && at !== undefined && Hub.own(at) && !isViewPath(at))
       throw new HubError(say("malachite.msg.hub-own", { path: t.path }), 403);

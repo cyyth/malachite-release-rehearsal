@@ -17,7 +17,7 @@ process.env.PAPERBOAT_HOME = tmp();
 test("opening a folder makes it a hub and logs it", () => {
   const dir = tmp();
   const v = new Hub(dir);
-  const conf = fs.readFileSync(path.join(dir, ".malachite", "hub.toml"), "utf8");
+  const conf = fs.readFileSync(path.join(dir, ".paperboat", "hub.toml"), "utf8");
   assert.match(conf, /schema = 3/);
   assert.match(conf, /id = "h_/);
   assert.ok(!fs.existsSync(path.join(dir, "hub.toml")));
@@ -26,8 +26,8 @@ test("opening a folder makes it a hub and logs it", () => {
 
 test("a newer schema is refused with a clear message", () => {
   const dir = tmp();
-  fs.mkdirSync(path.join(dir, ".malachite"));
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), "schema = 99\n");
+  fs.mkdirSync(path.join(dir, ".paperboat"));
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), "schema = 99\n");
   assert.throws(() => new Hub(dir), /schema 99.*Update Malachite/);
 });
 
@@ -72,7 +72,7 @@ test("create, write, move, seal, trash; every one a log line", () => {
 test("a damaged log line is shown, not dropped", () => {
   const v = new Hub(tmp());
   fs.appendFileSync(
-    path.join(v.root, ".malachite", "log", machine(), `${new Date().toISOString().slice(0, 7)}.jsonl`),
+    path.join(v.root, ".paperboat", "log", machine(), `${new Date().toISOString().slice(0, 7)}.jsonl`),
     "{oops\n",
   );
   assert.ok("damaged" in v.events()[0]);
@@ -80,7 +80,7 @@ test("a damaged log line is shown, not dropped", () => {
 
 test("the tree hides the cache, git and dotfiles; folders first", () => {
   const v = new Hub(tmp());
-  for (const f of [".malachite/out/x.json", ".git/HEAD", ".hidden", "b.md", "a/z.md"]) {
+  for (const f of [".paperboat/out/x.json", ".git/HEAD", ".hidden", "b.md", "a/z.md"]) {
     fs.mkdirSync(path.dirname(path.join(v.root, f)), { recursive: true });
     fs.writeFileSync(path.join(v.root, f), "");
   }
@@ -92,7 +92,7 @@ test("the tree hides the cache, git and dotfiles; folders first", () => {
 
 test("what the hub's ignore names is not in the tree, the index or the watch", async () => {
   const v = new Hub(tmp());
-  v.set("ignore", ".malachite/out/ out/ *.tmp stations/*/build/");
+  v.set("ignore", ".paperboat/out/ out/ *.tmp stations/*/build/");
   const w = (p: string) => {
     fs.mkdirSync(path.dirname(path.join(v.root, p)), { recursive: true });
     fs.writeFileSync(path.join(v.root, p), "# x\n");
@@ -554,7 +554,7 @@ test("media: byte ranges for seeking; uploads never overwrite (a replaced file g
     ["media/clip.mp4"],
   );
   assert.equal(
-    (await fetch(`${base}/api/upload?path=.malachite/x.png`, { method: "POST", body: "x", headers: { origin: base } }))
+    (await fetch(`${base}/api/upload?path=.paperboat/x.png`, { method: "POST", body: "x", headers: { origin: base } }))
       .status,
     400,
   );
@@ -597,8 +597,8 @@ test("settings are set, checked and logged", () => {
 
 test("a schema 2 hub's log leaves the root for this machine's folder; the user's own files there stay", () => {
   const dir = tmp();
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_old"\nname = "old"\nschema = 2\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_old"\nname = "old"\nschema = 2\n');
   fs.mkdirSync(path.join(dir, "log"));
   fs.writeFileSync(
     path.join(dir, "log", "2026-10.jsonl"),
@@ -610,11 +610,11 @@ test("a schema 2 hub's log leaves the root for this machine's folder; the user's
     v.events().map((e: any) => e.action),
     ["hub.upgraded", "note.created"],
   );
-  assert.match(fs.readFileSync(path.join(dir, ".malachite", "hub.toml"), "utf8"), /schema = 3/);
+  assert.match(fs.readFileSync(path.join(dir, ".paperboat", "hub.toml"), "utf8"), /schema = 3/);
 
   const mine = tmp();
-  fs.mkdirSync(path.join(mine, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(mine, ".malachite", "hub.toml"), 'id = "h_mine"\nschema = 2\n');
+  fs.mkdirSync(path.join(mine, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(mine, ".paperboat", "hub.toml"), 'id = "h_mine"\nschema = 2\n');
   fs.mkdirSync(path.join(mine, "log"));
   fs.writeFileSync(path.join(mine, "log", "pump.csv"), "t,v\n");
   new Hub(mine);
@@ -624,7 +624,7 @@ test("a schema 2 hub's log leaves the root for this machine's folder; the user's
 test("each machine logs to its own file; the log reads them as one, by time", () => {
   const v = new Hub(tmp()),
     month = new Date().toISOString().slice(0, 7);
-  const other = path.join(v.root, ".malachite", "log", "other-machine");
+  const other = path.join(v.root, ".paperboat", "log", "other-machine");
   fs.mkdirSync(other, { recursive: true });
   fs.writeFileSync(
     path.join(other, `${month}.jsonl`),
@@ -641,7 +641,7 @@ test("each machine logs to its own file; the log reads them as one, by time", ()
   assert.ok(!fs.existsSync(path.join(v.root, "log")));
 });
 
-test(".malachite/ is the hub's own: no write, move, trash or new file there (403), so its id stays", () => {
+test(".paperboat/ is the hub's own: no write, move, trash or new file there (403), so its id stays", () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "a.md"), "# A\n");
   const id = new Hub(dir).conf.id,
@@ -649,29 +649,29 @@ test(".malachite/ is the hub's own: no write, move, trash or new file there (403
   const refused = (f: () => unknown) =>
     assert.throws(
       f,
-      (e: Error & { status?: number }) => e.status === 403 && /\.malachite\/: its id and settings/.test(e.message),
+      (e: Error & { status?: number }) => e.status === 403 && /\.paperboat\/: its id and settings/.test(e.message),
     );
-  refused(() => v.trash(".malachite/hub.toml"));
-  refused(() => v.trash(".malachite"));
-  refused(() => v.rename(".malachite", "settings"));
-  refused(() => v.rename(".malachite/hub.toml", "hub.toml"));
-  refused(() => v.rename("a.md", ".malachite/a.md"));
-  refused(() => v.rename("a.md", "notes/../.malachite/a.md"));
-  refused(() => v.write(".malachite/hub.toml", 'id = "h_x"\n'));
-  refused(() => v.mkdir(".malachite/x"));
-  refused(() => v.create(".malachite", "x"));
+  refused(() => v.trash(".paperboat/hub.toml"));
+  refused(() => v.trash(".paperboat"));
+  refused(() => v.rename(".paperboat", "settings"));
+  refused(() => v.rename(".paperboat/hub.toml", "hub.toml"));
+  refused(() => v.rename("a.md", ".paperboat/a.md"));
+  refused(() => v.rename("a.md", "notes/../.paperboat/a.md"));
+  refused(() => v.write(".paperboat/hub.toml", 'id = "h_x"\n'));
+  refused(() => v.mkdir(".paperboat/x"));
+  refused(() => v.create(".paperboat", "x"));
   assert.equal(new Hub(dir).conf.id, id);
   v.rename("a.md", "b.md"); // the hub's other files as before
   assert.ok(fs.existsSync(path.join(dir, "b.md")));
 });
 
-test("a symlink into .malachite/ (link -> .malachite, self -> ., notes/up -> ..) is no way round it: the API refuses (403)", async () => {
+test("a symlink into .paperboat/ (link -> .paperboat, self -> ., notes/up -> ..) is no way round it: the API refuses (403)", async () => {
   const dir = fs.realpathSync(tmp());
   fs.mkdirSync(path.join(dir, "notes"));
   fs.writeFileSync(path.join(dir, "a.md"), "# A\n");
   const id = new Hub(dir).conf.id,
-    conf = fs.readFileSync(path.join(dir, ".malachite", "hub.toml"), "utf8");
-  fs.symlinkSync(".malachite", path.join(dir, "link"));
+    conf = fs.readFileSync(path.join(dir, ".paperboat", "hub.toml"), "utf8");
+  fs.symlinkSync(".paperboat", path.join(dir, "link"));
   fs.symlinkSync(".", path.join(dir, "self"));
   fs.symlinkSync("..", path.join(dir, "notes", "up"));
   const { server } = serve(dir, 0, new Control(path.join(dir, "none.sock"), false));
@@ -684,7 +684,7 @@ test("a symlink into .malachite/ (link -> .malachite, self -> ., notes/up -> ..)
       body: JSON.stringify(body),
     }).then(async (r) => ({ status: r.status, json: await r.json() }));
   try {
-    for (const via of ["link/hub.toml", "self/.malachite/hub.toml", "notes/up/.malachite/hub.toml"]) {
+    for (const via of ["link/hub.toml", "self/.paperboat/hub.toml", "notes/up/.paperboat/hub.toml"]) {
       for (const [m, p, b] of [
         ["POST", "/api/move", { from: via, to: "moved.toml" }],
         ["POST", "/api/trash", { path: via }],
@@ -697,8 +697,8 @@ test("a symlink into .malachite/ (link -> .malachite, self -> ., notes/up -> ..)
         assert.match(r.json.error, /the hub's own/);
       }
     }
-    assert.equal(fs.readFileSync(path.join(dir, ".malachite", "hub.toml"), "utf8"), conf);
-    assert.ok(fs.existsSync(path.join(dir, "a.md")) && !fs.existsSync(path.join(dir, ".malachite", "new")));
+    assert.equal(fs.readFileSync(path.join(dir, ".paperboat", "hub.toml"), "utf8"), conf);
+    assert.ok(fs.existsSync(path.join(dir, "a.md")) && !fs.existsSync(path.join(dir, ".paperboat", "new")));
     assert.equal(new Hub(dir).conf.id, id);
   } finally {
     await new Promise((r) => server.close(r));
@@ -749,7 +749,7 @@ test("undo in Files, checked on disk: stamps, a refusal with its reason, what a 
   // the hub's keep clears what was trashed longer ago (always: nothing)
   v.set("keep", "90d");
   const old = v.trash("archive/n.md");
-  const meta = path.join(v.resolve(".malachite/trash"), old.id, "trashed.json");
+  const meta = path.join(v.resolve(".paperboat/trash"), old.id, "trashed.json");
   fs.writeFileSync(
     meta,
     JSON.stringify({ ...JSON.parse(fs.readFileSync(meta, "utf8")), time: "2020-01-01T00:00:00.000Z" }),

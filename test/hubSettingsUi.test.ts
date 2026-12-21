@@ -47,9 +47,9 @@ test("Settings › Hub › Packages: the table, Install, Trust this hub; removin
 }, async () => {
   const tmp = tempDir("malachite-hubset-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(hub, "packages", "mytools"), { recursive: true });
-  const toml = path.join(hub, ".malachite", "hub.toml");
+  const toml = path.join(hub, ".paperboat", "hub.toml");
   fs.writeFileSync(
     toml,
     'id = "h_hubset"\nname = "Pump study"\nschema = 3\n\n[packages]\noptimization = "^0.2"\nmytools = { path = "packages/mytools" }\n',
