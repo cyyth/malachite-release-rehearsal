@@ -1,7 +1,7 @@
 {
   "name": "malachite",
   "private": true,
-  "version": "0.12.2",
+  "version": "0.13.0",
   "description": "Paperboat Malachite: the hub of your work, with notes and cells",
   "license": "GPL-3.0-only",
   "repository": {
@@ -32,7 +32,7 @@
     "@biomejs/biome": "2.6.10",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/view": "^6.43.15",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#688de0b618254c99e133688932f7b2f4fc599773",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#8635b352cafaae1734b38a227d479e2d2b0c884a",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",

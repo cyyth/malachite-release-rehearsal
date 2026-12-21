@@ -354,7 +354,7 @@ export class Live {
       })),
       (path, actor) => !w.who || !!actor || (!!hub && canRead(hub, path)),
     ).map(({ document, actor, ...p }) => ({
-      ...(colors.has(actor) && colors.get(actor) ? { actor } : {}),
+      ...(actor && colors.has(actor) ? { actor } : {}),
       ...p,
       color: colors.get(actor) ?? this.color(p.name),
       ...(document && { note: document }),

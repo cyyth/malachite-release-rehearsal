@@ -21,6 +21,7 @@ import {
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { join, split } from "../shared/frontmatter.ts";
 import { api, type Entered, type KnownHub, type NoteData, type Workspace } from "./api.ts";
+import { createExampleOfferAdapter } from "./exampleOfferAdapter.ts";
 import type { Mode } from "./commands.ts";
 import { extOf } from "./files.tsx";
 import { HELP, toast } from "./help.ts";
@@ -199,30 +200,35 @@ export function useHubFlow(o: HubFlowOf) {
         });
       },
     );
-  const installAndOpen = (o: Offer) => {
-    const t = show({
-      ...toast("malachite.msg.example-installing", { package: o.pkg, example: o.name }),
-      state: "working",
-    });
-    api.installExamplePackage(o.pkg, o.version).then(
-      (list) => {
+  const exampleOfferAdapter = (o: Offer) =>
+    createExampleOfferAdapter(o, {
+      install: (offer) => api.installExamplePackage(offer.pkg, offer.version),
+      open: (offer) => api.openExample(offer.id, opened ? (opened.to ?? null) : undefined),
+      installing: (offer) =>
+        show({
+          ...toast("malachite.msg.example-installing", { package: offer.pkg, example: offer.name }),
+          state: "working",
+        }),
+      installed: (offer, toastId, list) => {
         setExamples(list);
         show({
-          id: t,
+          id: toastId,
           ...toast("malachite.msg.example-installed", {
-            package: `${o.pkg}${o.version ? ` ${o.version}` : ""}`,
-            example: o.name,
+            package: `${offer.pkg}${offer.version ? ` ${offer.version}` : ""}`,
+            example: offer.name,
           }),
         });
-        return openExample(o.id);
       },
-      (e) =>
+      failed: (offer, toastId, cause) =>
         show({
-          id: t,
-          ...toast("malachite.msg.example-not-installed", { package: o.pkg, error: (e as Error).message }),
+          id: toastId,
+          ...toast("malachite.msg.example-not-installed", {
+            package: offer.pkg,
+            error: cause instanceof Error ? cause.message : String(cause),
+          }),
         }),
-    );
-  };
+      openFailed: (cause) => void fail(cause),
+    });
   const copyTo = () => {
     if (opened?.to) return copyExample(opened.to);
     const sh = shell();
@@ -277,7 +283,7 @@ export function useHubFlow(o: HubFlowOf) {
     closeHub,
     copyExample,
     copyTo,
-    installAndOpen,
+    exampleOfferAdapter,
     newHub,
     offerExample,
     onRecent,

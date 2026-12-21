@@ -51,6 +51,11 @@ const until = async (ok: () => boolean, ms = 6000) => {
   for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await sleep(25);
   assert.ok(ok(), "waited for something that didn't come");
 };
+const withoutActor = (person: Presence) => {
+  const copy = { ...person };
+  delete copy.actor;
+  return copy;
+};
 
 // ── the changes a window makes, as the page sends them ──
 
@@ -1553,22 +1558,22 @@ test("who is here: this note, another note, and never one's own; a colour to eac
     );
     // each with the note they have open; the order the names first came in: Bo (seen from Ada's window), Ada (from
     // Bo's), Cy, Owner
-    assert.deepEqual(ada.who(), [
+    assert.deepEqual(ada.who().map(withoutActor), [
       { name: "Bo", color: 1, state: "here", note: "a.md" },
       { name: "Cy", color: 3, state: "away", note: "b.md" },
       { name: "Owner", color: 4, state: "here", note: "a.md" },
     ]);
-    assert.deepEqual(bo.who(), [
+    assert.deepEqual(bo.who().map(withoutActor), [
       { name: "Ada", color: 2, state: "here", note: "a.md" },
       { name: "Cy", color: 3, state: "away", note: "b.md" },
       { name: "Owner", color: 4, state: "here", note: "a.md" },
     ]);
-    assert.deepEqual(cy.who(), [
+    assert.deepEqual(cy.who().map(withoutActor), [
       { name: "Ada", color: 2, state: "away", note: "a.md" },
       { name: "Bo", color: 1, state: "away", note: "a.md" },
       { name: "Owner", color: 4, state: "away", note: "a.md" },
     ]);
-    assert.deepEqual(own.who(), [
+    assert.deepEqual(own.who().map(withoutActor), [
       { name: "Ada", color: 2, state: "here", note: "a.md" },
       { name: "Bo", color: 1, state: "here", note: "a.md" },
       { name: "Cy", color: 3, state: "away", note: "b.md" },
@@ -1582,10 +1587,9 @@ test("who is here: this note, another note, and never one's own; a colour to eac
     // Bo leaves the note: he is in no note now
     await bo.post("leave", { path: "a.md" });
     await until(() => ada.who().find((p) => p.name === "Bo")?.state === "away");
-    assert.deepEqual(
-      ada.who().find((p) => p.name === "Bo"),
-      { name: "Bo", color: 1, state: "away" },
-    );
+    const boAway = ada.who().find((p) => p.name === "Bo");
+    assert.deepEqual(withoutActor(boAway!), { name: "Bo", color: 1, state: "away" });
+    assert.ok(boAway?.actor, "guest identity is present even when its colour slot is zero");
     // two windows of one person in one note are one person; in two notes, one in each
     const cookie = await t.signIn("Di"),
       di1 = await t.window("Di", "di-window-1", { cookie }),
@@ -1595,15 +1599,17 @@ test("who is here: this note, another note, and never one's own; a colour to eac
     await di2.join("a.md");
     // the window that is still in no note is told of, too: wait for the one where both are in a.md
     await until(() => di().length === 1 && di()[0].note === "a.md");
-    assert.deepEqual(di(), [{ name: "Di", color: 5, state: "here", note: "a.md" }]);
+    assert.deepEqual(di().map(withoutActor), [{ name: "Di", color: 5, state: "here", note: "a.md" }]);
+    assert.ok(di()[0].actor, "the signed-in identity survives both windows");
     await di2.join("b.md");
     // (a window stays in a note until it says it leaves it: Di's second window leaves a.md)
     await di2.post("leave", { path: "a.md" });
     await until(() => di().length === 2 && di()[1].note === "b.md");
-    assert.deepEqual(di(), [
+    assert.deepEqual(di().map(withoutActor), [
       { name: "Di", color: 5, state: "here", note: "a.md" },
       { name: "Di", color: 5, state: "away", note: "b.md" },
     ]);
+    assert.equal(new Set(di().map((person) => person.actor)).size, 1, "both windows group as one signed-in person");
     assert.equal(
       di1.who().some((p) => p.name === "Di"),
       false,
@@ -1638,6 +1644,40 @@ test("who is here: this note, another note, and never one's own; a colour to eac
   }
 });
 
+test("presence keeps same-name actors distinct and groups their windows across notes", { skip }, async () => {
+  const t = await shared();
+  try {
+    const samePerson = await t.signIn("Grace"),
+      otherPerson = await t.signIn("Grace"),
+      first = await t.window("Grace", "grace-window-one", { cookie: samePerson }),
+      second = await t.window("Grace", "grace-window-two", { cookie: samePerson }),
+      third = await t.window("Grace", "grace-window-three", { cookie: otherPerson }),
+      owner = await t.window("Owner", "owner-window", { own: true });
+    await owner.join("a.md");
+    await first.join("a.md");
+    await second.join("a.md");
+    await third.join("a.md");
+    const graces = () => owner.who().filter((person) => person.name === "Grace");
+    await until(() => graces().length === 2 && graces().every((person) => typeof person.actor === "string"));
+    const actors = graces().map((person) => person.actor!);
+    assert.equal(new Set(actors).size, 2, "different sign-ins with the same name stay distinct");
+
+    await second.join("b.md");
+    await second.post("leave", { path: "a.md" });
+    await until(() => graces().length === 3 && graces().some((person) => person.note === "b.md"));
+    const locations = graces().reduce((byActor, person) => {
+      const current = byActor.get(person.actor!) ?? [];
+      current.push(person.note);
+      byActor.set(person.actor!, current);
+      return byActor;
+    }, new Map<string, (string | undefined)[]>());
+    assert.deepEqual([...locations.values()].map((notes) => notes.length).sort(), [1, 2]);
+    assert.ok([...locations.values()].some((notes) => notes.includes("a.md") && notes.includes("b.md")));
+  } finally {
+    await t.close();
+  }
+});
+
 test("a window that still has words to send in a note stays in it while it shows another", { skip }, async () => {
   const t = await shared();
   try {
@@ -1654,16 +1694,16 @@ test("a window that still has words to send in a note stays in it while it shows
     assert.equal((await ada.post("join", { path: "a.md", shown: false })).status, 200);
     // who is here is told from where each window shows it: Ada is in a.md and in b.md
     await until(() => own.who().filter((p) => p.name === "Ada").length === 2);
-    assert.deepEqual(ada.who(), [
+    assert.deepEqual(ada.who().map(withoutActor), [
       { name: "Bo", color: 1, state: "here", note: "b.md" },
       { name: "Owner", color: 3, state: "away", note: "a.md" },
     ]);
-    assert.deepEqual(own.who(), [
+    assert.deepEqual(own.who().map(withoutActor), [
       { name: "Ada", color: 2, state: "here", note: "a.md" },
       { name: "Ada", color: 2, state: "away", note: "b.md" },
       { name: "Bo", color: 1, state: "away", note: "b.md" },
     ]);
-    assert.deepEqual(bo.who(), [
+    assert.deepEqual(bo.who().map(withoutActor), [
       { name: "Ada", color: 2, state: "away", note: "a.md" },
       { name: "Ada", color: 2, state: "here", note: "b.md" },
       { name: "Owner", color: 3, state: "away", note: "a.md" },
@@ -1675,7 +1715,7 @@ test("a window that still has words to send in a note stays in it while it shows
     // once they are sent she leaves a.md: she is in b.md only
     await ada.post("leave", { path: "a.md" });
     await until(() => !own.who().some((p) => p.name === "Ada" && p.note === "a.md"));
-    assert.deepEqual(own.who(), [
+    assert.deepEqual(own.who().map(withoutActor), [
       { name: "Ada", color: 2, state: "away", note: "b.md" },
       { name: "Bo", color: 1, state: "away", note: "b.md" },
     ]);
@@ -1782,7 +1822,7 @@ test("a person who loses the connection is shown dashed for two minutes; one who
     bo.close();
     await until(() => ada.who().find((p) => p.name === "Bo")?.state === "lost");
     // …and when it went, for the list's "No connection since 19:20"
-    const said = (p?: Presence) => ({ ...p, since: 0 });
+    const said = (p?: Presence) => (p ? { ...withoutActor(p), since: 0 } : undefined);
     assert.deepEqual(said(ada.who().find((p) => p.name === "Bo")), {
       name: "Bo",
       color: 1,

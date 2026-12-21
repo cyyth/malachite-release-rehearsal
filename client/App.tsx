@@ -94,7 +94,8 @@ import { useTabActions } from "./tabActions.ts";
 import type { TemplateShelf } from "./templateWords.ts";
 import { TopBar } from "./TopBar.tsx";
 import { useSharedHub, HubPeople } from "@paperboatlab/ui/workspace";
-import { People, discs } from "./People.tsx";
+import { People } from "./People.tsx";
+import { peopleRows } from "./peopleRows.ts";
 import { useLive } from "./useLive.ts";
 import { useDraft } from "./useDraft.ts";
 import { FILES_W, LINKS_W, NOTE_MIN, ROW_FIXED } from "./widths.ts";
@@ -585,7 +586,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const shownPath = revealed?.path ?? current;
   const entries = useMemo(() => {
     const out: FileEntry[] = [];
-    const present = discs(people);
+    const present = peopleRows(people);
     const conflict = new Set(hub?.conflicts ?? []); // a sync client's copy: marked so it gets looked at
     const walk = (es: Entry[], depth: number) => {
       for (const e of es) {
@@ -598,7 +599,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
           name: e.name,
           depth,
           kind: e.kind === "dir" ? "folder" : "file",
-          people: sharedView ? sharedView.files[e.path] : present.filter((p) => p.note === e.path).map((p) => p.disc),
+          people: sharedView ? sharedView.files[e.path] : present.filter((p) => p.path === e.path).map((p) => p.disc),
           ...(badge ? { badge } : {}),
           ...(e.icon ? { icon: e.icon } : {}),
         });
@@ -813,7 +814,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     closeHub,
     copyExample,
     copyTo,
-    installAndOpen,
+    exampleOfferAdapter,
     newHub,
     offerExample,
     onRecent,
@@ -1166,7 +1167,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
             exampleFooter,
             hub,
             hubPageActs,
-            installAndOpen,
+            exampleOfferAdapter,
             locked,
             open,
             openApp,
