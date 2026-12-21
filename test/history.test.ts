@@ -200,6 +200,89 @@ test("what no tree shows is not versioned, even what was before", () =>
     assert.ok(fs.existsSync(path.join(hub.root, "b.csv")), "and stays on disk");
   }));
 
+test("a history made before the settings moved to .paperboat/ takes the new list when the hub opens, and keeps its past", () =>
+  on(tmp("pb-"), "lab", () => {
+    const root = tmp("hub-");
+    const g = (h: History) => ({ GIT_DIR: h.gitDir, GIT_WORK_TREE: root });
+    const git = (h: History, ...args: string[]) =>
+      execFileSync("git", args, { env: { ...process.env, ...g(h) }, cwd: root, encoding: "utf8" });
+    const tracked = (h: History) => git(h, "ls-files").split("\n").filter(Boolean);
+    const at = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    };
+    // the hub as it was in 0.13.0: its settings in `.malachite/`, and the history's own list naming that folder
+    const first = new History(new Hub(root));
+    const old = [
+      ".*",
+      "!/.malachite/",
+      "/.malachite/*",
+      "!/.malachite/hub.toml",
+      "!/.malachite/reader.toml",
+      "!/.malachite/icons.toml",
+      "!/.malachite/views/",
+      "/.malachite/views/*",
+      "!/.malachite/views/*.toml",
+      "*.tmp",
+    ];
+    fs.writeFileSync(path.join(first.gitDir, "info", "exclude"), old.join("\n") + "\n");
+    const config = fs.readFileSync(path.join(root, ".paperboat", "hub.toml"), "utf8");
+    fs.rmSync(path.join(root, ".paperboat"), { recursive: true });
+    at("a.md", "one\n");
+    at(".malachite/hub.toml", config);
+    at(".malachite/reader.toml", 'title = "Lab"\n');
+    at(".malachite/icons.toml", '"notes" = "📓"\n');
+    at(".malachite/views/board.toml", 'name = "Board"\n');
+    at(".malachite/history/lab.bundle", "bundle");
+    at(".malachite/trash/t1/a.md", "gone\n");
+    git(first, "add", "-A");
+    git(first, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "As 0.13.0 left it");
+    assert.deepEqual(tracked(first), [
+      ".malachite/hub.toml",
+      ".malachite/icons.toml",
+      ".malachite/reader.toml",
+      ".malachite/views/board.toml",
+      "a.md",
+    ]);
+    // the folder renamed by hand, as the owner did; the history is the one that was there
+    fs.renameSync(path.join(root, ".malachite"), path.join(root, ".paperboat"));
+    const h = new History(new Hub(root));
+    assert.equal(h.gitDir, first.gitDir, "the same history, not a new one");
+    const list = fs.readFileSync(path.join(h.gitDir, "info", "exclude"), "utf8");
+    assert.ok(!list.includes(".malachite"), "the list no longer names the old folder");
+    for (const line of ["!/.paperboat/hub.toml", "!/.paperboat/reader.toml", "!/.paperboat/icons.toml"])
+      assert.ok(list.split("\n").includes(line), line);
+    assert.ok(h.save(), "the rename is a version");
+    assert.deepEqual(tracked(h), [
+      ".paperboat/hub.toml",
+      ".paperboat/icons.toml",
+      ".paperboat/reader.toml",
+      ".paperboat/views/board.toml",
+      "a.md",
+    ]);
+    assert.equal(git(h, "status", "--porcelain").trim(), "", "nothing shows as deleted, nothing is left out");
+    assert.equal(h.versions().length, 2, "the version of before is still there");
+    assert.equal(h.versions()[1].what, "As 0.13.0 left it");
+    // what the hub's own folder holds besides them stays out: history bundles, trash, log, serving.pid, outputs
+    at(".paperboat/log/lab/2026-12.jsonl", "{}\n");
+    at(".paperboat/serving.pid", "1");
+    at(".paperboat/out/x.json", "{}");
+    at(".paperboat/views/draft.tmp", "x");
+    assert.equal(h.save(), null, "none of them is a version");
+    assert.deepEqual(tracked(h), [
+      ".paperboat/hub.toml",
+      ".paperboat/icons.toml",
+      ".paperboat/reader.toml",
+      ".paperboat/views/board.toml",
+      "a.md",
+    ]);
+    // and an edit of a setting goes on in it
+    at(".paperboat/views/board.toml", 'name = "Board"\nshow = "board"\n');
+    assert.ok(h.save(), "a view's edit is a version");
+    assert.equal(h.versions().length, 3);
+    assert.equal(h.last(".paperboat/views/board.toml")?.toString(), 'name = "Board"\nshow = "board"\n');
+  }));
+
 test("renames: each old path to where it went last, from the history", () =>
   on(tmp("pb-"), "lab", () => {
     const hub = new Hub(tmp("hub-")),
