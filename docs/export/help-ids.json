@@ -945,7 +945,7 @@
     {
       "id": "malachite.msg.hub-not-a-command",
       "kind": "message",
-      "title": "paperboat hub {verb}: not a command (list, show, new, add, rename, config, move, history, restore, trust, untrust, remove)"
+      "title": "paperboat hub {verb}: not a command (list, show, new, add, rename, config, move, history, restore, site, trust, untrust, remove)"
     },
     {
       "id": "malachite.msg.cloud-hub-new",

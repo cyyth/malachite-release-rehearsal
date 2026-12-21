@@ -5,7 +5,7 @@ import path from "node:path";
 import { Hub, HubError, KEEP, exampleAbove, peek, type HubKey } from "./hub.ts";
 import { formatBytes } from "./bytes.ts";
 import { History } from "./history.ts";
-import { overviewOf } from "./overview.ts";
+import { summaryOf } from "./overview.ts";
 import { READER_KEYS, readerFile, readerValues, setReader } from "./readerConf.ts";
 import { defaultFolder, find, forget, infos, remember, tilde, type HubInfo, type Place } from "./knownHubs.ts";
 import { moveTrust, trust, untrust } from "./trust.ts";
@@ -151,8 +151,15 @@ export function run(argv: string[]): number | Promise<number> {
     return i >= 0 ? args.splice(i, 2)[1] : undefined;
   };
   const guidesFile = flag("--guides"); // hub site's, wherever it is on the line
-  const hasRecentLimit = args[0] === "hub" && args[1] === "show" && args.includes("--recent-limit");
-  const recentLimitRaw = hasRecentLimit ? flag("--recent-limit") : undefined;
+  // `hub show`'s --recent-limit, as `--recent-limit 3` or `--recent-limit=3`
+  const recentFlag =
+    args[0] === "hub" && args[1] === "show" ? args.findIndex((a) => /^--recent-limit(=|$)/.test(a)) : -1;
+  const hasRecentLimit = recentFlag >= 0;
+  const recentLimitRaw = hasRecentLimit
+    ? args[recentFlag].includes("=")
+      ? args.splice(recentFlag, 1)[0].slice("--recent-limit=".length)
+      : flag("--recent-limit")
+    : undefined;
   const [group, verb, ...rest] = args;
   const need = (i: number, what: string) => {
     if (!rest[i]) throw new HubError(say("malachite.msg.hub-which", { what, verb }));
@@ -193,8 +200,7 @@ export function run(argv: string[]): number | Promise<number> {
       }
       const hub = new Hub(h.path, { readOnly: true });
       const c = peek(hub.root)!;
-      const ov = overviewOf(hub, { limit });
-      const x = { ...ov.fileTypes, files: ov.files, bytes: ov.bytes };
+      const { overview: ov, holds: x } = summaryOf(hub, { limit });
       out({ ...h, ...c, holds: x, fileTypes: ov.fileTypes, recent: ov.recent }, () => {
         console.log(`${h.name.padEnd(9)}   ${placeName(h)} · ${tilde(h.path)}`);
         console.log(

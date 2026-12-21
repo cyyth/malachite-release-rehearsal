@@ -128,7 +128,7 @@ export function SettingsDialog({
         {
           id: "hub",
           label: "Hub",
-          icon: "folder",
+          icon: "hub",
           body:
             hub && locked ? (
               <>

@@ -1408,7 +1408,7 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title:
-      "paperboat hub {verb}: not a command (list, show, new, add, rename, config, move, history, restore, trust, untrust, remove)",
+      "paperboat hub {verb}: not a command (list, show, new, add, rename, config, move, history, restore, site, trust, untrust, remove)",
     params: { verb: "what was typed" },
     meaning: "paperboat hub takes one of the commands listed.",
     fix: "Use one of them.",

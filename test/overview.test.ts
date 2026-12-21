@@ -1,5 +1,5 @@
 // Hub overview helper (server/overview.ts), CLI seam (`hub show --json`), HTTP seam (`GET /api/hub/overview`),
-// `.paperboat/` metadata migration (no `.malachite/` shim), and `commands.toml` ownership removal.
+// `.paperboat/` metadata migration (no `.malachite/` shim), and `commands.toml`: the hub commands that stay Malachite's.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -7,9 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import { mock, test } from "node:test";
 import { Control } from "../server/control.ts";
+import { History } from "../server/history.ts";
 import { Hub, HubError, peek } from "../server/hub.ts";
 import { serve } from "../server/main.ts";
-import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, classifyHubFile, overviewOf } from "../server/overview.ts";
+import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, classifyHubFile, overviewOf, summarize } from "../server/overview.ts";
 import { tempDir } from "./browser.ts";
 
 const repoRoot = path.join(import.meta.dirname, "..");
@@ -261,7 +262,7 @@ test("Hub.files() skips transient per-entry ENOENT races while propagating hub-r
   }
 });
 
-test("no legacy .malachite/ shim: peek returns null for .malachite-only folder and commands.toml has no hub commands", () => {
+test("no legacy .malachite/ shim: peek returns null for a .malachite-only folder; commands.toml keeps only hub site, trust and untrust", () => {
   const tmp = tempDir("mlc-no-shim-");
   try {
     const legacy = path.join(tmp, "legacy");
@@ -269,9 +270,17 @@ test("no legacy .malachite/ shim: peek returns null for .malachite-only folder a
     fs.writeFileSync(path.join(legacy, ".malachite", "hub.toml"), 'id = "h_old"\nname = "Old"\nschema = 3\n');
     assert.equal(peek(legacy), null, ".malachite/hub.toml is no longer recognized");
 
+    // paperboat ships ten hub commands natively; site, trust and untrust stay Malachite's, registered here
     const cmds = fs.readFileSync(path.join(repoRoot, "commands.toml"), "utf8");
     assert.match(cmds, /^cli\s*=\s*"bin\/malachite"/m);
-    assert.doesNotMatch(cmds, /\[\[command\]\]/, "commands.toml must not register hub commands");
+    assert.deepEqual(
+      [...cmds.matchAll(/^name = "([^"]+)"/gm)].map((m) => m[1]),
+      ["hub site", "hub trust", "hub untrust"],
+    );
+    assert.deepEqual(
+      [...cmds.matchAll(/^id = "([^"]+)"/gm)].map((m) => m[1]),
+      ["hub.site", "hub.trust", "hub.untrust"],
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -293,7 +302,7 @@ test("CLI hub show --json distinguishes empty hub from unavailable hubs and perf
     assert.equal(show.status, 0, show.stderr);
     const data = JSON.parse(show.stdout);
     assert.deepEqual(data.fileTypes, { notes: 0, models: 0, runs: 0, media: 0, others: 0 });
-    assert.deepEqual(data.holds, { notes: 0, models: 0, runs: 0, media: 0, others: 0, files: 0, bytes: 0 });
+    assert.deepEqual(data.holds, { notes: 0, runs: 0, models: 0, files: 0, bytes: 0 }, "holds: the totals line's own");
     assert.deepEqual(data.recent, []);
     assert.deepEqual(snapshotTree(emptyDir), before, "hub show --json must not write to the hub");
 
@@ -303,6 +312,13 @@ test("CLI hub show --json distinguishes empty hub from unavailable hubs and perf
     const limited = runCli("show", id, "--recent-limit", "1", "--json");
     assert.equal(limited.status, 0, limited.stderr);
     assert.equal(JSON.parse(limited.stdout).recent.length, 1);
+    const equals = runCli("show", id, "--recent-limit=1", "--json");
+    assert.equal(equals.status, 0, equals.stderr);
+    assert.equal(JSON.parse(equals.stdout).recent.length, 1, "--recent-limit=1 is honoured, not ignored");
+    assert.equal(JSON.parse(runCli("show", id, "--json").stdout).recent.length, 2, "and without it, the default");
+    const bad = runCli("show", id, "--recent-limit=", "--json");
+    assert.equal(bad.status, 2);
+    assert.equal(JSON.parse(bad.stdout).error.code, "invalid");
 
     // Unknown hub -> not_found
     const nf = runCli("show", "no-such-hub", "--json");
@@ -418,5 +434,272 @@ test("GET /api/hub/overview returns hubId, no host paths, respects ?limit, and i
     server.close();
     process.env.PAPERBOAT_HOME = oldHome;
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+/** The server on a hub (no Control socket), with a private Paperboat home; `close` puts everything back. */
+async function startHub(dir: string, tmp: string) {
+  const oldHome = process.env.PAPERBOAT_HOME;
+  process.env.PAPERBOAT_HOME = path.join(tmp, "home");
+  const { server } = serve(dir, 0, new Control(path.join(tmp, "none.sock"), false));
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  return {
+    base,
+    overview: async (query = "") => {
+      const r = await fetch(`${base}/api/hub/overview${query}`);
+      return { status: r.status, body: await r.json() };
+    },
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+      process.env.PAPERBOAT_HOME = oldHome;
+    },
+  };
+}
+
+const paths = (ov: { recent: Array<{ path: string }> }) => ov.recent.map((r) => r.path);
+
+test("only the person's own files: what Malachite marks minor stays out of the totals and the recent list", async () => {
+  const tmp = tempDir("mlc-ov-minor-");
+  try {
+    const dir = makePaperboatHub(path.join(tmp, "hub"), {
+      id: "h_minor",
+      name: "Minor",
+      ignore: ".paperboat/out/ *.tmp",
+    });
+    const base = Date.UTC(2026, 10, 17, 12, 0, 0);
+    writeAt(dir, "notes/own.md", "own", base + 1000);
+    writeAt(dir, "models/pump.mo", "model", base + 2000);
+    writeAt(dir, "runs/r1/out.csv", "1,2", base + 3000);
+    // newer than all of them, and none the person's own: they would fill the top of Recent and the pie's Others
+    for (const rel of [
+      "Project.toml",
+      "Manifest.toml",
+      "JuliaProject.toml",
+      "JuliaManifest.toml",
+      "station.toml",
+      "stations/descriptor.toml",
+      "example.toml",
+      "package-lock.json",
+      "deps.lock",
+      "build/obj/a.o",
+      "sub/build/b.o",
+      "__pycache__/x.cpython-312.pyc",
+      "src/y.pyc",
+      "out/export.pdf",
+      "views/board.toml", // a view from before views moved to .paperboat/views/
+    ])
+      writeAt(dir, rel, "minor", base + 90_000);
+    // a dependency folder is not the person's own either (the index leaves it out too)
+    writeAt(dir, "pkg/deps/vendored.jl", "x", base + 91_000);
+
+    const expected = { notes: 1, models: 1, runs: 1, media: 0, others: 0 };
+    const walked = overviewOf(new Hub(dir, { readOnly: true }), { now: base + 100_000 });
+    assert.deepEqual(walked.fileTypes, expected);
+    assert.equal(walked.files, 3);
+    assert.equal(walked.bytes, Buffer.byteLength("own") + Buffer.byteLength("model") + Buffer.byteLength("1,2"));
+    assert.deepEqual(paths(walked), ["runs/r1/out.csv", "models/pump.mo", "notes/own.md"]);
+
+    // the server (from its index) says the same
+    const app = await startHub(dir, tmp);
+    try {
+      const { status, body } = await app.overview();
+      assert.equal(status, 200);
+      assert.deepEqual(body, walked);
+    } finally {
+      app.close();
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("the overview route reads the note index, not the hub: no walk per request, and the answer follows the files", async () => {
+  const tmp = tempDir("mlc-ov-index-");
+  try {
+    const dir = makePaperboatHub(path.join(tmp, "hub"), { id: "h_index", name: "Index" });
+    writeAt(dir, "a.md", "# A\n", Date.now() - 60_000);
+    writeAt(dir, "models/m.mo", "model", Date.now() - 50_000);
+    const app = await startHub(dir, tmp);
+    const walks = [mock.method(Hub.prototype, "files"), mock.method(Hub.prototype, "tree")];
+    const readdir = mock.method(fs, "readdirSync");
+    try {
+      for (let i = 0; i < 3; i++) {
+        const { status, body } = await app.overview();
+        assert.equal(status, 200);
+        assert.equal(body.files, 2);
+      }
+      assert.deepEqual(
+        walks.map((w) => w.mock.callCount()),
+        [0, 0],
+        "Hub.files() and Hub.tree() were not called",
+      );
+      assert.equal(readdir.mock.callCount(), 0, "no folder was read");
+
+      // a save through the API is in the next answer
+      const put = await fetch(`${app.base}/api/note?path=b.md`, {
+        method: "PUT",
+        headers: { origin: app.base, "content-type": "application/json" },
+        body: JSON.stringify({ text: "# B\n" }),
+      });
+      assert.equal(put.status, 200);
+      let ov = (await app.overview()).body;
+      assert.equal(ov.files, 3);
+      assert.equal(ov.recent[0].path, "b.md");
+
+      // so is a file another program writes and one it removes (the files' watcher feeds the index)
+      writeAt(dir, "runs/r9/new.csv", "1");
+      fs.rmSync(path.join(dir, "models/m.mo"));
+      const until = Date.now() + 10_000;
+      for (;;) {
+        ov = (await app.overview()).body;
+        if (ov.files === 3 && paths(ov).includes("runs/r9/new.csv") && !paths(ov).includes("models/m.mo")) break;
+        assert.ok(Date.now() < until, `the overview never followed the files: ${JSON.stringify(ov)}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.deepEqual(ov.fileTypes, { notes: 2, models: 0, runs: 1, media: 0, others: 0 });
+    } finally {
+      for (const m of [...walks, readdir]) m.mock.restore();
+      app.close();
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a date that is no date, or is in the future, never fails the overview and never sits first in Recent", () => {
+  const now = Date.UTC(2026, 11, 21, 12, 0, 0);
+  const hour = 60 * 60 * 1000;
+  const files = [
+    { path: "ok-old.md", mtime: now - 86_400_000, size: 1 },
+    { path: "ok-new.md", mtime: now - 1000, size: 1 },
+    { path: "skew.md", mtime: now + hour / 2, size: 1 }, // another computer's clock, a little ahead: listed as it is
+    { path: "future.md", mtime: now + 2 * hour, size: 1 },
+    { path: "year-3000.md", mtime: Date.UTC(3000, 0, 1), size: 1 },
+    { path: "past-the-date-range.md", mtime: 1e16, size: 1 }, // a Date holds up to 8.64e15
+    { path: "nan.md", mtime: Number.NaN, size: 1 },
+    { path: "infinite.md", mtime: Number.POSITIVE_INFINITY, size: 1 },
+    { path: "none.md", size: 1 },
+  ];
+  const { overview, holds } = summarize("h_dates", files, { now });
+  assert.equal(overview.files, 9, "every one is still one of the hub's files");
+  assert.equal(holds.files, 9);
+  assert.deepEqual(paths(overview), ["skew.md", "ok-new.md", "ok-old.md"]);
+  assert.deepEqual(
+    overview.recent.map((r) => r.modifiedAt),
+    [
+      new Date(now + hour / 2).toISOString(),
+      new Date(now - 1000).toISOString(),
+      new Date(now - 86_400_000).toISOString(),
+    ],
+  );
+  // once the clock gets there, the one that was ahead is just the newest
+  assert.deepEqual(paths(summarize("h", files, { now: now + hour }).overview).slice(0, 2), ["future.md", "skew.md"]);
+});
+
+test("a file with an impossible date, a date in the year 3000 and an unreadable folder: overview, route and hub show go on", {
+  skip: skipPerms,
+}, async () => {
+  const tmp = tempDir("mlc-ov-odd-");
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mlc-cli-odd-")));
+  const locked = path.join(tmp, "hub", "locked");
+  try {
+    const dir = makePaperboatHub(path.join(tmp, "hub"), { id: "h_odd", name: "Odd" });
+    writeAt(dir, "fine.md", "# fine\n", Date.now() - 5000);
+    writeAt(dir, "year3000.md", "# later\n");
+    fs.utimesSync(path.join(dir, "year3000.md"), Date.UTC(3000, 0, 1) / 1000, Date.UTC(3000, 0, 1) / 1000);
+    writeAt(dir, "no-date.md", "# no date\n");
+    try {
+      fs.utimesSync(path.join(dir, "no-date.md"), 1e13, 1e13); // 1e16 ms: past what a Date holds
+    } catch {
+      /* a file system that refuses such a time has no such file to meet */
+    }
+    writeAt(dir, "locked/inside.md", "# not readable\n");
+
+    // the walk (hub show): the unreadable folder is left out, the others are counted
+    fs.chmodSync(locked, 0o000);
+    try {
+      const ov = overviewOf(new Hub(dir, { readOnly: true }));
+      assert.equal(ov.files, 3, "fine.md, year3000.md and no-date.md");
+      assert.deepEqual(paths(ov), ["fine.md"], "only the one with a date that can be shown");
+
+      // the CLI: a hub known to Paperboat, shown as JSON
+      const run = (...a: string[]) =>
+        spawnSync(bin, ["hub", ...a], { env: { ...process.env, PAPERBOAT_HOME: home, HOME: home }, encoding: "utf8" });
+      assert.equal(run("add", dir).status, 0);
+      const shown = run("show", "h_odd", "--json");
+      assert.equal(shown.status, 0, shown.stderr);
+      const data = JSON.parse(shown.stdout);
+      assert.equal(data.holds.files, 3);
+      assert.deepEqual(
+        data.recent.map((r: { path: string }) => r.path),
+        ["fine.md"],
+      );
+    } finally {
+      fs.chmodSync(locked, 0o755);
+    }
+
+    // the server, up on the hub: a folder that is no longer readable later doesn't fail the route (it reads the index)
+    const app = await startHub(dir, tmp);
+    try {
+      fs.chmodSync(locked, 0o000);
+      const { status, body } = await app.overview();
+      assert.equal(status, 200);
+      assert.equal(body.files, 4, "the index still has what it read when the hub opened");
+      assert.deepEqual(paths(body), ["locked/inside.md", "fine.md"]);
+    } finally {
+      fs.chmodSync(locked, 0o755);
+      app.close();
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("holds keeps the totals line it always had: one run folder is one run, whatever it holds; fileTypes is not repeated in it", () => {
+  const files = [
+    ...Array.from({ length: 30 }, (_, i) => ({ path: `runs/2026-12-01/out${i}.csv`, size: 10, mtime: 1000 + i })),
+    { path: "runs/2026-12-02/summary.md", size: 5, mtime: 2000 },
+    { path: "notes/a.md", size: 1, mtime: 3000 },
+    { path: "notes/runs/diary.md", size: 1, mtime: 4000 }, // a Runs file by the pie's rule, still a .md of the hub
+    { path: "models/p.mo", size: 1, mtime: 5000 },
+    { path: "runs/m.mo", size: 1, mtime: 6000 }, // a .mo is a model in holds, wherever it is
+    { path: "result.pbr", size: 1, mtime: 7000 },
+  ];
+  const { overview, holds } = summarize("h_holds", files, { now: 10_000 });
+  assert.deepEqual(holds, { notes: 3, runs: 3, models: 2, files: 36, bytes: 310 });
+  assert.deepEqual(Object.keys(holds).sort(), ["bytes", "files", "models", "notes", "runs"]);
+  // the five categories are another count, of every file once
+  assert.deepEqual(overview.fileTypes, { notes: 1, models: 1, runs: 34, media: 0, others: 0 });
+  assert.equal(overview.files, 36);
+  assert.equal(overview.bytes, holds.bytes);
+});
+
+test("a migrated hub's stale .malachite/out/ ignore entry is data: opening the hub leaves hub.toml as it is", () => {
+  const tmp = tempDir("mlc-ov-stale-");
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mlc-cli-stale-")));
+  try {
+    const dir = makePaperboatHub(path.join(tmp, "hub"), {
+      id: "h_stale",
+      name: "Stale",
+      ignore: ".malachite/out/ out/ *.tmp",
+    });
+    writeAt(dir, "a.md", "# a\n");
+    const toml = path.join(dir, ".paperboat", "hub.toml");
+    const before = fs.readFileSync(toml);
+    const hub = new Hub(dir);
+    assert.equal(hub.conf.ignore, ".malachite/out/ out/ *.tmp");
+    new History(hub).save();
+    assert.ok(fs.readFileSync(toml).equals(before), "hub.toml is not rewritten by an open");
+    const run = (...a: string[]) =>
+      spawnSync(bin, ["hub", ...a], { env: { ...process.env, PAPERBOAT_HOME: home, HOME: home }, encoding: "utf8" });
+    assert.equal(run("add", dir).status, 0);
+    assert.equal(run("show", "h_stale", "--json").status, 0);
+    assert.ok(fs.readFileSync(toml).equals(before), "nor by hub add and hub show");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

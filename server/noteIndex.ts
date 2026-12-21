@@ -40,7 +40,7 @@ export type Resolved = { link: string; path: string | null };
 
 // Skip dependency subtrees before reading them, including on incremental walks.
 // Files, history and explicit file operations have their own visibility rules.
-const dependency = (dir: string) => dir.split("/").some((part) => part === "deps" || part === "node_modules");
+export const dependency = (dir: string) => dir.split("/").some((part) => part === "deps" || part === "node_modules");
 
 export class Index {
   private all = new Map<string, Item>();

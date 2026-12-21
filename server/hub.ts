@@ -77,6 +77,11 @@ export const SCHEMA = 3; // 1: hub.toml at the root; 2: .paperboat/hub.toml, wit
 const MONTH = /^\d{4}-\d{2}\.jsonl$/;
 // one collator for the tree's order: `localeCompare` with options builds one per call (seconds on a big hub)
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;
+/** A walk's error to pass over: what was removed mid-walk, and, when `lenient`, what can't be read. */
+const skipped = (e: unknown, lenient: boolean) => {
+  const code = (e as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || (lenient && (code === "EACCES" || code === "EPERM"));
+};
 
 /** This machine's name in the files only it writes (its log, its history bundle): its host name, made safe. */
 export const machine = () => (process.env.MALACHITE_MACHINE ?? os.hostname()).replace(/[^\w.-]+/g, "-") || "machine";
@@ -875,7 +880,9 @@ export class Hub {
     return [{ path: ".paperboat", name: ".paperboat", kind: "dir", minor: true, children: own }, ...this.tree()];
   }
 
-  tree(dir = this.root, rel = this.rel(dir), skip?: (rel: string) => boolean): Entry[] {
+  /** `lenient`: a folder or file below the root that can't be read (no permission) is left out, not thrown: for the
+   *  overview, which counts what it can read. The root's own errors still throw. */
+  tree(dir = this.root, rel = this.rel(dir), skip?: (rel: string) => boolean, lenient = false): Entry[] {
     const out: Entry[] = [];
     for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
       if (HIDDEN.has(d.name) || d.name.startsWith(".") || d.name.endsWith(".tmp")) continue; // a write in progress
@@ -886,9 +893,9 @@ export class Hub {
       if (d.isDirectory()) {
         let children: Entry[];
         try {
-          children = this.tree(abs, p, skip);
+          children = this.tree(abs, p, skip, lenient);
         } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // removed mid-walk
+          if (skipped(e, lenient)) continue;
           throw e;
         }
         out.push({ path: p, name: d.name, kind: "dir", ...minor, children });
@@ -897,7 +904,7 @@ export class Hub {
         try {
           st = fs.statSync(abs);
         } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // removed mid-walk
+          if (skipped(e, lenient)) continue;
           throw e;
         }
         out.push({ path: p, name: d.name, kind: "file", size: st.size, mtime: st.mtimeMs, ...minor });
@@ -962,13 +969,13 @@ export class Hub {
   }
 
   /** Every file, relative (the index walks this): the hub's, or one folder's (none in an ignored one). */
-  files(under = "", skip?: (rel: string) => boolean): Entry[] {
+  files(under = "", skip?: (rel: string) => boolean, lenient = false): Entry[] {
     const out: Entry[] = [];
     if (this.ignored(under, true) || skip?.(under)) return out;
     const walk = (es: Entry[]) => {
       for (const e of es) e.kind === "dir" ? walk(e.children!) : out.push(e);
     };
-    walk(this.tree(under ? this.resolve(under) : this.root, under, skip));
+    walk(this.tree(under ? this.resolve(under) : this.root, under, skip, lenient));
     return out;
   }
 
