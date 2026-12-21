@@ -6,7 +6,8 @@
     // pages as the renderer writes them, kept byte for byte (test/reader.test.ts); test/exports/ holds apps' docs/export/
     // files as they wrote them
     // test/hubs/toolkit is a toolkit's hub as Simplicial generates it (test/toolkitHub.test.ts), kept as it makes it
-    "includes": ["**", "!docs/export", "!test/reader", "!test/exports", "!test/hubs/toolkit"]
+    // test/data/ holds files copied byte for byte from other repositories (hub-overview.json, test/hubOverviewFixture.test.ts)
+    "includes": ["**", "!docs/export", "!test/reader", "!test/exports", "!test/hubs/toolkit", "!test/data"]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
