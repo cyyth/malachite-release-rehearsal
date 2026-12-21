@@ -2,12 +2,15 @@
 // `GET /api/hub/overview` (answered from the note index) and `hub show --json` (one walk of the hub).
 //
 // test/data/hub-overview.json comes from paperboatlab/paperboat, tests/data/hub-overview.json on the branch of its pull
-// request 745 (feat/hub-scoped-launcher-ui), commit 4addd49d. The file is written once and copied unchanged between the
-// repositories (paperboat's `hub show`, its client's fallback and this overview all keep it): the copies must stay
-// identical, byte for byte, so change one and change the other. Its "about" says how the tree is built and what is
-// compared; this test follows it.
+// request 745 (feat/hub-scoped-launcher-ui); last changed there by commit ad977289, copied at the branch's head 0af928df.
+// The file is written once and copied unchanged between the repositories (paperboat's `hub show`, its client's fallback
+// and this overview all keep it): the copies must stay identical, byte for byte, so change one and change the other. Its
+// sha256 is written beside it, in test/data/hub-overview.json.sha256 (`sha256sum -c` format), and the first test fails
+// when the file is not the one that hash names, so a copy that drifted shows. Its "about" says how the tree is built and
+// what is compared; the second test follows it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +44,8 @@ type Fixture = {
   };
 };
 
-const fx: Fixture = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "data", "hub-overview.json"), "utf8"));
+const FIXTURE = path.join(import.meta.dirname, "data", "hub-overview.json");
+const fx: Fixture = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
 const bin = path.join(import.meta.dirname, "..", "bin", "malachite");
 const ROWS = fx.expected.recent.length; // the rows the fixture lists: the 20 a request without a limit gets
 const ID = /id = "([^"]+)"/.exec(fx.hub.toml)![1];
@@ -137,6 +141,16 @@ function checkRecent(got: Array<{ path: string; modifiedAt: string }>, rows: num
     assert.ok(ta > tb || (ta === tb && a.path < b.path), `${why}: row ${i} (${b.path}) follows ${a.path}`);
   }
 }
+
+test("the fixture is the file Paperboat wrote: its sha256 is the one written beside it", () => {
+  const written = /^([0-9a-f]{64}) +hub-overview\.json\s*$/.exec(fs.readFileSync(`${FIXTURE}.sha256`, "utf8"))?.[1];
+  assert.ok(written, "test/data/hub-overview.json.sha256 holds a sha256 and the file's name, as sha256sum writes them");
+  assert.equal(
+    createHash("sha256").update(fs.readFileSync(FIXTURE)).digest("hex"),
+    written,
+    "test/data/hub-overview.json is not the file its .sha256 names: copy paperboat's tests/data/hub-overview.json again, byte for byte, and write its sha256 in test/data/hub-overview.json.sha256 in the same change",
+  );
+});
 
 test("Paperboat's hub-overview fixture: the route (from the note index) and hub show --json (a walk) say what it expects", {
   skip: process.platform === "win32" ? "no POSIX links or modes" : false,

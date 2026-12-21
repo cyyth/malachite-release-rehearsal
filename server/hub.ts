@@ -73,6 +73,9 @@ export class MovedOn extends HubError {
 const textHash = (text: string) => createHash("sha256").update(withoutBom(text)).digest("hex");
 
 const HIDDEN = new Set([".paperboat", ".git", "node_modules", ".DS_Store"]);
+/** A name the tree never lists: what is Malachite's or the platform's (HIDDEN), a dot file or folder, a write in progress
+ *  (`.tmp`). */
+const hiddenName = (name: string) => HIDDEN.has(name) || name.startsWith(".") || name.endsWith(".tmp");
 export const SCHEMA = 3; // 1: hub.toml at the root; 2: .paperboat/hub.toml, with an id; 3: the log in .paperboat/log/
 const MONTH = /^\d{4}-\d{2}\.jsonl$/;
 // one collator for the tree's order: `localeCompare` with options builds one per call (seconds on a big hub)
@@ -860,6 +863,26 @@ export class Hub {
     return !!rel && this.minorTest(rel, dir);
   }
 
+  /** Whether the tree leaves `rel` out for its name: a part of it is a dot name, Malachite's own, or a write in progress. */
+  hidden(rel: string): boolean {
+    return rel.split("/").some(hiddenName);
+  }
+
+  /** Whether `rel`, or a folder on the way to it, is a symbolic link: the tree lists no link and walks into none. */
+  linked(rel: string): boolean {
+    let at = this.root;
+    for (const name of rel.split("/")) {
+      if (!name) continue;
+      at = path.join(at, name);
+      try {
+        if (fs.lstatSync(at).isSymbolicLink()) return true;
+      } catch {
+        return false; // not there (yet, or any more): nothing to follow
+      }
+    }
+    return false;
+  }
+
   /** The tree the page shows: the hub's, and its own files in `.paperboat/` (OWN_FILES), the rest out of sight. */
   shown(): Entry[] {
     const own: Entry[] = [];
@@ -885,7 +908,7 @@ export class Hub {
   tree(dir = this.root, rel = this.rel(dir), skip?: (rel: string) => boolean, lenient = false): Entry[] {
     const out: Entry[] = [];
     for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (HIDDEN.has(d.name) || d.name.startsWith(".") || d.name.endsWith(".tmp")) continue; // a write in progress
+      if (hiddenName(d.name)) continue;
       const abs = path.join(dir, d.name),
         p = rel ? `${rel}/${d.name}` : d.name;
       if (this.ignored(p, d.isDirectory()) || (d.isDirectory() && skip?.(p))) continue;

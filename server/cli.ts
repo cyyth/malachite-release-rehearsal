@@ -1,5 +1,6 @@
-// `malachite hub …` (internal hub CLI helpers; `paperboat hub …` now ships with paperboat, no longer registered in
-// commands.toml) and `malachite template …` (addons.toml's commands for the kind `template`).
+// `malachite hub …` and `malachite template …` (addons.toml's commands for the kind `template`). commands.toml registers
+// three hub verbs, `paperboat hub site|trust|untrust`, which run here; the other hub verbs below are the commands
+// `paperboat hub …` ships natively now.
 import fs from "node:fs";
 import path from "node:path";
 import { Hub, HubError, KEEP, exampleAbove, peek, type HubKey } from "./hub.ts";

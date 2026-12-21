@@ -1,6 +1,6 @@
 # Commands
 
-The `paperboat hub …` commands now ship natively with Paperboat rather than Malachite (Malachite's `commands.toml` no longer registers the `hub` command group). Picking the hub to work in is the app's, so there is no `hub open`.
+The `paperboat hub …` commands that list, make and change hubs (`list`, `show`, `new`, `add`, `rename`, `config`, `move`, `history`, `restore` and `remove`) ship natively with Paperboat. Malachite's `commands.toml` registers the other three, `hub site`, `hub trust` and `hub untrust`. Picking the hub to work in is the app's, so there is no `hub open`.
 
 ## Keys and commands in the window
 

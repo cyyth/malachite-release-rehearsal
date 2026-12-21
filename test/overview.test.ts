@@ -10,6 +10,7 @@ import { Control } from "../server/control.ts";
 import { History } from "../server/history.ts";
 import { Hub, HubError, peek } from "../server/hub.ts";
 import { serve } from "../server/main.ts";
+import { Index } from "../server/noteIndex.ts";
 import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, classifyHubFile, overviewOf, summarize } from "../server/overview.ts";
 import { tempDir } from "./browser.ts";
 
@@ -701,5 +702,131 @@ test("a migrated hub's stale .malachite/out/ ignore entry is data: opening the h
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the index lists what the walk lists: no link, no file of a dot folder, however its path comes to update()", {
+  skip: skipPosix,
+}, () => {
+  const tmp = tempDir("mlc-ov-links-");
+  try {
+    const dir = makePaperboatHub(path.join(tmp, "hub"), { id: "h_links", name: "Links" });
+    writeAt(dir, "a.md", "# a\n");
+    writeAt(dir, "real/z.md", "# z\n");
+    const hub = new Hub(dir, { readOnly: true });
+    const index = new Index(hub);
+    index.build();
+    const walk = () =>
+      hub
+        .files("")
+        .map((f) => f.path)
+        .sort();
+    assert.deepEqual([...index.items.keys()].sort(), ["a.md", "real/z.md"]);
+
+    // made after the index was built: a link to a file, a link to a folder, and what a dot folder or a name holds
+    fs.symlinkSync("a.md", path.join(dir, "link.md"));
+    fs.symlinkSync("real", path.join(dir, "linkdir"));
+    writeAt(dir, ".hidden/x.md", "# hidden\n");
+    writeAt(dir, "real/.dot.md", "# dot\n");
+    writeAt(dir, "pending.tmp/x.md", "# tmp\n");
+    const odd = ["link.md", "linkdir", "linkdir/z.md", ".hidden/x.md", "real/.dot.md", "pending.tmp/x.md"];
+    assert.deepEqual(walk(), ["a.md", "real/z.md"], "the walk lists none of them");
+    for (const p of odd) assert.equal(index.update(p), null, `update(${p})`);
+    assert.deepEqual([...index.items.keys()].sort(), walk(), "update admitted none");
+    // and as the watcher and the routes hand them over, a folder or a file
+    index.apply(odd);
+    assert.deepEqual([...index.items.keys()].sort(), walk(), "apply admitted none");
+
+    // one that was a file and becomes a link leaves the index
+    fs.rmSync(path.join(dir, "real", "z.md"));
+    fs.symlinkSync("../a.md", path.join(dir, "real", "z.md"));
+    index.apply(["real/z.md"]);
+    assert.deepEqual([...index.items.keys()].sort(), ["a.md"]);
+    assert.deepEqual(walk(), ["a.md"]);
+
+    // and what is listed still comes in
+    writeAt(dir, "real/new.md", "# new\n");
+    assert.equal(index.update("real/new.md")?.path, "real/new.md");
+    index.apply(["real"]);
+    assert.deepEqual([...index.items.keys()].sort(), walk());
+
+    // a folder that is moved, and a link left in its place: its files are the moved folder's now, not the link's
+    writeAt(dir, "moved/m.md", "# m\n");
+    index.apply(["moved"]);
+    assert.ok(index.items.has("moved/m.md"));
+    fs.renameSync(path.join(dir, "moved"), path.join(dir, "moved2"));
+    fs.symlinkSync("moved2", path.join(dir, "moved"));
+    index.apply(["moved", "moved2"]);
+    assert.ok(!index.items.has("moved/m.md"), "nothing under the link");
+    assert.ok(index.items.has("moved2/m.md"));
+    assert.deepEqual([...index.items.keys()].sort(), walk());
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a link and a dot file made while the server runs are not in the overview: the route still says what the walk says", {
+  skip: skipPosix,
+  timeout: 60_000,
+}, async () => {
+  const tmp = tempDir("mlc-ov-live-");
+  try {
+    const dir = makePaperboatHub(path.join(tmp, "hub"), { id: "h_live", name: "Live" });
+    writeAt(dir, "a.md", "# a\n");
+    writeAt(dir, "notes/b.md", "# b\n");
+    writeAt(dir, "real/z.md", "# z\n");
+    const app = await startHub(dir, tmp);
+    try {
+      assert.equal((await app.overview()).body.files, 3);
+      fs.symlinkSync("a.md", path.join(dir, "link.md"));
+      fs.symlinkSync("real", path.join(dir, "linkdir"));
+      fs.symlinkSync("../a.md", path.join(dir, "notes", "alias.md"));
+      writeAt(dir, ".hidden/x.md", "# hidden\n");
+      writeAt(dir, "notes/.dot.md", "# dot\n");
+      // an API write at a dot folder's path, or through the link, reaches index.update with that path
+      const put = (p: string) =>
+        fetch(`${app.base}/api/note?path=${encodeURIComponent(p)}`, {
+          method: "PUT",
+          headers: { origin: app.base, "content-type": "application/json" },
+          body: JSON.stringify({ text: "# api\n" }),
+        });
+      await put(".hidden/y.md");
+      await put("linkdir/w.md");
+      // a listed file made after them: once the route counts it, the watcher has handled the rest of the batch too
+      writeAt(dir, "notes/after.md", "# after\n");
+      const until = Date.now() + 10_000;
+      let ov = (await app.overview()).body;
+      while (!paths(ov).includes("notes/after.md")) {
+        assert.ok(Date.now() < until, `the overview never followed the files: ${JSON.stringify(ov)}`);
+        await new Promise((r) => setTimeout(r, 100));
+        ov = (await app.overview()).body;
+      }
+      await new Promise((r) => setTimeout(r, 600)); // and the watcher's own delay, for the events behind it
+      const walked = overviewOf(new Hub(dir, { readOnly: true }));
+      const served = (await app.overview("?limit=100")).body;
+      assert.deepEqual(
+        served,
+        overviewOf(new Hub(dir, { readOnly: true }), { limit: 100 }),
+        "the route and the walk agree",
+      );
+      // the write through the link made a file of real/ (real/w.md), which is listed once, under the folder's own name
+      assert.equal(served.files, 5, "a.md, notes/b.md, real/z.md, real/w.md and notes/after.md");
+      assert.ok(paths(served).includes("real/w.md"));
+      assert.deepEqual(served.fileTypes, walked.fileTypes);
+      for (const p of [
+        "link.md",
+        "linkdir/z.md",
+        "linkdir/w.md",
+        "notes/alias.md",
+        ".hidden/x.md",
+        ".hidden/y.md",
+        "notes/.dot.md",
+      ])
+        assert.ok(!paths(served).includes(p), `${p} is not listed`);
+    } finally {
+      app.close();
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
