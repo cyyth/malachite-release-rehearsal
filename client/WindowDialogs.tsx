@@ -1,5 +1,12 @@
 // The window's dialogs: Switch app (Alt A), Ctrl K's search, the offer of an example's package, and Settings.
-import { type Command, ExampleOffer, HelpScope, Search, type SearchItem } from "@paperboatlab/ui";
+import {
+  type Command,
+  ExampleOffer,
+  type ExampleOfferAdapter,
+  HelpScope,
+  Search,
+  type SearchItem,
+} from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import { AppSwitcher, type SharedSettings, type SwitchItem, type useSettings } from "@paperboatlab/ui/workspace";
 import type { HubConf, Workspace } from "./api.ts";
@@ -19,7 +26,7 @@ export type WindowDialogsProps = {
   exampleFooter: (sel: SearchItem | undefined) => string | undefined;
   hub: HubConf | null;
   hubPageActs: HubPageActs;
-  installAndOpen: (o: PackageOffer) => void;
+  exampleOfferAdapter: (o: PackageOffer) => ExampleOfferAdapter;
   locked: string | undefined;
   open: (p: string, side?: boolean, view?: Mode, glance?: boolean) => void;
   openApp: (app: string, p: string, copy: boolean) => Promise<number | void>;
@@ -42,7 +49,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
     exampleFooter,
     hub,
     hubPageActs,
-    installAndOpen,
+    exampleOfferAdapter,
     locked,
     open,
     openApp,
@@ -95,7 +102,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
             version={offer.version}
             index={offer.index}
             adds={offer.adds}
-            onInstall={() => installAndOpen(offer)}
+            adapter={exampleOfferAdapter(offer)}
             onClose={() => setOffer(null)}
           />
         </HelpScope>

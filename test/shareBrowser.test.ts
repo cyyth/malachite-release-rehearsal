@@ -1190,6 +1190,179 @@ test("people in the bar and Files, Edit source alone and together, follow to ano
   }
 });
 
+test("desktop and gateway people menus keep same-name identities, multi-window locations, overflow, and disconnected time", {
+  skip: here,
+  timeout: 90_000,
+}, async () => {
+  const t = await setup();
+  try {
+    const [graceA, graceB, graceC] = await Promise.all([t.person("Grace"), t.person("Grace"), t.person("Grace")]);
+    await Promise.all([t.person("Ada"), t.person("Bo")]);
+    // Keep a real second window on the original note. A navigation in
+    // a single tab need not retain the old note in the presence list.
+    const otherA = await graceA.context().newPage();
+    otherA.on("pageerror", (error) => t.errors.push(String(error)));
+    await otherA.goto(t.shared + "?open=a.md");
+    await shows(otherA, "beta line");
+    const owner = await (await t.browser.newContext()).newPage();
+    owner.on("pageerror", (error) => t.errors.push(String(error)));
+    await owner.goto(`${t.url}?open=a.md`);
+    await owner.locator(".pm-doc").getByText("beta line").waitFor();
+
+    const peopleButton = (page: Page) => page.getByRole("button", { name: /People/ });
+    const overflow = async (page: Page) => {
+      await page.waitForFunction(() => /\+\d+/.test(document.querySelector<HTMLElement>(".bar")?.innerText ?? ""));
+      return (await page.locator(".bar").innerText()).match(/\+\d+/)?.[0] ?? "";
+    };
+    const topbarGraces = (page: Page) =>
+      page
+        .locator(".bar .pb-person")
+        .evaluateAll((discs) => discs.filter((disc) => disc.getAttribute("aria-label")?.startsWith("Grace")).length);
+    assert.equal(t.share!.people.connected().filter((person) => person.name === "Grace").length, 3);
+    const overflowBeforeMove = await overflow(owner),
+      gracesBeforeMove = await topbarGraces(owner);
+    assert.equal(await owner.locator(".bar .pb-person").count(), 4);
+    assert.ok(gracesBeforeMove >= 2, "same-name signed-in actors remain separate top-bar people");
+    await peopleButton(owner).click();
+    let menu = owner.getByRole("menu", { name: "People" });
+    await menu.waitFor();
+    assert.ok((await menu.getByRole("menuitem").count()) >= 5, "all signed-in people remain in the menu");
+    assert.ok((await menu.getByRole("menuitem", { name: /Grace/ }).count()) >= 3);
+
+    await owner.keyboard.press("Escape");
+    await graceA.locator('.file-row[data-path="Lab notes.md"]').click();
+    await graceA.locator(".pm-doc").getByText("first sample").waitFor();
+    await owner.locator('[data-path="Lab notes.md"] .file-people .away').first().waitFor();
+    await peopleButton(owner).click();
+    menu = owner.getByRole("menu", { name: "People" });
+    await menu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).waitFor();
+    assert.equal(await overflow(owner), overflowBeforeMove, "one actor across notes remains one top-bar person");
+    assert.equal(await topbarGraces(owner), gracesBeforeMove, "opening another note does not add another person");
+    const original = menu.getByRole("menuitem", { name: /Grace.*a\.md/, disabled: false });
+    await original.nth(2).waitFor();
+    assert.equal(await original.count(), 3);
+    assert.ok((await menu.getByRole("menuitem", { name: /Grace/ }).count()) >= 4);
+    await menu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).click();
+    await owner.locator(".pm-doc").getByText("first sample").waitFor();
+
+    await peopleButton(graceB).click();
+    const gatewayMenu = graceB.getByRole("menu", { name: "People" });
+    await gatewayMenu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).waitFor();
+    await graceB.locator('[data-path="Lab notes.md"] .file-people .away').first().waitFor();
+    await gatewayMenu.getByRole("menuitem", { name: /Grace.*Lab notes\.md/ }).click();
+    await graceB.locator(".pm-doc").getByText("first sample").waitFor();
+
+    // Presence groups windows by actor and document. Both other Graces
+    // lose a hub-only stream, even if a sign-in tab already left one.
+    for (const [i, page] of [graceA, graceC].entries()) {
+      await page.evaluate(
+        (id) =>
+          new Promise<void>((done) => {
+            const stream = new EventSource("/events?window=grace-window-disconnected-" + id);
+            stream.onmessage = (event) => {
+              if (JSON.parse(event.data).type === "joined") {
+                stream.close();
+                done();
+              }
+            };
+          }),
+        i,
+      );
+    }
+    await peopleButton(graceB).click();
+    const disconnected = gatewayMenu.getByRole("menuitem", {
+      name: /Grace.*Disconnected since .*In the hub/,
+      disabled: true,
+    });
+    await disconnected.nth(1).waitFor();
+    assert.equal(await disconnected.count(), 2);
+    assert.equal(await disconnected.nth(0).isVisible(), true);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test("the desktop example offer retries open without reinstalling, while a gateway guest has no install command", {
+  skip: here,
+  timeout: 60_000,
+}, async () => {
+  const t = await setup();
+  let installs = 0,
+    opens = 0;
+  try {
+    const page = await (await t.browser.newContext()).newPage();
+    page.on("pageerror", (error) => t.errors.push(String(error)));
+    const offered = {
+      app: "malachite",
+      id: "malachite/tank-lab",
+      kind: "malachite",
+      name: "Tank Lab",
+      description: "A sample project",
+      path: null,
+      source: "index",
+      package: "tank-tools",
+      version: "0.4.0",
+      index: "paperboatlab",
+      install: "paperboat package install tank-tools",
+    };
+    await page.route("**/api/examples", (route) => route.fulfill({ json: [offered] }));
+    await page.route("**/api/examples/plan", (route) => route.fulfill({ json: { addons: [] } }));
+    await page.route("**/api/examples/install", async (route) => {
+      installs++;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await route.fulfill({ json: [{ ...offered, path: "/tmp/tank-lab", source: "package" }] });
+    });
+    await page.route("**/api/examples/open", async (route) => {
+      opens++;
+      if (opens === 1) {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: '{"error":"temporary open refusal"}',
+        });
+      } else await route.fulfill({ json: {} });
+    });
+    await page.goto(`${t.url}?open=a.md`);
+    await page.locator(".pm-doc").getByText("beta line").waitFor();
+    const choose = async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      const option = page.getByRole("option", { name: /Open example: Tank Lab/ });
+      await option.waitFor();
+      await option.click();
+      const offer = page.locator(".example-offer");
+      await offer.waitFor();
+      return offer;
+    };
+
+    let offer = await choose();
+    await offer.getByRole("button", { name: "Cancel" }).click();
+    await offer.waitFor({ state: "detached" });
+    assert.deepEqual([installs, opens], [0, 0], "cancel before acceptance does not install or open");
+
+    offer = await choose();
+    await offer.getByRole("button", { name: "Install and open" }).click();
+    await offer.getByRole("button", { name: "Installing…" }).waitFor();
+    await offer
+      .getByRole("alert")
+      .getByText(/Installed, but the example could not open: temporary open refusal/)
+      .waitFor();
+    await offer.getByRole("button", { name: "Open example" }).click();
+    await offer.waitFor({ state: "detached" });
+    assert.deepEqual([installs, opens], [1, 2], "retrying a failed open does not reinstall");
+
+    const guest = await t.person("Eve");
+    await guest.keyboard.press("ControlOrMeta+k");
+    await guest.keyboard.type("Tank Lab");
+    await guest.waitForTimeout(100);
+    assert.equal(await guest.getByRole("option", { name: /Open example: Tank Lab/ }).count(), 0);
+    assert.equal(installs, 1, "the gateway guest cannot start the install path");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test("a Source keystroke made alone can reach Blocks after a peer returns", {
   skip: here,
   timeout: 45000,

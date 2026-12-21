@@ -325,10 +325,10 @@ function caret(doc: Node, pos: number): Caret {
   return { block: at.index(0), left: text.slice(0, at.parentOffset), right: text.slice(at.parentOffset) };
 }
 
-// In the append-only case we can check a recorded input caret against
+// Check both sides of each recorded input caret against
 // a whole server prefix plus the writer's pending local transactions.
 type Row = { base: string; enter?: Letter; chars: Letter[] };
-function atEdge(rows: Row[], block: number, version: number, key: Key) {
+function atCaret(rows: Row[], block: number, version: number, key: Key, right: string) {
   const seen = (p: Letter) => p.by === key.by || p.version <= version;
   // An append at this edge would map across a peer's unseen split.
   const split = rows[block + 1]?.enter;
@@ -343,7 +343,7 @@ function atEdge(rows: Row[], block: number, version: number, key: Key) {
     }
     for (const p of row.chars) if (seen(p)) left += p.char;
   }
-  return key.block === paragraph && key.left === left && key.right === "";
+  return key.block === paragraph && key.left !== null && key.right === right && key.left + right === left;
 }
 
 export function replayTyping(
@@ -624,9 +624,9 @@ export function replayTyping(
     }
   }
 
-  // A held batch may contain words in several paragraphs. In this
-  // fixture only appends and Enter at the end of a paragraph can be
-  // projected this way. Keep every accepted character on its own line.
+  // A held batch may contain words in several paragraphs. Keep the
+  // accepted characters in document order, including edits made inside
+  // a word that the same writer has yet to submit.
   function delayed(word: string, samples: Map<string, Sample>) {
     const all = complete(word);
     if (!all || all.some((l) => l.session !== all[0].session)) return;
@@ -638,13 +638,29 @@ export function replayTyping(
     const visible = new Map<string, number>();
     const [first, end] = bounds.get(word)!;
     let delivered = false;
+    const divided = new Set<Row>();
+    const interior = new Set<Row>();
     for (const [i, l] of all.entries()) {
       const { block, right } = before.get(l)!;
-      if (right) return;
+      const row = rows[block];
+      const offset = row.chars.length - right.length;
+      // Only a suffix from this very POST is guaranteed visible locally.
+      // Never infer a caret through a peer's text or a previous submission.
+      if (right) {
+        interior.add(row);
+        const suffix = row.chars.slice(offset);
+        if (
+          offset < 0 ||
+          suffix.some((p) => index.get(p) !== index.get(l)) ||
+          suffix.map((p) => p.char).join("") !== right
+        )
+          return;
+      }
       if (!l.char) {
         const next = all[i + 1];
         if (!next || next.char !== " " || next.at !== l.at + 2 || index.get(l) !== index.get(next)) return;
-        rows.splice(block + 1, 0, { base: "", enter: l, chars: [] });
+        if (right) divided.add(row);
+        rows.splice(block + 1, 0, { base: "", enter: l, chars: row.chars.splice(offset) });
         continue;
       }
       const key = input.get(l)!;
@@ -664,11 +680,10 @@ export function replayTyping(
       let cut = Math.max(prior, submitted);
       for (; cut <= i; cut++) {
         const { base, version } = all[cut];
-        if (version === base + 1 && atEdge(rows, block, base, key)) break;
+        if (version === base + 1 && atCaret(rows, block, base, key, right)) break;
       }
       const where = l.by + " v" + l.version;
       assert.ok(cut <= i, where + " caret left the typing position for " + key.word);
-      const row = rows[block];
       for (const p of all.slice(prior, cut)) {
         if (!p.char || p.by === l.by) continue;
         const peer = samples.get(input.get(p)!.word)!;
@@ -691,12 +706,31 @@ export function replayTyping(
       }
       if (key.word === word) previous = key;
       visible.set(l.by, cut);
-      row.chars.push(l);
+      row.chars.splice(offset, 0, l);
     }
     if (last.size !== 2) return;
     const head = rows.find((row) => row.chars.includes(letters[first]))!;
     const tail = rows.find((row) => row.chars.includes(letters[end]))!;
     const pieces = [head.chars];
+    // Our Enter can also bisect the peer's word. Include its prefix so
+    // account verifies the whole peer input, never just the trailing key.
+    if (head === tail && head.enter?.by === letters[first].by) {
+      const prior = rows[rows.indexOf(head) - 1].chars;
+      const prefix = prior.at(-1);
+      if (prefix && prefix.char !== ";" && prefix.by !== head.enter.by) {
+        const peer = input.get(prefix)!;
+        const suffix = head.chars.find((l) => input.get(l)?.word === peer.word);
+        if (
+          !suffix ||
+          suffix.version >= letters[end].version ||
+          head.enter.version !== prefix.version + 1 ||
+          head.enter.at !== prefix.at + 1
+        )
+          return;
+        checkDelivery(peer, head.enter);
+        pieces.unshift(prior);
+      }
+    }
     if (tail !== head) {
       // A peer can press Enter at the exact edge between two keys. Require
       // the accepted split and its paragraph to survive on disk together.
@@ -726,21 +760,52 @@ export function replayTyping(
       // checkPositions and account below include these letters as well.
       let previousCall = index.get(letters[end])!;
       for (let pos = start; pos < boundary; pos++) {
-        const extra = marks[pos];
-        if (!extra || index.get(extra)! < previousCall) return;
+        let extra = marks[pos];
+        if (!extra) {
+          // A later Enter can add a paragraph before the original suffix.
+          // Require its two boundary positions, the accepted Enter and the
+          // space from the same submission, even if reopen trimmed it.
+          const visible = marks[pos + 2];
+          if (marks[pos + 1] || !visible || pos + 2 >= boundary) return;
+          const i = letters.indexOf(visible) - (visible.char === " " ? 0 : 1);
+          const enter = letters[i - 1],
+            space = letters[i];
+          if (
+            !enter ||
+            enter.char ||
+            space.char !== " " ||
+            index.get(enter) !== index.get(space) ||
+            index.get(enter)! <= previousCall ||
+            before.get(enter)!.right ||
+            space.at !== enter.at + 2 ||
+            (space !== visible && (marks.includes(space) || visible.by !== space.by || visible.at !== space.at + 1))
+          )
+            return;
+          pieces.push([]);
+          extra = space;
+          pos += space === visible ? 2 : 1;
+        }
+        if (index.get(extra)! < previousCall) return;
         const key = input.get(extra);
         const edge = before.get(extra)!;
         if (!key || key.block !== edge.block || key.left !== edge.left || key.right !== "" || edge.right) return;
         if (pos === start && (extra.char !== " " || index.get(extra)! === previousCall)) return;
         previousCall = index.get(extra)!;
-        head.chars.push(extra);
+        pieces.at(-1)!.push(extra);
       }
       pieces.push(tail.chars);
+    }
+    // Include both sides of any later split in the same position and
+    // input checks. A partial paragraph cannot stand in for the suffix.
+    for (const [i, row] of rows.entries()) {
+      if (!divided.has(row)) continue;
+      if (pieces.at(-1) !== row.chars) return;
+      pieces.push(rows[i + 1].chars);
     }
     const combined = pieces
       .map((part) => {
         const raw = part.map((l) => l.char).join("");
-        return part === head.chars ? raw : raw.trimStart();
+        return part === pieces[0] ? raw : raw.trimStart();
       })
       .join("\n\n");
     if (combined.includes(word)) return;
@@ -751,8 +816,16 @@ export function replayTyping(
     account(pieces.flat());
     // Earlier context can receive later edits. Check its identities in
     // order, and require contiguous positions for every intervening word.
-    for (const { chars } of rows) {
+    for (const row of rows) {
+      const { chars } = row;
       if (pieces.includes(chars)) continue;
+      // A delimiter inside a queued word belongs to the inserted word.
+      // Verify this entire row in position order before projecting its keys.
+      if (interior.has(row)) {
+        checkPositions(chars);
+        account(chars);
+        continue;
+      }
       let start = 0;
       for (let i = 0; i < chars.length; i++)
         if (chars[i].char === ";") {

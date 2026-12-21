@@ -4,6 +4,7 @@
 // windows read as the file. One round of 30 s; PB_ROUNDS=<n> plays more, PB_SEED=<n> starts from another, and PB_LOG=<dir>
 // keeps each round's log (what was typed, asked, cut off, and each window's unsaved mark), which a failure prints too.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +22,7 @@ import {
   observeTyping,
   replayTyping,
 } from "./typing.ts";
+import { sanitizeFailureTrace, type FailureWire } from "./threeWindowsDiagnostic.ts";
 import { network } from "./network.ts";
 import { CTRL, END, makeHub, skip, startApp, tempDir } from "./browser.ts";
 
@@ -186,13 +188,23 @@ async function round(t: TestContext, seed: number) {
     shared = app.share!.urls()[0],
     errors: string[] = [];
   let server = app.server,
-    people = app.share!.people;
+    people = app.share!.people,
+    versionsText = "",
+    versionsCaptured = false;
   const samples = new Map<string, Sample>(),
     keys: Key[] = [],
     windows = new Map<string, string>(),
     inputOnly = new Set<string>(),
+    splits = new Map<string, string>(),
     capture = observeTyping(t),
-    phases: ReturnType<typeof capture.cut>[] = [];
+    phases: ReturnType<typeof capture.cut>[] = [],
+    requests: FailureWire[] = [],
+    acknowledgements: FailureWire[] = [],
+    responseTasks: Promise<void>[] = [],
+    pendingHttp = new Map<unknown, FailureWire>(),
+    pendingWebSockets = new Map<string, FailureWire>(),
+    diagnosticSalt = randomUUID();
+  let socketSequence = 0;
   const stop = async () => {
     const closed = new Promise((r) => server.close(r));
     server.closeAllConnections();
@@ -208,25 +220,40 @@ async function round(t: TestContext, seed: number) {
   const source = (who: string) => plain || who === "grace";
   const views = new Map<string, Awaited<ReturnType<typeof readNote>>>();
   const lines = new Map<string, string[]>();
-  let recorded = false;
-  const record = (disk: string) => {
-    // Preserve both sides of the stop and every decision before proof can
-    // throw, including the case where a later join invalidates an earlier run.
-    const history = [...phases, capture.snapshot(disk)];
-    const actors = new Map<string, number>();
-    const evidence = JSON.stringify(
-      { phases: history, keys, samples: [...samples], windows: [...windows], views: [...views], lines: [...lines] },
-      (name, value) => {
-        if (name === "workspace") return "hub";
-        if (name !== "actor" || !value) return value;
-        if (!actors.has(value)) actors.set(value, actors.size + 1);
-        return "guest-" + actors.get(value);
-      },
-    );
-    if (process.env.PB_LOG) {
-      fs.mkdirSync(process.env.PB_LOG, { recursive: true });
-      fs.writeFileSync(path.join(process.env.PB_LOG, `three-${seed}.json`), evidence);
-    } else log.push(evidence);
+  let recorded = false,
+    diagnosticText = "";
+  const record = async (disk: string, history = [...phases, capture.snapshot(disk)]) => {
+    await Promise.resolve();
+    let responseTask = 0;
+    while (responseTask < responseTasks.length) {
+      const pending = responseTasks.slice(responseTask);
+      responseTask = responseTasks.length;
+      await Promise.allSettled(pending);
+    }
+    for (const request of pendingHttp.values()) acknowledgements.push({ ...request, pending: true });
+    pendingHttp.clear();
+    for (const request of pendingWebSockets.values()) acknowledgements.push({ ...request, pending: true });
+    pendingWebSockets.clear();
+    const sanitized = sanitizeFailureTrace({
+      seed,
+      salt: diagnosticSalt,
+      keys,
+      typed: wins.flatMap((w) => w.typed.map((word) => ({ by: w.name, word }))),
+      samples,
+      inputOnly,
+      splits,
+      windows,
+      phases: history,
+      requests,
+      acknowledgements,
+      views: [...views].map(([by, view]) => ({ by, model: view.model ?? [], dom: view.dom ?? [] })),
+      lines: [...lines].map(([by, text]) => ({ by, lines: text })),
+      disk,
+      versions: versionsText,
+      versionsCaptured,
+      errors,
+    });
+    diagnosticText = JSON.stringify(sanitized);
     recorded = true;
     return history;
   };
@@ -341,11 +368,157 @@ async function round(t: TestContext, seed: number) {
         context = await app.browser.newContext({ proxy: { server: way.url } }),
         page = await context.newPage();
       page.on("request", (request) => {
-        if (new URL(request.url()).pathname !== "/api/live/join" || request.method() !== "POST") return;
+        const url = new URL(request.url());
+        if (url.pathname === "/api/live/steps" && request.method() === "POST") {
+          let body: Record<string, unknown> = {};
+          try {
+            body = request.postDataJSON();
+          } catch {
+            /* The response trace records malformed requests by status only. */
+          }
+          const trace: FailureWire = {
+            by: who,
+            window: typeof body.window === "string" ? body.window : "",
+            route: "steps/http",
+            ...(typeof body.session === "string" && { session: body.session }),
+            ...(typeof body.epoch === "number" && { epoch: body.epoch }),
+            ...(typeof body.version === "number" && { version: body.version }),
+            ...(typeof body.batch === "string" && { batch: body.batch }),
+            stepCount: Array.isArray(body.steps) ? body.steps.length : 0,
+            payload: request.postData() ?? "",
+          };
+          requests.push(trace);
+          pendingHttp.set(request, trace);
+          return;
+        }
+        if (url.pathname !== "/api/live/join" || request.method() !== "POST") return;
         const { window, path } = request.postDataJSON();
         if (path !== name || typeof window !== "string") return;
         if (windows.has(window) && windows.get(window) !== who) errors.push(who + " reused another window");
         windows.set(window, who);
+      });
+      page.on("response", (response) => {
+        const request = response.request(),
+          url = new URL(request.url());
+        if (url.pathname !== "/api/live/steps" || request.method() !== "POST") return;
+        let body: Record<string, unknown> = {};
+        try {
+          body = request.postDataJSON();
+        } catch {
+          /* The request event already captured a payload fingerprint. */
+        }
+        const base: FailureWire = {
+          by: who,
+          window: typeof body.window === "string" ? body.window : "",
+          route: "steps/http",
+          ...(typeof body.session === "string" && { session: body.session }),
+          ...(typeof body.epoch === "number" && { epoch: body.epoch }),
+          ...(typeof body.version === "number" && { version: body.version }),
+          ...(typeof body.batch === "string" && { batch: body.batch }),
+          stepCount: Array.isArray(body.steps) ? body.steps.length : 0,
+          payload: request.postData() ?? "",
+        };
+        pendingHttp.delete(request);
+        responseTasks.push(
+          response
+            .json()
+            .then((value: unknown) => {
+              const reply = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+              acknowledgements.push({
+                ...base,
+                status: response.status(),
+                ...(typeof reply.version === "number" && { replyVersion: reply.version }),
+                ...(reply.join === true && { replyJoin: true }),
+                ...(reply.busy === true && { replyBusy: true }),
+                ...(reply.resync === true && { replyResync: true }),
+              });
+            })
+            .catch(() => {
+              acknowledgements.push({ ...base, status: response.status(), failed: true });
+            }),
+        );
+      });
+      page.on("requestfailed", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname !== "/api/live/steps" || request.method() !== "POST") return;
+        let body: Record<string, unknown> = {};
+        try {
+          body = request.postDataJSON();
+        } catch {
+          /* The failure record contains no request text. */
+        }
+        const trace =
+          pendingHttp.get(request) ??
+          ({
+            by: who,
+            window: typeof body.window === "string" ? body.window : "",
+            route: "steps/http",
+            ...(typeof body.session === "string" && { session: body.session }),
+            ...(typeof body.epoch === "number" && { epoch: body.epoch }),
+            ...(typeof body.version === "number" && { version: body.version }),
+            ...(typeof body.batch === "string" && { batch: body.batch }),
+            stepCount: Array.isArray(body.steps) ? body.steps.length : 0,
+            payload: request.postData() ?? "",
+          } satisfies FailureWire);
+        pendingHttp.delete(request);
+        acknowledgements.push({ ...trace, failed: true });
+      });
+      page.on("websocket", (socket) => {
+        const socketId = "socket-" + socketSequence++,
+          pending = new Map<string, FailureWire>();
+        const frame = (payload: string | Buffer) => {
+          try {
+            return JSON.parse(typeof payload === "string" ? payload : payload.toString()) as Record<string, unknown>;
+          } catch {
+            return undefined;
+          }
+        };
+        socket.on("framesent", ({ payload }) => {
+          const message = frame(payload);
+          if (!message || message.type !== "request" || message.route !== "steps" || typeof message.id !== "string")
+            return;
+          const body =
+            message.body && typeof message.body === "object" ? (message.body as Record<string, unknown>) : {};
+          const trace: FailureWire = {
+            by: who,
+            window: typeof body.window === "string" ? body.window : "",
+            route: "steps/websocket",
+            ...(typeof body.session === "string" && { session: body.session }),
+            ...(typeof body.epoch === "number" && { epoch: body.epoch }),
+            ...(typeof body.version === "number" && { version: body.version }),
+            ...(typeof body.batch === "string" && { batch: body.batch }),
+            stepCount: Array.isArray(body.steps) ? body.steps.length : 0,
+            payload: typeof payload === "string" ? payload : payload.toString(),
+          };
+          const key = socketId + "/" + message.id;
+          pending.set(key, trace);
+          pendingWebSockets.set(key, trace);
+          requests.push(trace);
+        });
+        socket.on("framereceived", ({ payload }) => {
+          const message = frame(payload);
+          if (!message || message.type !== "response" || typeof message.id !== "string") return;
+          const key = socketId + "/" + message.id,
+            trace = pending.get(key);
+          if (!trace) return;
+          const body =
+            message.body && typeof message.body === "object" ? (message.body as Record<string, unknown>) : {};
+          acknowledgements.push({
+            ...trace,
+            status: typeof message.status === "number" ? message.status : undefined,
+            ...(typeof body.version === "number" && { replyVersion: body.version }),
+            ...(body.join === true && { replyJoin: true }),
+            ...(body.busy === true && { replyBusy: true }),
+            ...(body.resync === true && { replyResync: true }),
+          });
+          pending.delete(key);
+          pendingWebSockets.delete(key);
+        });
+        socket.on("close", () => {
+          for (const trace of pending.values()) acknowledgements.push({ ...trace, failed: true });
+          for (const key of pending.keys()) pendingWebSockets.delete(key);
+          pending.clear();
+        });
       });
       page.on("pageerror", (e) => errors.push(`${who}: ${e}`));
       if (who !== "owner") {
@@ -491,18 +664,19 @@ async function round(t: TestContext, seed: number) {
         encoding: "utf8",
         maxBuffer: 1 << 28,
       });
+    versionsText = versions;
+    versionsCaptured = true;
     for (const w of wins) {
       if (source(w.name)) lines.set(w.name, await w.page.locator(".cm-content .cm-line").allTextContents());
       else views.set(w.name, await readNote(w.page));
     }
-    const history = record(now);
+    const history = [...phases, capture.snapshot(now)];
     if (!plain) {
       assert.ok(probe, "never probed read-only Source");
       for (const phase of history)
         for (const { scope } of phase.batches)
           assert.notEqual(windows.get(scope.window), "grace", "read-only Source submitted an edit");
     }
-    const splits = new Map<string, string>();
     const missing = [...inputOnly].filter((word) => !now.includes(word) && !versions.includes(word));
     let replay: ReturnType<typeof replayTyping> | undefined;
     if (missing.length) {
@@ -521,6 +695,7 @@ async function round(t: TestContext, seed: number) {
         say("Cannot prove peer typing: " + String(e));
       }
     }
+    await record(now, history);
     log.push("the file:", now);
     const typed = wins.flatMap((w) => w.typed),
       gone = typed.filter((x) => !now.includes(x) && !versions.includes(x) && !splits.has(x)),
@@ -555,7 +730,37 @@ async function round(t: TestContext, seed: number) {
     assert.deepEqual(errors, []);
     return { words: typed.length, inFile, log };
   } catch (e) {
-    if (!recorded) record(fs.readFileSync(file, "utf8"));
+    if (!recorded) {
+      const disk = fs.readFileSync(file, "utf8");
+      for (const w of wins) {
+        try {
+          if (source(w.name)) lines.set(w.name, await w.page.locator(".cm-content .cm-line").allTextContents());
+          else views.set(w.name, await readNote(w.page));
+        } catch {
+          /* An unavailable window remains visibly absent from the sanitized trace. */
+        }
+      }
+      try {
+        const git = path.join(tmp, "home", "hubs", "h_three", "git");
+        versionsText = execFileSync("git", ["--git-dir", git, "log", "--all", "-p", "--format=%an", "--", name], {
+          encoding: "utf8",
+          maxBuffer: 1 << 28,
+        });
+        versionsCaptured = true;
+      } catch {
+        /* The durable history may not exist yet. */
+      }
+      await record(disk);
+    }
+    t.diagnostic(`sanitized failure trace seed ${seed}: ${diagnosticText}`);
+    if (process.env.PB_LOG) {
+      try {
+        fs.mkdirSync(process.env.PB_LOG, { recursive: true });
+        fs.writeFileSync(path.join(process.env.PB_LOG, "three-" + seed + ".diagnostic.json"), diagnosticText + "\n");
+      } catch {
+        /* The same sanitized trace is in the test diagnostics. */
+      }
+    }
     (e as Error).message += `\n${log.join("\n")}`;
     throw e;
   } finally {
