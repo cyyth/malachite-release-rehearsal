@@ -56,7 +56,7 @@ runs:
     - id: site
       shell: bash
       env:
-        MALACHITE: ${{ inputs.paperboat }}
+        MALACHITE: ${{ inputs.malachite }}
         HUB: ${{ inputs.hub }}
         OUT: ${{ inputs.out }}
         CHECK: ${{ inputs.check }}

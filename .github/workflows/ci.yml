@@ -19,7 +19,7 @@ jobs:
       - run: scripts/lint-workflows.sh  # a workflow GitHub can't parse never runs, and says so nowhere
       # a real hub layout for test/important.test.ts (and example.test.ts): pinned, so a new example never breaks CI
       - uses: actions/checkout@v4
-        with: { repository: paperboatlab/paperboat-examples, ref: f8695032d9078b30a75eccab951f5bfd1e90c9f4, path: .examples }
+        with: { repository: paperboatlab/paperboat-examples, ref: fed9390b23ce7c67c2ce3e38f90f380f4590f00c, path: .examples }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
