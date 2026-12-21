@@ -2894,3 +2894,43 @@ test("a later paragraph separates the two surviving halves of a word", async (t)
   assert.equal(prove(keys.with(-1, { ...last, block: last.block + 1 })), undefined);
   assert.throws(() => prove(keys.slice(0, -1)), /accepted more/);
 });
+
+for (const paragraph of [false, true]) {
+  test(`a queued writer returns inside a later pending word (paragraph ${paragraph})`, async (t) => {
+    const { world, ada, owner, initial, capture, keys, samples, windows, type, move, send } = await typingPair(t);
+    await send(ada, 20, " ad");
+    await send(owner, 17, " owner1");
+    owner.offline();
+    type(owner, 17, "7;");
+    await send(ada, 20, "a20;");
+    await send(ada, 21, " ada21;");
+    type(owner, 18, " owner18;");
+    type(owner, 19, " owner19;");
+    type(owner, 20, " owner20;");
+    move(owner, "line four");
+    type(owner, 21, " owner21;");
+    move(owner, "owner19; ");
+    type(owner, 22, " owner22;");
+    if (paragraph) {
+      owner.session.apply(owner.session.state.tr.split(owner.session.state.selection.head));
+      type(owner, 23, " owner23;");
+    }
+    move(owner, "line four ");
+    type(owner, 24, " owner24;");
+    owner.back();
+    await world.tick();
+    assert.equal((await owner.session.save()).saved, true);
+    await world.tick();
+    const run = "ad owner1a20; ada21;7; owner18; owner19;  owner22;" + (paragraph ? "\n\nowner23;" : "") + "owner20;";
+    const disk = initial.replace("line four", "line four  owner24;owner21;").replace("line six", "line six " + run);
+    assert.deepEqual([world.file, ada.text, owner.text], [disk, disk, disk]);
+    const history = await restartTyping(world, capture, disk);
+    const prove = (input = keys) =>
+      replayTyping(world.root, initial, history, input, windows, () => {})("ada20;", samples);
+    assert.equal(prove(), run);
+    const i = keys.findIndex((k) => k.word === "owner22;");
+    assert.equal(keys[i].right, "owner20;");
+    assert.throws(() => prove(keys.with(i, { ...keys[i], right: "" })), /caret left/);
+    assert.throws(() => prove(keys.toSpliced(i, 1)), /accepted more/);
+  });
+}
