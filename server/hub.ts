@@ -328,10 +328,14 @@ export function withName(text: string, name: string): string {
 
 /** A copy of a hub made a hub of its own (an example's Copy): a new id, so it isn't a second root
  *  of the original's (hubs.toml keeps one root per id, and the history's Git folder is by id), and none of what
- *  the original's machines left in `.paperboat/` (the log, the history bundles, outputs, trash, serving.pid). */
+ *  the original's machines left in `.paperboat/` (the log, the history bundles, outputs, trash, serving.pid).
+ *  A copy with no `.paperboat/hub.toml` (an examples package from before the settings moved there from `.malachite/`)
+ *  is no hub to this Malachite: nothing in it is read, rewritten or removed, a leftover `.malachite/` included, and it
+ *  opens as a plain folder, which offers to make it one. */
 export function detach(root: string) {
   const dir = path.join(root, ".paperboat"),
     file = configFile(root);
+  if (!fs.existsSync(file)) return;
   for (const f of fs.readdirSync(dir))
     if (!OWN_FILES.includes(f) && f !== "views" && f !== "icons.toml") removeWithin(root, path.join(dir, f)); // the views and the folder icons are the hub's own
   writeWhole(file, fs.readFileSync(file, "utf8").replace(/^id\s*=.*$/m, `id = "${newId("h")}"`), { within: root });

@@ -18,11 +18,16 @@ case "$1 $2" in
   "launcher --page") echo "$*" > "$(dirname "$0")/launcher-args"; echo '{}' ;;
   "example list") echo "$*" > "$(dirname "$0")/example-args"; echo '[{"id":"malachite/tank-lab","app":"malachite","kind":"hub","name":"Tank Lab","description":"","path":"/x/malachite/tank-lab"}]' ;;
   "example open") [ "$3" = malachite/tank-lab ] || { echo '{"error":"no such example"}'; exit 2; }; echo "$*" > "$(dirname "$0")/example-args"; echo '{"id":"malachite/tank-lab","path":"/home/x/examples/malachite/tank-lab","session":{}}' ;;
-  "example copy") [ "$3" = malachite/tank-lab ] || { echo '{"error":"no such example"}'; exit 2; }; echo "$*" > "$(dirname "$0")/example-args"
-    to="$5/tank-lab"; [ -e "$to" ] && { printf '{"error":"%s is there already; copy it to another folder"}' "$to"; exit 2; }
-    mkdir -p "$to/.paperboat/log/lab" "$to/.paperboat/history"; echo '{}' > "$to/.paperboat/log/lab/2026-11.jsonl"; : > "$to/.paperboat/history/lab.bundle"
-    printf 'id = "h_tanklabgolden"\nname = "tank-lab"\nschema = 3\n' > "$to/.paperboat/hub.toml"; echo "# Tank" > "$to/tank.md"
-    printf '{"id":"malachite/tank-lab","app":"malachite","path":"%s","cache":false}' "$to" ;;
+  "example copy") case "$3" in malachite/tank-lab|malachite/old-lab) ;; *) echo '{"error":"no such example"}'; exit 2 ;; esac; echo "$*" > "$(dirname "$0")/example-args"
+    name=$(basename "$3"); to="$5/$name"; [ -e "$to" ] && { printf '{"error":"%s is there already; copy it to another folder"}' "$to"; exit 2; }
+    if [ "$name" = old-lab ]; then  # an examples package from before the hub's settings moved to .paperboat/: they are in .malachite/
+      mkdir -p "$to/.malachite/log/lab" "$to/.malachite/history"; echo '{}' > "$to/.malachite/log/lab/2026-11.jsonl"; : > "$to/.malachite/history/lab.bundle"
+      printf 'id = "h_oldlabgolden"\nname = "old-lab-golden"\nschema = 3\nauthor = "lab"\n' > "$to/.malachite/hub.toml"; echo "# Old" > "$to/old.md"
+    else
+      mkdir -p "$to/.paperboat/log/lab" "$to/.paperboat/history"; echo '{}' > "$to/.paperboat/log/lab/2026-11.jsonl"; : > "$to/.paperboat/history/lab.bundle"
+      printf 'id = "h_tanklabgolden"\nname = "tank-lab"\nschema = 3\n' > "$to/.paperboat/hub.toml"; echo "# Tank" > "$to/tank.md"
+    fi
+    printf '{"id":"%s","app":"malachite","path":"%s","cache":false}' "$3" "$to" ;;
   "session list") echo '[{"id":"julix-1","app":"julix","url":"http://127.0.0.1:30473/","project":"/w","started":5}]' ;;
   "app open") echo "$*" > "$(dirname "$0")/app-args"; printf '{"id":"%s-1","url":"http://127.0.0.1:30473/","project":"%s"}' "$3" "$4" ;;
   *) echo '{"error":"no"}'; exit 2 ;;
@@ -196,6 +201,73 @@ test("the example banner's Copy: the CLI copies, the copy becomes a hub of its o
       assert.equal((await copy(bad)).status, 400, JSON.stringify(bad));
     }
     assert.equal(fs.existsSync(exArgs), false, "a bad id or folder never reaches the CLI");
+  } finally {
+    server.close();
+  }
+});
+
+/** Every file and folder under `dir` with its text (a folder: null): what "left as it was" is compared on. */
+function tree(dir: string): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const rel of (fs.readdirSync(dir, { recursive: true }) as string[]).sort()) {
+    const p = path.join(dir, rel);
+    out[rel] = fs.lstatSync(p).isDirectory() ? null : fs.readFileSync(p, "utf8");
+  }
+  return out;
+}
+
+test("Copy of an example in the old layout (.malachite/): the copy is made, left as it is, and opens as a plain folder", async () => {
+  const { server } = serve(null, 0, new Control(path.join(home, "none.sock"), false));
+  await new Promise((r) => server.once("listening", r));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+  const post = (url: string, body: object) =>
+    fetch(`http://127.0.0.1:${port}${url}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
+      body: JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, json: await r.json() }));
+  const to = tmp("apps-old-to-"),
+    into = path.join(to, "old-lab");
+  // what the stand-in CLI copies: an examples package from before the hub's settings moved to .paperboat/
+  const copied = {
+    ".malachite": null,
+    ".malachite/hub.toml": 'id = "h_oldlabgolden"\nname = "old-lab-golden"\nschema = 3\nauthor = "lab"\n',
+    ".malachite/log": null,
+    ".malachite/log/lab": null,
+    ".malachite/log/lab/2026-11.jsonl": "{}\n",
+    ".malachite/history": null,
+    ".malachite/history/lab.bundle": "",
+    "old.md": "# Old\n",
+  };
+  try {
+    // it was a 500 (the copy made, then `detach` read .paperboat/, which isn't there) and no window opened
+    const r = await post("/api/examples/copy", { id: "malachite/old-lab", to });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.path, into);
+    assert.equal(
+      fs.readFileSync(path.join(path.dirname(bin), "app-args"), "utf8").trim(),
+      `app open malachite ${into} --json`,
+      "opened, as any copy",
+    );
+    assert.equal(r.json.session.project, into);
+    // nothing of the old folder is read or rewritten: .malachite/ is as the CLI copied it (its id and its machines'
+    // log and history too, not deleted and not turned into settings), and no .paperboat/ is made
+    assert.deepEqual(tree(into), copied);
+
+    // opened, it is a plain folder: it asks to become a hub, and asking makes nothing
+    const asked = await post("/api/workspace", { path: into });
+    assert.deepEqual([asked.status, asked.json.notHub], [409, { name: "old-lab", path: into }]);
+    assert.deepEqual(tree(into), copied);
+    // answered, it is a hub of its own with settings of its own: .malachite/ is no source of them, and is still as it was
+    const made = await post("/api/workspace", { path: into, make: true });
+    assert.equal(made.json.workspace.root, into);
+    const conf = fs.readFileSync(path.join(into, ".paperboat", "hub.toml"), "utf8");
+    assert.match(conf, /^id = "h_\w+"$/m);
+    assert.doesNotMatch(conf, /h_oldlabgolden|old-lab-golden|author = "lab"/, "none of the old folder's settings");
+    const left = Object.fromEntries(
+      Object.entries(tree(into)).filter(([f]) => f === "old.md" || f.startsWith(".malachite")),
+    );
+    assert.deepEqual(left, copied, "the files and the leftover .malachite/ stay");
   } finally {
     server.close();
   }

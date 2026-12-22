@@ -13,7 +13,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { Control } from "../server/control.ts";
 import { History } from "../server/history.ts";
-import { Hub, exampleAbove, exampleAt, launched } from "../server/hub.ts";
+import { Hub, detach, exampleAbove, exampleAt, launched } from "../server/hub.ts";
 import { addRecent, known, recent, remember } from "../server/knownHubs.ts";
 import { serve } from "../server/main.ts";
 
@@ -316,6 +316,63 @@ test("example entries an earlier Malachite wrote leave hubs.toml and recent.json
   );
   copy.write("start-here.md", "# Mine\n");
   assert.equal(fs.readFileSync(path.join(mine, "start-here.md"), "utf8"), "# Mine\n", "and writable");
+});
+
+/** A folder with the files given (a path to its text). */
+function folderWith(prefix: string, files: Record<string, string>): string {
+  const dir = tmp(prefix);
+  for (const [f, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), text);
+  }
+  return dir;
+}
+
+test("a copy of an example in the old layout is left as it is by detach; a leftover .malachite/ is never touched", () => {
+  // an examples package from before the hub's settings moved from .malachite/ to .paperboat/: Malachite reads the
+  // new folder only, so the copy is no hub to it (it opens as a plain folder, asking to become one) and nothing of it
+  // is read, rewritten or removed: not the settings, not what Malachite's machines left beside them
+  const OLD = {
+    ".malachite/hub.toml": 'id = "h_oldgolden"\nname = "old"\nschema = 3\n',
+    ".malachite/log/lab/2026-11.jsonl": "{}\n",
+    ".malachite/history/lab.bundle": "b",
+    ".malachite/views/board.toml": 'name = "Board"\n',
+    "start-here.md": "# Start\n",
+  };
+  const old = folderWith("ex-old-", OLD),
+    before = snapshot(old);
+  detach(old); // the CLI has copied it already: this threw ENOENT on .paperboat/ and the Copy answered 500
+  assert.deepEqual(snapshot(old), before, "no byte, mode or time changed, no .paperboat/ made");
+
+  // .paperboat/ with no hub.toml in it is no hub either: as it is
+  const bare = folderWith("ex-bare-", {
+    ".paperboat/reader.toml": 'title = "t"\n',
+    ".paperboat/out/x.json": "{}",
+    ...OLD,
+  });
+  const bareBefore = snapshot(bare);
+  detach(bare);
+  assert.deepEqual(snapshot(bare), bareBefore);
+
+  // both layouts in the copy: .paperboat/ is detached as always, and the leftover .malachite/ is not part of it
+  const both = folderWith("ex-both-", {
+    ".paperboat/hub.toml": 'id = "h_newgolden"\nname = "new"\nschema = 3\n',
+    ".paperboat/out/x.json": "{}",
+    ".paperboat/views/b.toml": 'name = "B"\n',
+    ...OLD,
+  });
+  const leftover = snapshot(path.join(both, ".malachite"));
+  detach(both);
+  assert.deepEqual(snapshot(path.join(both, ".malachite")), leftover, "the leftover folder is as it was");
+  assert.deepEqual(
+    fs.readdirSync(path.join(both, ".paperboat")).sort(),
+    ["hub.toml", "views"],
+    "the machines' files go",
+  );
+  const conf = fs.readFileSync(path.join(both, ".paperboat", "hub.toml"), "utf8");
+  assert.match(conf, /^id = "h_\w+"$/m);
+  assert.doesNotMatch(conf, /h_newgolden/, "a new id");
+  assert.equal(fs.readFileSync(path.join(both, "start-here.md"), "utf8"), "# Start\n");
 });
 
 test("the Hub and History refuse an example's changes themselves, not only the routes", () => {
