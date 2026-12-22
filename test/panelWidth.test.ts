@@ -14,8 +14,8 @@ test("Files and Links are sized by their inner edge and kept after a reload; the
 }, async () => {
   const dir = tempDir("mlc-width-"),
     hub = path.join(dir, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite/hub.toml"), 'id = "h_widthtest"\nname = "width"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat/hub.toml"), 'id = "h_widthtest"\nname = "width"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "a.md"), "# Alpha\n\nfirst line\n");
   const { browser, url, close } = await startApp(hub, { tmp: dir });
   try {

@@ -18,9 +18,9 @@ test("New note from a template: greyed with why when there are none; the picker,
   const tmp = tempDir("malachite-tplui-");
   const hub = path.join(tmp, "hub"),
     home = path.join(tmp, "home");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(hub, "runs"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_tpl"\nname = "Pump study"\nschema = 3\n');
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_tpl"\nname = "Pump study"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "runs", "pump-2-at-30.md"), "# Pump 2 at 30 %\n");
   const bin = path.join(tmp, "paperboat-standin");
   fs.writeFileSync(

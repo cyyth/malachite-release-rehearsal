@@ -31,7 +31,7 @@ test("undo in Files: rename and move, Move to trash with no question, Ctrl Z and
     hub = path.join(dir, "hub"),
     shots = process.env.PB_SHOTS;
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_fundotest"\nname = "fundo"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_fundotest"\nname = "fundo"\nschema = 3\n',
     "a.md": "# Alpha\n\none\n",
     "b.md": "# Beta\n\ntwo\n",
     "fit.jl": "x = 1\n",
@@ -132,7 +132,7 @@ test("what is typed goes with a move or Move to trash, never back to the old pat
     Array.from({ length: 101 }, (_, i) => [`big/f${String(i).padStart(3, "0")}.md`, `# F${i}\n`]),
   );
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_fundotwo"\nname = "fundo2"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_fundotwo"\nname = "fundo2"\nschema = 3\n',
     "a.md": "# Alpha\n\none\n",
     "dest/keep.md": "# Keep\n",
     ...big,
@@ -170,7 +170,7 @@ test("what is typed goes with a move or Move to trash, never back to the old pat
     await waitFor(() => !there("moved.md"));
     await new Promise((r) => setTimeout(r, 1500));
     assert.ok(!there("moved.md"), "moved.md not written again");
-    const trash = path.join(hub, ".malachite", "trash");
+    const trash = path.join(hub, ".paperboat", "trash");
     assert.ok(
       fs
         .readdirSync(trash)
@@ -208,7 +208,7 @@ test("⌘ Backspace in Files (a Mac) moves a note to the trash and the toast off
   const dir = tempDir("mlc-fmac-"),
     hub = path.join(dir, "hub");
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_fmactest"\nname = "fmac"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_fmactest"\nname = "fmac"\nschema = 3\n',
     "a.md": "# Alpha\n\none\n",
     "b.md": "# Beta\n\ntwo\n",
   });

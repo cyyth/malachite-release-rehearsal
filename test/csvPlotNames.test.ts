@@ -14,8 +14,8 @@ test("a CSV column name with an underscore is drawn as written in the plot's leg
   const dir = tempDir("mlc-csvnames-"),
     hub = path.join(dir, "hub"),
     bin = path.join(dir, "paperboat");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_csvnames"\nname = "csvnames"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_csvnames"\nname = "csvnames"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "x.csv"), "day_n,sleep_h,coffee_cups\n1,7,2\n2,6,3\n3,8,1\n4,5,4\n");
   fs.writeFileSync(path.join(hub, "a.md"), "# A\n\n![[x.csv]]\n");
   fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });

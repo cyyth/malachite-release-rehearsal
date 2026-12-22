@@ -1,10 +1,12 @@
-// `paperboat hub …` (Malachite's commands.toml; bin/malachite hub …): the hubs this machine knows and
-// their settings, one command per control on the Launcher's Hubs page. Words, never Git.
+// `malachite hub …` and `malachite template …` (addons.toml's commands for the kind `template`). commands.toml registers
+// three hub verbs, `paperboat hub site|trust|untrust`, which run here; the other hub verbs below are the commands
+// `paperboat hub …` ships natively now.
 import fs from "node:fs";
 import path from "node:path";
 import { Hub, HubError, KEEP, exampleAbove, peek, type HubKey } from "./hub.ts";
 import { formatBytes } from "./bytes.ts";
 import { History } from "./history.ts";
+import { summaryOf } from "./overview.ts";
 import { READER_KEYS, readerFile, readerValues, setReader } from "./readerConf.ts";
 import { defaultFolder, find, forget, infos, remember, tilde, type HubInfo, type Place } from "./knownHubs.ts";
 import { moveTrust, trust, untrust } from "./trust.ts";
@@ -43,19 +45,63 @@ function table(head: string[], rows: string[][]) {
     );
 }
 
-/** What a hub holds, for `hub show` and the Launcher's Overview. */
-function holds(root: string) {
-  const hub = new Hub(root),
-    files = hub.files().map((f) => f.path);
-  const n = (re: RegExp) => files.filter((f) => re.test(f)).length;
-  const bytes = files.reduce((s, f) => s + fs.statSync(path.join(root, f)).size, 0);
-  return {
-    notes: n(/\.md$/),
-    runs: new Set(files.filter((f) => f.startsWith("runs/")).map((f) => f.split("/")[1])).size,
-    models: n(/\.(mo|psf|pst)$/),
-    files: files.length,
-    bytes,
-  };
+type CliErrorCode = "missing" | "unreadable" | "invalid" | "schema_newer" | "ambiguous" | "not_found";
+
+class CliError extends Error {
+  readonly code: CliErrorCode;
+  constructor(code: CliErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function cliErrorCode(e: unknown): CliErrorCode | undefined {
+  if (e instanceof CliError) return e.code;
+  if (e instanceof HubError) {
+    if (e.id === "malachite.msg.hub-schema-newer") return "schema_newer";
+    if (e.id === "malachite.msg.hub-folder-link") return "invalid";
+    if (e.id === "malachite.msg.hub-name-ambiguous") return "ambiguous";
+    if (e.id === "malachite.msg.no-hub-named") return "not_found";
+    if (e.id === "malachite.msg.hub-folder-missing") return "missing";
+    if (e.id === "malachite.msg.bad-request") return "invalid";
+  }
+  const code = (e as NodeJS.ErrnoException)?.code;
+  if (code === "ENOENT") return "missing";
+  if (code === "EACCES" || code === "EPERM") return "unreadable";
+  if (code === "ENOTDIR") return "invalid";
+  return undefined;
+}
+
+/** Classify why a hub folder failed `peek()` when listing hubs. */
+function probeUnavailable(dir: string): "missing" | "unreadable" | "invalid" {
+  try {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory()) return "invalid";
+    fs.accessSync(dir, fs.constants.R_OK | fs.constants.X_OK);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM") return "unreadable";
+    if (code === "ENOTDIR") return "invalid";
+    return "missing";
+  }
+  const meta = path.join(dir, ".paperboat");
+  try {
+    const ms = fs.lstatSync(meta, { throwIfNoEntry: false });
+    if (ms?.isSymbolicLink()) return "invalid";
+    if (ms?.isDirectory()) {
+      fs.accessSync(meta, fs.constants.R_OK | fs.constants.X_OK);
+      const cfg = path.join(meta, "hub.toml");
+      if (fs.lstatSync(cfg, { throwIfNoEntry: false })) fs.accessSync(cfg, fs.constants.R_OK);
+    } else {
+      const old = path.join(dir, "hub.toml");
+      if (fs.lstatSync(old, { throwIfNoEntry: false })) fs.accessSync(old, fs.constants.R_OK);
+    }
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM") return "unreadable";
+    return "invalid";
+  }
+  return "invalid";
 }
 
 /** An example where it is is no hub of the user's: never added to the list, nor made a hub inside. */
@@ -106,6 +152,15 @@ export function run(argv: string[]): number | Promise<number> {
     return i >= 0 ? args.splice(i, 2)[1] : undefined;
   };
   const guidesFile = flag("--guides"); // hub site's, wherever it is on the line
+  // `hub show`'s --recent-limit, as `--recent-limit 3` or `--recent-limit=3`
+  const recentFlag =
+    args[0] === "hub" && args[1] === "show" ? args.findIndex((a) => /^--recent-limit(=|$)/.test(a)) : -1;
+  const hasRecentLimit = recentFlag >= 0;
+  const recentLimitRaw = hasRecentLimit
+    ? args[recentFlag].includes("=")
+      ? args.splice(recentFlag, 1)[0].slice("--recent-limit=".length)
+      : flag("--recent-limit")
+    : undefined;
   const [group, verb, ...rest] = args;
   const need = (i: number, what: string) => {
     if (!rest[i]) throw new HubError(say("malachite.msg.hub-which", { what, verb }));
@@ -129,17 +184,31 @@ export function run(argv: string[]): number | Promise<number> {
       return 0;
     }
     case "show": {
+      let limit: number | undefined;
+      if (hasRecentLimit) {
+        if (recentLimitRaw === undefined || recentLimitRaw.trim() === "" || recentLimitRaw.startsWith("--"))
+          throw new CliError("invalid", "--recent-limit requires a number");
+        const parsed = Number(recentLimitRaw);
+        if (!Number.isFinite(parsed)) throw new CliError("invalid", "--recent-limit requires a number");
+        limit = parsed;
+      }
       const h = find(need(0, "hub"));
-      if (h.missing) throw new HubError(say("malachite.msg.hub-folder-missing", { name: h.name, path: tilde(h.path) }));
-      const c = peek(h.path)!,
-        x = holds(h.path);
-      out({ ...h, ...c, holds: x }, () => {
+      if (h.missing) {
+        const code = probeUnavailable(h.path);
+        if (code === "unreadable") throw new CliError("unreadable", `can't read ${h.name}'s folder (${tilde(h.path)})`);
+        if (code === "invalid") throw new CliError("invalid", `${tilde(h.path)} is not a valid hub`);
+        throw new HubError(say("malachite.msg.hub-folder-missing", { name: h.name, path: tilde(h.path) }));
+      }
+      const hub = new Hub(h.path, { readOnly: true });
+      const c = peek(hub.root)!;
+      const { overview: ov, holds: x } = summaryOf(hub, { limit });
+      out({ ...h, ...c, holds: x, fileTypes: ov.fileTypes, recent: ov.recent }, () => {
         console.log(`${h.name.padEnd(9)}   ${placeName(h)} · ${tilde(h.path)}`);
         console.log(
           `holds       ${x.notes} notes · ${x.runs} runs · ${x.models} models · ${x.files} files · ${formatBytes(x.bytes)}`,
         );
         console.log(
-          `history     ${new History(new Hub(h.path)).versions(".", 100_000).length} versions, kept ${c.keep === "always" ? "always" : c.keep === "1y" ? "1 year" : "90 days"}`,
+          `history     ${new History(hub).versions(".", 100_000).length} versions, kept ${c.keep === "always" ? "always" : c.keep === "1y" ? "1 year" : "90 days"}`,
         );
         console.log(`made        ${String(c.created).slice(0, 10)} by ${c.author} · hub format ${c.schema}`);
         if (h.place !== "local") console.log(`sync        ${state(h)} (Paperboat syncs nothing itself)`);
@@ -190,7 +259,7 @@ export function run(argv: string[]): number | Promise<number> {
         [, key, value] = rest;
       const hub = new Hub(h.path),
         keys: HubKey[] = ["author", "keep", "ignore"];
-      // the reader's settings (.malachite/reader.toml), as written ("" is the default), under reader.<key>
+      // the reader's settings (.paperboat/reader.toml), as written ("" is the default), under reader.<key>
       const reader = () => {
         let text = "";
         try {
@@ -239,8 +308,8 @@ export function run(argv: string[]): number | Promise<number> {
       }
       if (fs.existsSync(to)) throw new HubError(say("malachite.msg.folder-exists", { path: tilde(to) }), 409);
       const pid = Number(
-        fs.existsSync(path.join(h.path, ".malachite", "serving.pid")) &&
-          fs.readFileSync(path.join(h.path, ".malachite", "serving.pid"), "utf8"),
+        fs.existsSync(path.join(h.path, ".paperboat", "serving.pid")) &&
+          fs.readFileSync(path.join(h.path, ".paperboat", "serving.pid"), "utf8"),
       );
       if (pid) {
         try {
@@ -364,11 +433,16 @@ export function run(argv: string[]): number | Promise<number> {
 }
 
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
+  const json = process.argv.includes("--json");
   const failed = (e: unknown) => {
-    console.error(
-      `${process.argv[2] === "template" ? "malachite template" : "paperboat hub"}: ${(e as Error).message}`,
-    );
-    process.exit(e instanceof HubError ? 2 : 1);
+    const message = (e as Error).message;
+    const code = cliErrorCode(e);
+    if (json && code) {
+      console.log(JSON.stringify({ error: { code, message } }));
+    } else {
+      console.error(`${process.argv[2] === "template" ? "malachite template" : "paperboat hub"}: ${message}`);
+    }
+    process.exit(e instanceof HubError || e instanceof CliError ? 2 : 1);
   };
   try {
     Promise.resolve(run(process.argv.slice(2))).then((code) => process.exit(code), failed);

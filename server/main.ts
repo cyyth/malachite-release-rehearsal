@@ -133,7 +133,7 @@ export function serve(
     // $PAPERBOAT_HOME/hubs.toml: every app's list of hubs (an example: never)
     keep(hub, "this hub in your list of hubs", () => remember(hub.id, hub.root));
     // while this serves the hub, `paperboat hub move` refuses to move it from under us (an example is no hub to move)
-    const serving = path.join(hub.root, ".malachite", "serving.pid");
+    const serving = path.join(hub.root, ".paperboat", "serving.pid");
     if (!hub.example) writeWhole(serving, String(process.pid), { within: hub.root });
     // the history: other machines' pasts first, then what changed while no Malachite was watching
     doing("Reading the history");
@@ -228,7 +228,7 @@ export function serve(
         saveSoon();
       }, 120);
     });
-    // the Views page's files in .malachite/views/, which the tree's watch leaves out (a dot folder)
+    // the Views page's files in .paperboat/views/, which the tree's watch leaves out (a dot folder)
     let viewsTimer: NodeJS.Timeout | undefined;
     const viewsWatcher = hub.watchViews(() => {
       clearTimeout(viewsTimer);
@@ -633,7 +633,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const dir = args[0];
   if (args.includes("--help") || args.includes("-h")) {
     console.log(
-      "usage: malachite [<hub folder>] [--port N]\n  Serves Malachite on 127.0.0.1, in the hub the folder is in, or on the Start page (a plain folder: it asks to make it a hub).\n       malachite hub …  the hubs this machine knows (paperboat hub …)" +
+      "usage: malachite [<hub folder>] [--port N]\n  Serves Malachite on 127.0.0.1, in the hub the folder is in, or on the Start page (a plain folder: it asks to make it a hub).\n       malachite hub site|trust|untrust …  what `paperboat hub site|trust|untrust` runs; the other hub commands are Paperboat's own (`paperboat hub …`)" +
         SHARE_HELP,
     );
     process.exit(0);

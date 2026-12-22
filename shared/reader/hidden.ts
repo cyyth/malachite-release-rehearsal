@@ -1,4 +1,4 @@
-// What the reader leaves out (`hidden` in `.malachite/reader.toml`, malachite#519): a list of hub paths, each a folder
+// What the reader leaves out (`hidden` in `.paperboat/reader.toml`, malachite#519): a list of hub paths, each a folder
 // (everything in it), a file, or a glob (`*` within a name, `**` across folders, `?` one letter). Read the same way by
 // the reader's routes, the site export and its check.
 

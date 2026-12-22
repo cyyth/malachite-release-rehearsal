@@ -580,7 +580,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
   const missing = useMemo(() => (note ? missingIn(note.body, note.path, resolve) : []), [note, resolve]);
 
   // the hub's files as the kit's tree rows: in Important files, no minor one but the open file (and its folders),
-  // which says it is hidden there. Never the hub's own .malachite: it is not a file of the user's, and its file may
+  // which says it is hidden there. Never the hub's own .paperboat: it is not a file of the user's, and its file may
   // be open (the hub's settings) without the folder ever showing (malachite#476)
   const sharedView = useSharedHub(appBase ? "malachite" : undefined, current);
   const shownPath = revealed?.path ?? current;
@@ -591,7 +591,7 @@ function Window({ settings: loaded }: { settings: LoadedSettings }) {
     const walk = (es: Entry[], depth: number) => {
       for (const e of es) {
         const hidden = !allFiles && e.minor;
-        if (hidden && (e.path === ".malachite" || (shownPath !== e.path && !shownPath?.startsWith(`${e.path}/`))))
+        if (hidden && (e.path === ".paperboat" || (shownPath !== e.path && !shownPath?.startsWith(`${e.path}/`))))
           continue;
         const badge = conflict.has(e.path) ? "conflict" : hidden && e.kind === "file" ? "hidden" : undefined;
         const at = out.push({

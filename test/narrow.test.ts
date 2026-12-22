@@ -32,8 +32,8 @@ test("below 860 px the note column spans the window and the rail is a bar at the
 }, async () => {
   const tmp = tempDir("malachite-narrow-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_narrowtest"\nname = "narrow"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_narrowtest"\nname = "narrow"\nschema = 3\n');
   fs.writeFileSync(
     path.join(hub, "a.md"),
     "# A note\n\nSome text that wraps across the column. ".repeat(4) + "\n\n[[b]]\n",
@@ -165,8 +165,8 @@ test("a narrow window: Files and Links fold so the note keeps its width, and not
 }, async () => {
   const tmp = tempDir("malachite-fit-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_fittest"\nname = "fit"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_fittest"\nname = "fit"\nschema = 3\n');
   fs.writeFileSync(
     path.join(hub, "pendulum.md"),
     "# Pendulum\n\n" +

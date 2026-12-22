@@ -127,7 +127,7 @@ test("a hub.toml [packages] Paperboat can't read says so as the hub opens, in th
       id: "malachite.msg.hub-packages-unreadable",
       title: "Pump study's packages can't be read",
       detail:
-        "qa-humanize: '^1.0' isn't a range Paperboat reads · fix [packages] in .malachite/hub.toml; the hub opens without them",
+        "qa-humanize: '^1.0' isn't a range Paperboat reads · fix [packages] in .paperboat/hub.toml; the hub opens without them",
     },
   );
 });

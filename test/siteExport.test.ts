@@ -77,11 +77,11 @@ test("POST /api/reader/export: the folder remembered, the next export there; /si
     // remembered beside the hub's history, outside the hub
     assert.equal((await call("GET", "/api/reader/export")).body.folder, out);
     assert.ok(fs.existsSync(path.join(home, "hubs", "h_siteroute", "site.json")));
-    assert.ok(!fs.readdirSync(path.join(hub, ".malachite")).includes("site.json"));
+    assert.ok(!fs.readdirSync(path.join(hub, ".paperboat")).includes("site.json"));
 
     // the next export, with no folder, goes to the same one: the hub's Margin (reader.toml) sets the column
     fs.writeFileSync(path.join(hub, "stations/wiring.md"), "# Wiring a station\n\nRewired.\n");
-    fs.writeFileSync(path.join(hub, ".malachite", "reader.toml"), 'margin = "zen"\n');
+    fs.writeFileSync(path.join(hub, ".paperboat", "reader.toml"), 'margin = "zen"\n');
     assert.equal((await call("POST", "/api/reader/export", {})).status, 200);
     const zen = fs.readFileSync(path.join(out, "stations/wiring.html"), "utf8");
     assert.match(zen, /Rewired/);

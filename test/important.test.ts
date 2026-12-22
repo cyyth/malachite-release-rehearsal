@@ -39,8 +39,8 @@ test("my-hub: the settings, the Julia environment, the view and the goldens are 
 }, () => {
   const { minor, important } = split("hubs/my-hub");
   assert.deepEqual(minor, [
-    ".malachite/hub.toml",
-    ".malachite/views/todo.toml", // views/todo.toml, moved when the copy opened (malachite#477)
+    ".paperboat/hub.toml",
+    ".paperboat/views/todo.toml", // views/todo.toml, moved when the copy opened (malachite#477)
     "Manifest.toml",
     "Project.toml",
     "example.toml",
@@ -74,8 +74,8 @@ test("tank-lab: its goldens (index.json, cells.json) and its view are minor; the
 }, () => {
   const { minor, important } = split("malachite/tank-lab");
   assert.deepEqual(minor, [
-    ".malachite/hub.toml",
-    ".malachite/views/tank-level.toml", // views/tank-level.toml, moved when the copy opened (malachite#477)
+    ".paperboat/hub.toml",
+    ".paperboat/views/tank-level.toml", // views/tank-level.toml, moved when the copy opened (malachite#477)
     "Manifest.toml",
     "Project.toml",
     "cells.json",

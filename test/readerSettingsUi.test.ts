@@ -1,4 +1,4 @@
-// Settings › Hub › Reader in the page: Title, Icon, Start, Other pages and Margin write .malachite/reader.toml, a key
+// Settings › Hub › Reader in the page: Title, Icon, Start, Other pages and Margin write .paperboat/reader.toml, a key
 // back at its default leaves it, and an icon that isn't square says so under its row. Margin sets the reader's column.
 // Needs the built page and a Chrome, as keys.test.ts.
 import assert from "node:assert/strict";
@@ -34,7 +34,7 @@ test("Settings › Hub › Reader: the six rows write reader.toml; a picture tha
   fs.writeFileSync(path.join(hub, "assets", "wide.png"), png(200, 100));
   const bin = path.join(tmp, "paperboat-standin");
   fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 }); // the hub asks for no packages
-  const file = path.join(hub, ".malachite", "reader.toml");
+  const file = path.join(hub, ".paperboat", "reader.toml");
 
   const { browser, url, close } = await startApp(hub, { tmp, bin });
   try {
@@ -126,7 +126,7 @@ test("Settings › Hub › Reader › Margin: the reader's column, 24 px beside 
   fs.writeFileSync(path.join(hub, "index.md"), "# Guide\n\nSome text.\n");
   const bin = path.join(tmp, "paperboat-standin");
   fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 }); // the hub asks for no packages
-  const file = path.join(hub, ".malachite", "reader.toml");
+  const file = path.join(hub, ".paperboat", "reader.toml");
   const { browser, url, close } = await startApp(hub, { tmp, bin });
   try {
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
@@ -147,7 +147,7 @@ test("Settings › Hub › Reader › Margin: the reader's column, 24 px beside 
     assert.deepEqual(await look(), ["760px", "24px", "24px"]);
 
     // the hub's reader.toml wins in the reader: Zen, then Fill
-    fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+    fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
     fs.writeFileSync(file, 'margin = "zen"\n');
     await reader();
     assert.deepEqual(await look(), ["580px", "24px", "24px"]);
@@ -196,7 +196,7 @@ test("Settings › Hub › Reader › Hidden: a folder picked, a glob typed, a c
   );
   const bin = path.join(tmp, "paperboat-standin");
   fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
-  const file = path.join(hub, ".malachite", "reader.toml");
+  const file = path.join(hub, ".paperboat", "reader.toml");
   const { browser, url, close } = await startApp(hub, { tmp, bin });
   try {
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();

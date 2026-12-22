@@ -22,8 +22,8 @@ const FILES: Record<string, string> = {
 
 function fixture(hub: string, hidden: boolean) {
   for (const [f, t] of Object.entries(FILES)) fs.writeFileSync(path.join(hub, f), t);
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  if (hidden) fs.writeFileSync(path.join(hub, ".malachite", "reader.toml"), 'on_this_page = "hidden"\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  if (hidden) fs.writeFileSync(path.join(hub, ".paperboat", "reader.toml"), 'on_this_page = "hidden"\n');
 }
 
 const isHidden = (page: Page) => page.locator(".pb-reader-onpage").evaluate((e) => e.classList.contains("hidden"));
@@ -89,7 +89,7 @@ test("Read mode: on_this_page hides the panel, its bar and key move it, the choi
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await check(ctx, (p) => p.goto(`${url}reader/`).then(() => undefined), "Read mode", process.env.PB_SHOTS);
     // a hub that says nothing opens it shown; a narrow window has no On this page either way
-    fs.rmSync(path.join(hub, ".malachite", "reader.toml"));
+    fs.rmSync(path.join(hub, ".paperboat", "reader.toml"));
     const fresh = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
     await fresh.goto(`${url}reader/`);
     await fresh.locator(".pb-reader-onpage").waitFor();

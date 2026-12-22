@@ -54,13 +54,13 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
   const tmp = tempDir("mlc-viewsmenu-");
   const hub = path.join(tmp, "hub");
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_viewsmenu"\nname = "Harbour lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_viewsmenu"\nname = "Harbour lab"\nschema = 3\n',
     "tide.md": note("Tide tables", "task"),
     "berth.md": note("Berth plan", "task"),
     "ideas.md": note("Mooring ideas", "idea"),
-    ".malachite/views/work.toml": view("Work board", 'kind = "task"'),
-    ".malachite/views/ideas.toml": view("Ideas", 'kind = "idea"'),
-    ".malachite/views/later.toml": view("Later", 'kind = "task"'),
+    ".paperboat/views/work.toml": view("Work board", 'kind = "task"'),
+    ".paperboat/views/ideas.toml": view("Ideas", 'kind = "idea"'),
+    ".paperboat/views/later.toml": view("Later", 'kind = "task"'),
     // a view the move left in views/ (its name is taken in the new place by a view that differs)
     "views/work.toml": view("Work, the old one", 'kind = "task"'),
   });
@@ -74,12 +74,12 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
   try {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const page = await ctx.newPage();
-    await page.goto(`${url}?view=.malachite/views/work.toml`);
+    await page.goto(`${url}?view=.paperboat/views/work.toml`);
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
     await title(page).filter({ hasText: "Work board" }).waitFor();
     // a second window on the same view
     const other = await ctx.newPage();
-    await other.goto(`${url}?view=.malachite/views/work.toml`);
+    await other.goto(`${url}?view=.paperboat/views/work.toml`);
     await other.getByRole("button", { name: "Views", exact: true }).first().click();
     await title(other).filter({ hasText: "Work board" }).waitFor();
 
@@ -98,7 +98,7 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
     await dlg.getByText("Another view is called ideas").waitFor();
     await dlg.getByRole("button", { name: "Rename", exact: true }).click();
     await page.locator(".toast").filter({ hasText: "A view is called ideas already" }).waitFor();
-    assert.ok(exists(hub, ".malachite/views/work.toml"), "a taken name changes nothing");
+    assert.ok(exists(hub, ".paperboat/views/work.toml"), "a taken name changes nothing");
     assert.equal((await title(page).innerText()).trim(), "Work board");
     await page.locator(".toast").getByRole("button", { name: "Dismiss" }).first().click(); // the taken name's, for the picture
     await page.locator(".toast").waitFor({ state: "detached" });
@@ -112,10 +112,10 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
       .getByRole("dialog", { name: "Rename view" })
       .getByRole("button", { name: "Rename", exact: true })
       .click();
-    await waitFor(() => exists(hub, ".malachite/views/harbour-sprint.toml"), "the renamed file");
-    assert.ok(!exists(hub, ".malachite/views/work.toml"));
+    await waitFor(() => exists(hub, ".paperboat/views/harbour-sprint.toml"), "the renamed file");
+    assert.ok(!exists(hub, ".paperboat/views/work.toml"));
     assert.match(
-      fs.readFileSync(path.join(hub, ".malachite/views/harbour-sprint.toml"), "utf8"),
+      fs.readFileSync(path.join(hub, ".paperboat/views/harbour-sprint.toml"), "utf8"),
       /name = "Harbour sprint"/,
     );
     assert.equal(
@@ -125,9 +125,9 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
     );
     await title(page).filter({ hasText: "Harbour sprint" }).waitFor();
     await title(other).filter({ hasText: "Harbour sprint" }).waitFor();
-    await waitFor(() => address(page).includes("view=.malachite/views/harbour-sprint.toml"), "the address");
+    await waitFor(() => address(page).includes("view=.paperboat/views/harbour-sprint.toml"), "the address");
     await waitFor(
-      () => address(other).includes("view=.malachite/views/harbour-sprint.toml"),
+      () => address(other).includes("view=.paperboat/views/harbour-sprint.toml"),
       "the other window's address",
     );
     assert.equal(await page.locator(".toast").filter({ hasText: "isn't there" }).count(), 0, "no view is lost");
@@ -142,7 +142,7 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
       .locator('[role^="menuitem"]', { hasText: /^kind$/ })
       .click();
     await waitFor(
-      () => /group = "kind"/.test(fs.readFileSync(path.join(hub, ".malachite/views/harbour-sprint.toml"), "utf8")),
+      () => /group = "kind"/.test(fs.readFileSync(path.join(hub, ".paperboat/views/harbour-sprint.toml"), "utf8")),
       "the grouping, written",
     );
     // Undo, from the toast: the old name and file are back, and the change after the rename is kept
@@ -152,12 +152,12 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
       .getByRole("button", { name: "Undo" })
       .click();
     await waitFor(
-      () => exists(hub, ".malachite/views/work.toml") && !exists(hub, ".malachite/views/harbour-sprint.toml"),
+      () => exists(hub, ".paperboat/views/work.toml") && !exists(hub, ".paperboat/views/harbour-sprint.toml"),
       "the undo",
     );
     await title(page).filter({ hasText: "Work board" }).waitFor();
     await title(other).filter({ hasText: "Work board" }).waitFor();
-    const undone = fs.readFileSync(path.join(hub, ".malachite/views/work.toml"), "utf8");
+    const undone = fs.readFileSync(path.join(hub, ".paperboat/views/work.toml"), "utf8");
     assert.match(undone, /name = "Work board"/);
     assert.match(undone, /group = "kind"/, "the grouping set after the rename is still there after its undo");
     assert.match(undone, /kind = "task"/, "and the filter");
@@ -165,11 +165,11 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
     // Delete: no question; it goes to the hub's trash, and another view is shown (here and in the other window)
     await actions(page, "Work board").click();
     await page.getByRole("menu", { name: "View actions" }).getByRole("menuitem", { name: "Delete" }).click();
-    await waitFor(() => !exists(hub, ".malachite/views/work.toml"), "the deleted file");
+    await waitFor(() => !exists(hub, ".paperboat/views/work.toml"), "the deleted file");
     const trashed = (await (await fetch(`${url}api/trash`)).json()) as { id: string; path: string }[];
     assert.deepEqual(
       trashed.map((t) => t.path),
-      [".malachite/views/work.toml"],
+      [".paperboat/views/work.toml"],
       "in the hub's trash, from where it was",
     );
     await title(page).filter({ hasText: "Work, the old one" }).waitFor(); // the one after it in the list
@@ -182,19 +182,19 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
       .filter({ hasText: "Deleted the view Work board" })
       .getByRole("button", { name: "Undo" })
       .click();
-    await waitFor(() => exists(hub, ".malachite/views/work.toml"), "the restored file");
+    await waitFor(() => exists(hub, ".paperboat/views/work.toml"), "the restored file");
     await title(page).filter({ hasText: "Work board" }).waitFor();
     assert.equal(((await (await fetch(`${url}api/trash`)).json()) as unknown[]).length, 0);
 
     // deleted again, and restored from the trash (what Trash's Restore calls): the view is listed again
     await actions(page, "Work board").click();
     await page.getByRole("menu", { name: "View actions" }).getByRole("menuitem", { name: "Delete" }).click();
-    await waitFor(() => !exists(hub, ".malachite/views/work.toml"), "deleted again");
+    await waitFor(() => !exists(hub, ".paperboat/views/work.toml"), "deleted again");
     const [t] = (await (await fetch(`${url}api/trash`)).json()) as { id: string }[];
     assert.equal((await post("trash/restore", { id: t.id })).status, 200);
     await waitFor(async () => (await names(page)).includes("Work board"), "listed after Restore");
 
-    // a view still in views/: renamed, it goes to .malachite/views under its new name (its file is not the other's)
+    // a view still in views/: renamed, it goes to .paperboat/views under its new name (its file is not the other's)
     await page.goto(`${url}?view=views/work.toml`);
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
     await title(page).filter({ hasText: "Work, the old one" }).waitFor();
@@ -206,12 +206,12 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
       .getByRole("button", { name: "Rename", exact: true })
       .click();
     await waitFor(
-      () => exists(hub, ".malachite/views/work-before.toml") && !exists(hub, "views/work.toml"),
+      () => exists(hub, ".paperboat/views/work-before.toml") && !exists(hub, "views/work.toml"),
       "moved by the rename",
     );
     await title(page).filter({ hasText: "Work, before" }).waitFor();
-    // and one deleted from views/ goes back there (one that stays: another view of its name is in .malachite/views)
-    fs.writeFileSync(path.join(hub, ".malachite/views/stay.toml"), view("Stays, the new one", 'kind = "idea"'));
+    // and one deleted from views/ goes back there (one that stays: another view of its name is in .paperboat/views)
+    fs.writeFileSync(path.join(hub, ".paperboat/views/stay.toml"), view("Stays, the new one", 'kind = "idea"'));
     fs.mkdirSync(path.join(hub, "views"), { recursive: true });
     fs.writeFileSync(path.join(hub, "views/stay.toml"), view("Stays in views", 'kind = "idea"'));
     await waitFor(async () => (await names(page)).includes("Stays in views"), "a view written in views/");
@@ -229,16 +229,16 @@ test("rename and delete a view: the menu, the file, the trash, Undo, a second wi
     assert.ok(exists(hub, "views/stay.toml"), "back in views/");
 
     // the other files stay out of reach: Files' own trash and move still refuse the views
-    assert.equal((await post("trash", { path: ".malachite/views/ideas.toml" })).status, 403);
-    assert.equal((await post("move", { from: ".malachite/views/ideas.toml", to: "ideas.toml" })).status, 403);
-    assert.ok(exists(hub, ".malachite/views/ideas.toml"));
+    assert.equal((await post("trash", { path: ".paperboat/views/ideas.toml" })).status, 403);
+    assert.equal((await post("move", { from: ".paperboat/views/ideas.toml", to: "ideas.toml" })).status, 403);
+    assert.ok(exists(hub, ".paperboat/views/ideas.toml"));
     // and the views' own routes take views only
-    assert.equal((await post("view/trash", { path: ".malachite/hub.toml" })).status, 400);
+    assert.equal((await post("view/trash", { path: ".paperboat/hub.toml" })).status, 400);
     assert.equal(
-      (await post("view/rename", { from: ".malachite/views/ideas.toml", to: ".malachite/hub.toml", name: "x" })).status,
+      (await post("view/rename", { from: ".paperboat/views/ideas.toml", to: ".paperboat/hub.toml", name: "x" })).status,
       400,
     );
-    assert.match(fs.readFileSync(path.join(hub, ".malachite/hub.toml"), "utf8"), /h_viewsmenu/);
+    assert.match(fs.readFileSync(path.join(hub, ".paperboat/hub.toml"), "utf8"), /h_viewsmenu/);
   } finally {
     await close();
   }
@@ -249,7 +249,7 @@ test("an example (read-only) offers neither Rename nor Delete", { skip, timeout:
   const ex = path.join(tmp, "examples", "malachite", "lab");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Lab"\n',
-    ".malachite/hub.toml": 'id = "h_viewsmenuex"\nname = "lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_viewsmenuex"\nname = "lab"\nschema = 3\n',
     "a.md": note("A", "task"),
     "views/board.toml": view("Tank board", 'kind = "task"'),
   });
@@ -267,7 +267,7 @@ test("an example (read-only) offers neither Rename nor Delete", { skip, timeout:
     // and the server refuses them anyway
     for (const [route, body] of [
       ["view/trash", { path: "views/board.toml" }],
-      ["view/rename", { from: "views/board.toml", to: ".malachite/views/x.toml", name: "x" }],
+      ["view/rename", { from: "views/board.toml", to: ".paperboat/views/x.toml", name: "x" }],
     ] as const) {
       const r = await fetch(`${url}api/${route}`, {
         method: "POST",
@@ -289,15 +289,15 @@ test("Edit › Undo and Ctrl Z reach a view's rename and delete on the Views pag
   const tmp = tempDir("mlc-viewsundo-");
   const hub = path.join(tmp, "hub");
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_viewsundo"\nname = "Harbour lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_viewsundo"\nname = "Harbour lab"\nschema = 3\n',
     "tide.md": note("Tide tables", "task"),
-    ".malachite/views/work.toml": view("Work board", 'kind = "task"'),
-    ".malachite/views/later.toml": view("Later", 'kind = "task"'),
+    ".paperboat/views/work.toml": view("Work board", 'kind = "task"'),
+    ".paperboat/views/later.toml": view("Later", 'kind = "task"'),
   });
   const { browser, url, close } = await startApp(hub, { tmp });
   try {
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
-    await page.goto(`${url}?view=.malachite/views/work.toml`);
+    await page.goto(`${url}?view=.paperboat/views/work.toml`);
     await page.getByRole("button", { name: "Views", exact: true }).first().click();
     await title(page).filter({ hasText: "Work board" }).waitFor();
     const rename = async (to: string) => {
@@ -315,20 +315,20 @@ test("Edit › Undo and Ctrl Z reach a view's rename and delete on the Views pag
     };
 
     await rename("Sprint");
-    await waitFor(() => exists(hub, ".malachite/views/sprint.toml"), "the renamed file");
+    await waitFor(() => exists(hub, ".paperboat/views/sprint.toml"), "the renamed file");
     await page.locator(".toast").getByRole("button", { name: "Dismiss" }).first().click();
     // focus is on the page, not the Files tree: Edit says what it would undo
     await editItem(/Undo rename of view/);
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+z");
     await waitFor(
-      () => exists(hub, ".malachite/views/work.toml") && !exists(hub, ".malachite/views/sprint.toml"),
+      () => exists(hub, ".paperboat/views/work.toml") && !exists(hub, ".paperboat/views/sprint.toml"),
       "Ctrl Z",
     );
     await title(page).filter({ hasText: "Work board" }).waitFor();
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await waitFor(
-      () => exists(hub, ".malachite/views/sprint.toml") && !exists(hub, ".malachite/views/work.toml"),
+      () => exists(hub, ".paperboat/views/sprint.toml") && !exists(hub, ".paperboat/views/work.toml"),
       "Ctrl Shift Z",
     );
     await title(page).filter({ hasText: "Sprint" }).waitFor();
@@ -336,28 +336,28 @@ test("Edit › Undo and Ctrl Z reach a view's rename and delete on the Views pag
     // a delete too
     await actions(page, "Sprint").click();
     await page.getByRole("menu", { name: "View actions" }).getByRole("menuitem", { name: "Delete" }).click();
-    await waitFor(() => !exists(hub, ".malachite/views/sprint.toml"), "the deleted file");
+    await waitFor(() => !exists(hub, ".paperboat/views/sprint.toml"), "the deleted file");
     await editItem(/Undo delete of view/);
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+z");
-    await waitFor(() => exists(hub, ".malachite/views/sprint.toml"), "Ctrl Z after a delete");
+    await waitFor(() => exists(hub, ".paperboat/views/sprint.toml"), "Ctrl Z after a delete");
     await title(page).filter({ hasText: "Sprint" }).waitFor();
 
     // a 300-character name: the view keeps it, the file's name is short, no raw error
     const long = "Q".repeat(300);
     await rename(long);
     await waitFor(
-      () => fs.readdirSync(path.join(hub, ".malachite/views")).some((f) => f.startsWith("q") && f.length < 120),
+      () => fs.readdirSync(path.join(hub, ".paperboat/views")).some((f) => f.startsWith("q") && f.length < 120),
       "the long name's file",
     );
-    const files = fs.readdirSync(path.join(hub, ".malachite/views"));
+    const files = fs.readdirSync(path.join(hub, ".paperboat/views"));
     assert.ok(
       files.every((f) => Buffer.byteLength(f) < 255),
       files.join(),
     );
     const mine = files.find((f) => f.startsWith("q"));
     assert.ok(mine);
-    assert.match(fs.readFileSync(path.join(hub, ".malachite/views", mine), "utf8"), new RegExp(`name = "${long}"`));
+    assert.match(fs.readFileSync(path.join(hub, ".paperboat/views", mine), "utf8"), new RegExp(`name = "${long}"`));
     assert.equal(
       await page
         .locator(".toast")

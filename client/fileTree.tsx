@@ -81,7 +81,7 @@ export function useFileTree(o: FileTreeOf) {
   act.current = actions;
   const fix = useRef(o.fixes);
   fix.current = o.fixes;
-  // a .malachite row never drags (the kit's rows all drag or none do)
+  // a .paperboat row never drags (the kit's rows all drag or none do)
   const noOwnDrag = (e: React.DragEvent) => {
     if (own((e.target as HTMLElement).closest?.(".file-row")?.getAttribute("data-path"))) e.preventDefault();
   };

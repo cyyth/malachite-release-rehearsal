@@ -25,8 +25,8 @@ test("preview tabs: a click looks, the next look takes its place, a double click
 }, async () => {
   const tmp = tempDir("malachite-preview-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_preview"\nname = "preview"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_preview"\nname = "preview"\nschema = 3\n');
   for (const n of ["a", "b", "c", "d", "e"])
     fs.writeFileSync(path.join(hub, `${n}.md`), `# Note ${n}\n\nThe words of ${n}.\n`);
 

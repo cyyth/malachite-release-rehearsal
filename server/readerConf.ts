@@ -1,4 +1,4 @@
-// How Malachite reader shows a hub: `.malachite/reader.toml`, seven keys (title, icon, start, other_pages, margin, on_this_page, hidden),
+// How Malachite reader shows a hub: `.paperboat/reader.toml`, seven keys (title, icon, start, other_pages, margin, on_this_page, hidden),
 // set from Settings › Hub › Reader or `paperboat hub config`, never by hand. A hub without the file reads with the
 // defaults; a key that is wrong reads as its default, and `wrong` says why (the pane shows it). Read and changed with
 // the TOML subset hubToml.ts uses: top-level `key = "value"` lines, each changed in its place, so the rest of the file
@@ -49,7 +49,7 @@ export const readerMargin = (value: unknown): ReaderConf["margin"] =>
 const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const HEAD = "# How Malachite reader shows this hub. Set from Settings › Hub › Reader or `paperboat hub config`.";
 
-export const readerFile = (root: string) => path.join(root, ".malachite", "reader.toml");
+export const readerFile = (root: string) => path.join(root, ".paperboat", "reader.toml");
 
 type Line = { line: number; last: number; key: string; prefix: string; value: string; rest: string };
 const KEY = /^(\s*(?:"([\w-]+)"|([\w-]+))\s*=\s*)(.*)$/;
@@ -327,7 +327,7 @@ function inHub(hub: Hub, rel: string): string | null {
   try {
     const abs = hub.resolve(rel),
       r = hub.rel(abs);
-    return r === ".malachite" || r.startsWith(".malachite/") ? null : abs;
+    return r === ".paperboat" || r.startsWith(".paperboat/") ? null : abs;
   } catch {
     return null;
   }

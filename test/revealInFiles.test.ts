@@ -11,8 +11,8 @@ import { standInCli } from "./standIn.ts";
 
 function hub(tmp: string) {
   const dir = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_reveal"\nname = "reveal"\nschema = 3\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_reveal"\nname = "reveal"\nschema = 3\n');
   fs.mkdirSync(path.join(dir, "notes/deep"), { recursive: true });
   fs.mkdirSync(path.join(dir, "site"), { recursive: true });
   fs.writeFileSync(path.join(dir, "notes/deep/inner.md"), "# Inner\n\nThe words of inner.\n");
@@ -88,7 +88,7 @@ test("an .html file offers the browser: the bar above its source, the menu, and 
     await page.keyboard.press("Escape");
     await row("top").click({ button: "right" });
     assert.equal(await page.getByRole("menuitem", { name: "Open in browser" }).count(), 0);
-    assert.equal((await fetch(`${url}page/.malachite/hub.toml`)).status, 404, "never the hub's own files");
+    assert.equal((await fetch(`${url}page/.paperboat/hub.toml`)).status, 404, "never the hub's own files");
   } finally {
     await close();
   }

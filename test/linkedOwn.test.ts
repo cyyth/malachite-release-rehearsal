@@ -1,4 +1,4 @@
-// A hub whose .malachite is a link is not opened (malachite#545): it says why in plain words, and nothing is written
+// A hub whose .paperboat is a link is not opened (malachite#545): it says why in plain words, and nothing is written
 // in the hub or where the link leads. Not on Windows, where a plain link takes a right of its own.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,13 +11,13 @@ import { makeHub, tempDir } from "./browser.ts";
 
 const skip = process.platform === "win32" ? "no plain links" : false;
 
-test("a hub whose .malachite is a link is not opened, and nothing is written", { skip }, async () => {
+test("a hub whose .paperboat is a link is not opened, and nothing is written", { skip }, async () => {
   const tmp = tempDir("mlc-own-"),
     first = makeHub(path.join(tmp, "first"), { id: "h_first", name: "First" }),
     linked = makeHub(path.join(tmp, "linked"), { id: "h_linked", name: "Linked" });
   fs.writeFileSync(path.join(linked, "a.md"), "# A\n");
-  fs.renameSync(path.join(linked, ".malachite"), path.join(tmp, "elsewhere"));
-  fs.symlinkSync("../elsewhere", path.join(linked, ".malachite"));
+  fs.renameSync(path.join(linked, ".paperboat"), path.join(tmp, "elsewhere"));
+  fs.symlinkSync("../elsewhere", path.join(linked, ".paperboat"));
   const all = () =>
     [linked, path.join(tmp, "elsewhere")].flatMap((dir) =>
       fs
@@ -26,7 +26,7 @@ test("a hub whose .malachite is a link is not opened, and nothing is written", {
         .sort(),
     );
   const before = all(),
-    refusal = `${path.join(fs.realpathSync(linked), ".malachite")} is a link, not a folder: Malachite didn't open the hub and wrote nothing`;
+    refusal = `${path.join(fs.realpathSync(linked), ".paperboat")} is a link, not a folder: Malachite didn't open the hub and wrote nothing`;
   const home = process.env.PAPERBOAT_HOME;
   process.env.PAPERBOAT_HOME = path.join(tmp, "home");
   const { server } = serve(first, 0, new Control(path.join(tmp, "none.sock"), false));

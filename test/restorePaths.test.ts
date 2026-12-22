@@ -85,8 +85,8 @@ function withVersions(
       const now = () => git(["commit-tree", tree([nest("a.md", "now\n")]), "-p", ids.at(-1) as string, "-m", "now"]);
       const last = newest ? (ids.at(-1) as string) : now();
       git(["update-ref", "refs/heads/main", last]);
-      fs.mkdirSync(path.join(hub, ".malachite", "history"), { recursive: true });
-      git(["bundle", "create", "-q", path.join(hub, ".malachite", "history", "other.bundle"), "main"]);
+      fs.mkdirSync(path.join(hub, ".paperboat", "history"), { recursive: true });
+      git(["bundle", "create", "-q", path.join(hub, ".paperboat", "history", "other.bundle"), "main"]);
       history = new History(new Hub(hub));
       assert.deepEqual(history.merge(), ["other"]);
     }
@@ -101,7 +101,7 @@ function withVersions(
 function held(dir: string, under = ""): string[] {
   return fs
     .readdirSync(path.join(dir, under), { withFileTypes: true })
-    .filter((d) => under || d.name !== ".malachite")
+    .filter((d) => under || d.name !== ".paperboat")
     .flatMap((d) => {
       const rel = under ? `${under}/${d.name}` : d.name,
         abs = path.join(dir, rel);
@@ -128,9 +128,9 @@ const UNSAFE: [string, (git: Plumbing) => Entry][] = [
   [".. with a character macOS ignores", (g) => g.nest("sub/.\u200c./x")],
   [
     "a link in Malachite's own folder",
-    (g) => ({ mode: "40000", name: ".malachite", sha: g.tree([g.nest("trash", "../../outside", "120000")]) }),
+    (g) => ({ mode: "40000", name: ".paperboat", sha: g.tree([g.nest("trash", "../../outside", "120000")]) }),
   ],
-  ["Malachite's own folder as a link", (g) => g.nest(".Malachite", "../outside", "120000")],
+  ["Malachite's own folder as a link", (g) => g.nest(".Paperboat", "../outside", "120000")],
 ];
 
 /** Names only Windows reads as another: refused there, ordinary files anywhere else. */

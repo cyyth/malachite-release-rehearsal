@@ -46,10 +46,10 @@ function rig(
   const fenced = cells.map(([l, c]) => `\`\`\`${l}\n${c}\n\`\`\`\n`).join("\n");
   if (o.example) {
     // an example opened where it is, as `paperboat example open` starts the server: nothing is written in it
-    fs.mkdirSync(path.join(dir, "hub", ".malachite"));
+    fs.mkdirSync(path.join(dir, "hub", ".paperboat"));
     fs.writeFileSync(path.join(dir, "hub", "example.toml"), 'app = "malachite"\nname = "Lab"\n');
     fs.writeFileSync(
-      path.join(dir, "hub", ".malachite", "hub.toml"),
+      path.join(dir, "hub", ".paperboat", "hub.toml"),
       'id = "h_sessionsex"\nname = "lab"\nschema = 3\n',
     );
     fs.writeFileSync(path.join(dir, "hub", "Cells.md"), `# Cells\n\n${fenced}`);
@@ -141,8 +141,8 @@ test("a hub's Manifest is installed, read-only, before its first Julia session (
 });
 
 // The owner, 2026-12-08 ("Yes, like Julix"): a cell writes into the hub the user opened, beside its note; never into
-// the hub's own .malachite; an example stays read-only.
-test("a cell's session may write the hub the user opened, but not its .malachite; an example's may write nothing", async () => {
+// the hub's own .paperboat; an example stays read-only.
+test("a cell's session may write the hub the user opened, but not its .paperboat; an example's may write nothing", async () => {
   for (const example of [false, true]) {
     const r = rig(
       [
@@ -167,7 +167,7 @@ test("a cell's session may write the hub the user opened, but not its .malachite
           assert.equal(a.readonly_paths, undefined);
         } else {
           assert.deepEqual(a.policy, { writable_project: true }, JSON.stringify(a));
-          assert.deepEqual(a.readonly_paths, [".malachite"], "the hub's own folder stays read-only");
+          assert.deepEqual(a.readonly_paths, [".paperboat"], "the hub's own folder stays read-only");
           assert.equal(a.readonly, undefined);
         }
       }
@@ -177,9 +177,9 @@ test("a cell's session may write the hub the user opened, but not its .malachite
   }
 });
 
-// paperboatd didn't keep .malachite (a container started before it was there): the writable lease is let go and the
+// paperboatd didn't keep .paperboat (a container started before it was there): the writable lease is let go and the
 // hub is read-only to that session, and a write it refuses says why, once.
-test("a lease that doesn't keep .malachite is let go for a read-only one", async () => {
+test("a lease that doesn't keep .paperboat is let go for a read-only one", async () => {
   const r = rig(
     [
       ["python", "write 1"],
@@ -212,7 +212,7 @@ test("a lease that doesn't keep .malachite is let go for a read-only one", async
         .map((o) => (o as { text: string }).text)
         .join(""),
     );
-    assert.match(said[0], /read-only to cells: paperboatd couldn't keep its \.malachite folder safe/);
+    assert.match(said[0], /read-only to cells: paperboatd couldn't keep its \.paperboat folder safe/);
     assert.equal(said[0].trim().split("\n").length, 1, "one line");
     assert.equal(said[1], "", "once a session");
     assert.match((runs[0].outputs.at(-1) as any).error.message, /Read-only file system/);
@@ -524,7 +524,7 @@ test("a run's output is saved and cleared in the hub", { skip: process.platform 
     const runs = r.s.runAll(r.p);
     await until(() => runs.every(settled));
     // the outputs' folder moved beside the hub while it is open, a link left in its place
-    const at = path.join(r.hub.root, ".malachite", "out"),
+    const at = path.join(r.hub.root, ".paperboat", "out"),
       out = path.join(r.dir, "beside");
     fs.renameSync(at, out);
     fs.symlinkSync(out, at);

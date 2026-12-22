@@ -80,7 +80,7 @@ export function OtherPages(o: OtherPagesProps) {
         </Panel>
       )}
       {page === "log" && (
-        <Panel help={HELP.log} name="Activity log" showName={false} count={`${log.length} events · .malachite/log`}>
+        <Panel help={HELP.log} name="Activity log" showName={false} count={`${log.length} events · .paperboat/log`}>
           <div className="lev big">
             {log.map((e, i) => (
               <Ev key={i} e={e} path />

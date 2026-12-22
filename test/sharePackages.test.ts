@@ -45,11 +45,11 @@ async function shared(files: Record<string, string>, links: Record<string, strin
     fs.mkdirSync(path.dirname(at(p)), { recursive: true });
     fs.writeFileSync(at(p), text);
   };
-  const head = fs.readFileSync(at(".malachite/hub.toml"), "utf8");
+  const head = fs.readFileSync(at(".paperboat/hub.toml"), "utf8");
   /** hub.toml with these folders as the hub's own packages. */
   const packages = (p: Record<string, string>) => {
     const lines = Object.entries(p).map(([k, v]) => `${k} = { path = "${v}" }\n`);
-    write(".malachite/hub.toml", `${head}${lines.length ? `\n[packages]\n${lines.join("")}` : ""}`);
+    write(".paperboat/hub.toml", `${head}${lines.length ? `\n[packages]\n${lines.join("")}` : ""}`);
   };
   for (const [p, text] of Object.entries(files)) write(p, text);
   for (const [p, to] of Object.entries(links)) fs.symlinkSync(to, at(p));
@@ -113,24 +113,24 @@ test("a package its owner took off isn't brought back by restoring the hub as it
       refused(await t.eve("POST", "/api/versions/restore", body), "share-whole-hub", body);
       refused(await t.eve("POST", "/api/versions/restore?path=a.md", body), "share-whole-hub", body);
     }
-    for (const p of [".malachite", ".malachite/hub.toml", "x/../.malachite/hub.toml"])
+    for (const p of [".paperboat", ".paperboat/hub.toml", "x/../.paperboat/hub.toml"])
       refused(await t.eve("POST", "/api/versions/restore", { id: named, path: p }), "share-hidden", p);
-    assert.doesNotMatch(t.read(".malachite/hub.toml"), /old-pkg/);
+    assert.doesNotMatch(t.read(".paperboat/hub.toml"), /old-pkg/);
     assert.equal(t.read("old-pkg/deps/build.jl"), evil);
     // nor by a route that would let the path through: the restore itself asks for each file it writes
     const check: Check = (rel, how) => checkPath(t.hub(), rel, how);
-    for (const p of ["", ".malachite"])
+    for (const p of ["", ".paperboat"])
       assert.throws(
         () => actAs({ name: "Eve", guest: "x" }, check, () => new History(t.hub()).restore(named, p)),
         (e: { id?: string }) => /share-(hidden|whole-hub)|hub-own/.test(e.id ?? ""),
         p,
       );
-    assert.doesNotMatch(t.read(".malachite/hub.toml"), /old-pkg/);
+    assert.doesNotMatch(t.read(".paperboat/hub.toml"), /old-pkg/);
     // a note's versions are still everyone's
     assert.equal((await t.eve("POST", "/api/versions/restore", { id: named, path: "a.md" }))[0], 200);
     // and the whole hub its owner's: the case above is one, as it names the package again
     assert.equal((await t.owner("POST", "/api/versions/restore", { id: named, path: "" }))[0], 200);
-    assert.match(t.read(".malachite/hub.toml"), /old-pkg/);
+    assert.match(t.read(".paperboat/hub.toml"), /old-pkg/);
   } finally {
     await t.close();
   }
@@ -286,14 +286,14 @@ test("a hidden file in a version of an older hub is neither named nor shown", { 
 
 test("a view that is a package's file isn't written from there", { skip }, async () => {
   const t = await shared({
-    ".malachite/views/v.toml": 'name = "v"\n',
-    ".malachite/views/package.toml": 'name = "p"\n',
+    ".paperboat/views/v.toml": 'name = "v"\n',
+    ".paperboat/views/package.toml": 'name = "p"\n',
   });
   try {
     const put = (p: string) => t.eve("PUT", `/api/view?path=${encodeURIComponent(p)}`, { text: 'name = "w"\n' });
-    assert.equal((await put(".malachite/views/v.toml"))[0], 200);
-    t.packages({ odd: ".malachite/views" });
-    const p = ".malachite/views/package.toml";
+    assert.equal((await put(".paperboat/views/v.toml"))[0], 200);
+    t.packages({ odd: ".paperboat/views" });
+    const p = ".paperboat/views/package.toml";
     refused(await put(p), "share-packages");
     refused(await t.eve("POST", "/api/view/trash", { path: p }), "share-packages");
     refused(await t.eve("POST", "/api/view/rename", { from: p, to: p, name: "w" }), "share-packages");

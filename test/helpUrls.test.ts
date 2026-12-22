@@ -25,7 +25,7 @@ const esc = (s: string) =>
 function julixDocs(dir: string) {
   const kinds = [...new Set(IDS.map((e) => e.kind))];
   const files: Record<string, string> = {
-    ".malachite/hub.toml": 'id = "h_julixdocs"\nname = "Julix"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_julixdocs"\nname = "Julix"\nschema = 3\n',
     "index.md": `# Julix\n\n\`\`\`toctree\n${kinds.map((k) => `[[guides/${k}]]`).join("\n")}\n[[guides/run-code]]\n\`\`\`\n`,
     "guides/run-code.md": "# Run code\n\nA note that replaces guides/run-code.rst.\n",
   };
@@ -111,8 +111,8 @@ test("Julix 0.3.0's help ids: a help page for each, landing on a page and headin
 test("a help id that isn't a help id's shape gets no help page, and fails the check", { skip }, async () => {
   const tmp = tempDir("malachite-help-");
   const root = path.join(tmp, "docs");
-  fs.mkdirSync(path.join(root, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), 'id = "h_badhelp"\nname = "Bad"\nschema = 3\n');
+  fs.mkdirSync(path.join(root, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), 'id = "h_badhelp"\nname = "Bad"\nschema = 3\n');
   fs.writeFileSync(path.join(root, "index.md"), '---\nhelp: ["../../escape", rig.page.start]\n---\n# Start\n');
   const out = path.join(tmp, "site");
   const r = await siteOf(root, out, "/no-dist");
@@ -187,8 +187,8 @@ test("a kit message the app lists in its messages file is a page of the export i
 test("a help page is titled after its heading, not the page it points into", { skip }, async () => {
   const tmp = tempDir("malachite-help-title-");
   const root = path.join(tmp, "docs");
-  fs.mkdirSync(path.join(root, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), 'id = "h_helptitle"\nname = "Rig docs"\nschema = 3\n');
+  fs.mkdirSync(path.join(root, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), 'id = "h_helptitle"\nname = "Rig docs"\nschema = 3\n');
   fs.writeFileSync(
     path.join(root, "index.md"),
     '---\nhelp: ["rig.dialog.run#Run it", rig.page.start]\n---\n# The guide\n\n## Run it\n\nGo.\n',

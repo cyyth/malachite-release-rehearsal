@@ -27,7 +27,7 @@ export type Entry = {
   size?: number;
   mtime?: number;
   minor?: true;
-  /** A folder's own icon, an emoji (`.malachite/icons.toml`, paperboat-ui#358). */
+  /** A folder's own icon, an emoji (`.paperboat/icons.toml`, paperboat-ui#358). */
   icon?: string;
   children?: Entry[];
 };
@@ -113,7 +113,7 @@ export type StationInfo = {
 /** A package made from hub files: where it was written, and that folder as the page shows it. */
 export type Made = { name: string; version: string; folder: string; shown: string };
 
-/** A key of `.malachite/reader.toml`, how Malachite reader shows the hub. */
+/** A key of `.paperboat/reader.toml`, how Malachite reader shows the hub. */
 export type ReaderKey = "title" | "icon" | "start" | "other_pages" | "margin" | "on_this_page" | "hidden";
 /** The hub's reader settings (`GET /api/reader/conf`, server/readerConf.ts). */
 export type ReaderConf = {
@@ -164,6 +164,6 @@ export type VersionDiffResponse = {
   files: VersionDiffFile[];
 };
 
-/** A view file (the Views page's, `.malachite/views/<name>.toml`, or `views/<name>.toml` where one is still): its
+/** A view file (the Views page's, `.paperboat/views/<name>.toml`, or `views/<name>.toml` where one is still): its
  *  hub-relative path, when it changed and its text. */
 export type ViewFile = { path: string; mtime: number; text: string };

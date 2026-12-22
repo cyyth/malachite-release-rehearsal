@@ -33,8 +33,8 @@ process.env.XDG_CONFIG_HOME = tmp("hubrm-cfg-");
 
 test("remove a hub: what only it brought is offered; the removal forgets it, untrusts it, removes what was ticked", async () => {
   const dir = tmp("hubrm-hub-");
-  fs.mkdirSync(path.join(dir, ".malachite"));
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_rm"\nname = "Pump study"\nschema = 3\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"));
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_rm"\nname = "Pump study"\nschema = 3\n');
   // recorded from this hub's folder, and one from a copy of it elsewhere that claims the same id: never offered
   fs.writeFileSync(
     bin,

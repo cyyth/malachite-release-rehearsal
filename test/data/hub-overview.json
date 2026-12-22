@@ -1,0 +1,537 @@
+{
+  "about": "One small hub, Furuta Lab, and what its overview must say: the contract of `paperboat hub show --json` (src/cli/hub.cpp), of @paperboat/client's readHubOverviewFallback and of Malachite's overview (server/overview.ts), which all three keep. A test builds the tree under a new folder (a file is `size` bytes of x, or its `text`; `bulk` is `count` files `<dir>/f<000>.<ext>`, each `stepSeconds` after the one before; a date is `mtime`, to a quarter of a second so every language sets it exactly; `mtimeFromNowSeconds` is that far from the clock at the start, whole seconds; `mtimeSeconds` is a time in seconds to try first, and `fallbackMtime` the date to use when the file system will not keep it; a `links` entry is a symbolic link to `to`, a folder of `unreadable` is made unreadable once the files are in it, and left out of the tree when the user reads it anyway, as root does). It asks for the overview with each `limits` entry's `ask` (none for null) and compares `files`, `bytes`, `holds`, `fileTypes` and `recent` with `expected` (a `modifiedAt` of {fromNowSeconds} is the clock's start plus that). No two paths differ by case alone, so the tree builds on a case-insensitive file system (macOS); the one name that isn't ASCII is in NFC and holds no letter that has another spelling. Written once, copied unchanged between the repositories.",
+  "rules": [
+    "Only a person's own files count, once each: regular files; a link to a file or a folder is neither followed nor counted.",
+    "Left out of files, bytes, fileTypes, holds and recent: names starting with a dot (.paperboat/ with the history and the trash, .git, .DS_Store); node_modules and deps folders at any depth (a file called deps is a file); names ending .tmp as typed (Draft.TMP is a file); what the hub's ignore names; what the hub treats as minor (Malachite's NOT_IMPORTANT list: Julia's Project.toml, Manifest.toml, JuliaProject.toml and JuliaManifest.toml, station.toml, descriptor.toml, example.toml and its goldens, package-lock.json, *.lock, build/ and out/ and __pycache__/ at any depth, *.pyc, and views/*.toml from before views moved).",
+    "A folder below the root that can't be read is left out, never an error.",
+    "Five categories, each file in one, the first that fits (case does not matter): Runs (inside a folder called runs, at any depth, or .pbr), Notes (.md), Models (.mo .psf .pst .pss), Media (images, video and sound), Others. fileTypes counts them.",
+    "holds is the totals line from before the categories: notes the files whose name ends .md (as typed, whatever their category), runs the distinct entries straight under runs/ at the root (a folder with 30 files is one run), models the files ending .mo .psf or .pst (as typed), files and bytes the overview's own. It has no other key.",
+    "recent: one row a file, the newest first (by the time as the file system has it, then by path in code unit order), with its path, category, modifiedAt (UTC, to the millisecond, as Date#toISOString) and size; 20 rows without a limit, at least 1 and at most 100 with one.",
+    "A file whose date is no date (past what a JavaScript Date holds) or lies more than one hour ahead of the clock is counted in every total and never listed in recent; up to an hour ahead is clock skew, and is listed as it is."
+  ],
+  "hub": {
+    "toml": "id = \"h_furuta\"\nname = \"Furuta Lab\"\nauthor = \"Mara\"\ncreated = \"2026-11-02T09:00:00Z\"\nkeep = \"1y\"\nignore = \"scratch/ *.old /lab/scratch-?? data/**/cache/\"\nschema = 3\n"
+  },
+  "files": [
+    {
+      "path": "notes/index.md",
+      "size": 120,
+      "mtime": "2026-11-20T09:30:00.000Z"
+    },
+    {
+      "path": "notes/pendulum.md",
+      "size": 340,
+      "mtime": "2026-11-28T08:15:30.250Z"
+    },
+    {
+      "path": "notes/Étude – 日本語.md",
+      "size": 41,
+      "mtime": "2026-08-31T12:00:00.250Z"
+    },
+    {
+      "path": "Readme.MD",
+      "size": 80,
+      "mtime": "2026-11-10T12:00:00.000Z"
+    },
+    {
+      "path": "notes/a-tie.md",
+      "size": 10,
+      "mtime": "2026-11-15T10:00:00.500Z"
+    },
+    {
+      "path": "notes/b-tie.md",
+      "size": 20,
+      "mtime": "2026-11-15T10:00:00.500Z"
+    },
+    {
+      "path": "lab/scratch-1/b.md",
+      "size": 25,
+      "mtime": "2026-11-04T09:00:00.000Z"
+    },
+    {
+      "path": "models/furuta.mo",
+      "size": 900,
+      "mtime": "2026-11-18T16:00:00.000Z"
+    },
+    {
+      "path": "models/swing-up.psf",
+      "size": 2048,
+      "mtime": "2026-11-19T10:00:00.000Z"
+    },
+    {
+      "path": "stations/hill.PST",
+      "size": 4096,
+      "mtime": "2026-11-17T11:00:00.000Z"
+    },
+    {
+      "path": "models/spec.pss",
+      "size": 64,
+      "mtime": "2026-11-16T07:45:00.750Z"
+    },
+    {
+      "path": "runs/step-1/out.csv",
+      "size": 300,
+      "mtime": "2026-11-21T07:00:00.000Z"
+    },
+    {
+      "path": "runs/step-1/plot.png",
+      "size": 500,
+      "mtime": "2026-11-21T07:00:01.000Z"
+    },
+    {
+      "path": "runs/step-1/readme.md",
+      "size": 12,
+      "mtime": "2026-11-21T07:00:02.000Z"
+    },
+    {
+      "path": "runs/step-2.pbr",
+      "size": 700,
+      "mtime": "2026-11-21T06:00:00.000Z"
+    },
+    {
+      "path": "lab/Runs/trial-a/log.md",
+      "size": 60,
+      "mtime": "2026-11-14T14:00:00.000Z"
+    },
+    {
+      "path": "proj/runs/trial-b/out.csv",
+      "size": 70,
+      "mtime": "2026-11-14T14:00:01.000Z"
+    },
+    {
+      "path": "results/old.pbr",
+      "size": 90,
+      "mtime": "2026-11-05T08:00:00.000Z"
+    },
+    {
+      "path": "runs/m.mo",
+      "size": 33,
+      "mtime": "2026-11-13T08:00:00.000Z"
+    },
+    {
+      "path": "media/setup.PNG",
+      "size": 2500,
+      "mtime": "2026-11-12T13:00:00.000Z"
+    },
+    {
+      "path": "media/swing.mp4",
+      "size": 90000,
+      "mtime": "2026-11-13T13:00:00.000Z"
+    },
+    {
+      "path": "media/block.diagram.svg",
+      "size": 800,
+      "mtime": "2026-11-11T13:00:00.000Z"
+    },
+    {
+      "path": "data/gains.csv",
+      "size": 256,
+      "mtime": "2026-11-09T09:00:00.000Z"
+    },
+    {
+      "path": "data/cache.csv",
+      "size": 30,
+      "mtime": "2026-11-03T09:00:00.000Z"
+    },
+    {
+      "path": "script.jl",
+      "size": 33,
+      "mtime": "2026-11-08T09:00:00.000Z"
+    },
+    {
+      "path": "Draft.TMP",
+      "size": 15,
+      "mtime": "2026-11-07T09:00:00.000Z"
+    },
+    {
+      "path": "tools/deps",
+      "size": 4,
+      "mtime": "2026-11-06T09:00:00.000Z"
+    },
+    {
+      "path": "archive/epoch.txt",
+      "size": 11,
+      "mtime": "1970-01-01T00:00:01.000Z"
+    },
+    {
+      "path": "golden-keep.json",
+      "size": 5,
+      "mtime": "2026-10-30T09:00:00.000Z"
+    },
+    {
+      "path": "future/year-3000.md",
+      "size": 14,
+      "mtime": "3000-01-01T00:00:00.000Z"
+    },
+    {
+      "path": "clock/ahead.md",
+      "size": 15,
+      "mtimeFromNowSeconds": 7200
+    },
+    {
+      "path": "odd/no-date.md",
+      "size": 16,
+      "mtimeSeconds": 9000000000000,
+      "fallbackMtime": "3000-01-01T00:00:00.000Z"
+    },
+    {
+      "path": "clock/skew.md",
+      "size": 9,
+      "mtimeFromNowSeconds": 1800
+    },
+    {
+      "path": "scratch/old.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:00:00.000Z"
+    },
+    {
+      "path": "notes/draft.old",
+      "size": 40,
+      "mtime": "2026-11-29T09:01:00.000Z"
+    },
+    {
+      "path": "lab/scratch-01/a.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:02:00.000Z"
+    },
+    {
+      "path": "data/x/y/cache/z.csv",
+      "size": 40,
+      "mtime": "2026-11-29T09:03:00.000Z"
+    },
+    {
+      "path": "notes/edit.tmp",
+      "size": 40,
+      "mtime": "2026-11-29T09:04:00.000Z"
+    },
+    {
+      "path": ".paperboat/history/bundle.bundle",
+      "size": 40,
+      "mtime": "2026-11-29T09:05:00.000Z"
+    },
+    {
+      "path": ".paperboat/trash/t1/old.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:06:00.000Z"
+    },
+    {
+      "path": ".hidden.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:07:00.000Z"
+    },
+    {
+      "path": "node_modules/pkg/readme.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:08:00.000Z"
+    },
+    {
+      "path": "lab/node_modules/dep/index.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:09:00.000Z"
+    },
+    {
+      "path": "deps/pkg/a.jl",
+      "size": 40,
+      "mtime": "2026-11-29T09:10:00.000Z"
+    },
+    {
+      "path": "lab/deps/b.jl",
+      "size": 40,
+      "mtime": "2026-11-29T09:11:00.000Z"
+    },
+    {
+      "path": "Project.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:12:00.000Z"
+    },
+    {
+      "path": "Manifest.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:13:00.000Z"
+    },
+    {
+      "path": "JuliaProject.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:14:00.000Z"
+    },
+    {
+      "path": "JuliaManifest.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:15:00.000Z"
+    },
+    {
+      "path": "models/station.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:16:00.000Z"
+    },
+    {
+      "path": "models/descriptor.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:17:00.000Z"
+    },
+    {
+      "path": "views/home.toml",
+      "size": 40,
+      "mtime": "2026-11-29T09:18:00.000Z"
+    },
+    {
+      "path": "build/out.bin",
+      "size": 40,
+      "mtime": "2026-11-29T09:19:00.000Z"
+    },
+    {
+      "path": "lab/build/notes.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:20:00.000Z"
+    },
+    {
+      "path": "__pycache__/a.pyc",
+      "size": 40,
+      "mtime": "2026-11-29T09:21:00.000Z"
+    },
+    {
+      "path": "tools/cache.pyc",
+      "size": 40,
+      "mtime": "2026-11-29T09:22:00.000Z"
+    },
+    {
+      "path": "Cargo.lock",
+      "size": 40,
+      "mtime": "2026-11-29T09:23:00.000Z"
+    },
+    {
+      "path": "package-lock.json",
+      "size": 40,
+      "mtime": "2026-11-29T09:24:00.000Z"
+    },
+    {
+      "path": "out/export.pdf",
+      "size": 40,
+      "mtime": "2026-11-29T09:25:00.000Z"
+    },
+    {
+      "path": "lab/out/y.pdf",
+      "size": 40,
+      "mtime": "2026-11-29T09:26:00.000Z"
+    },
+    {
+      "path": "expected.json",
+      "size": 40,
+      "mtime": "2026-11-29T09:27:00.000Z"
+    },
+    {
+      "path": "private/secret.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:28:00.000Z"
+    },
+    {
+      "path": "lab/locked/inside.md",
+      "size": 40,
+      "mtime": "2026-11-29T09:29:00.000Z"
+    },
+    {
+      "path": "example.toml",
+      "text": "name = \"demo\"\n[[check]]\ngolden = \"expected.json\"\n",
+      "mtime": "2026-11-29T09:59:00.000Z"
+    }
+  ],
+  "bulk": [
+    {
+      "dir": "bulk",
+      "count": 110,
+      "ext": "txt",
+      "size": 1,
+      "mtime": "2026-09-01T00:00:00.000Z",
+      "stepSeconds": 1
+    },
+    {
+      "dir": "runs/long",
+      "count": 30,
+      "ext": "csv",
+      "size": 10,
+      "mtime": "2026-09-02T00:00:00.000Z",
+      "stepSeconds": 1
+    }
+  ],
+  "links": [
+    {
+      "path": "notes/alias.md",
+      "to": "index.md"
+    },
+    {
+      "path": "linked",
+      "to": "notes"
+    }
+  ],
+  "folders": [
+    "empty"
+  ],
+  "unreadable": [
+    "private",
+    "lab/locked"
+  ],
+  "limits": [
+    {
+      "ask": null,
+      "rows": 20
+    },
+    {
+      "ask": 3,
+      "rows": 3
+    },
+    {
+      "ask": 0,
+      "rows": 1
+    },
+    {
+      "ask": -5,
+      "rows": 1
+    },
+    {
+      "ask": 1000,
+      "rows": 100
+    }
+  ],
+  "expected": {
+    "files": 173,
+    "bytes": 103627,
+    "holds": {
+      "notes": 12,
+      "runs": 4,
+      "models": 3,
+      "files": 173,
+      "bytes": 103627
+    },
+    "fileTypes": {
+      "notes": 11,
+      "models": 4,
+      "runs": 38,
+      "media": 3,
+      "others": 117
+    },
+    "recent": [
+      {
+        "path": "clock/skew.md",
+        "category": "notes",
+        "modifiedAt": {
+          "fromNowSeconds": 1800
+        },
+        "size": 9
+      },
+      {
+        "path": "notes/pendulum.md",
+        "category": "notes",
+        "modifiedAt": "2026-11-28T08:15:30.250Z",
+        "size": 340
+      },
+      {
+        "path": "runs/step-1/readme.md",
+        "category": "runs",
+        "modifiedAt": "2026-11-21T07:00:02.000Z",
+        "size": 12
+      },
+      {
+        "path": "runs/step-1/plot.png",
+        "category": "runs",
+        "modifiedAt": "2026-11-21T07:00:01.000Z",
+        "size": 500
+      },
+      {
+        "path": "runs/step-1/out.csv",
+        "category": "runs",
+        "modifiedAt": "2026-11-21T07:00:00.000Z",
+        "size": 300
+      },
+      {
+        "path": "runs/step-2.pbr",
+        "category": "runs",
+        "modifiedAt": "2026-11-21T06:00:00.000Z",
+        "size": 700
+      },
+      {
+        "path": "notes/index.md",
+        "category": "notes",
+        "modifiedAt": "2026-11-20T09:30:00.000Z",
+        "size": 120
+      },
+      {
+        "path": "models/swing-up.psf",
+        "category": "models",
+        "modifiedAt": "2026-11-19T10:00:00.000Z",
+        "size": 2048
+      },
+      {
+        "path": "models/furuta.mo",
+        "category": "models",
+        "modifiedAt": "2026-11-18T16:00:00.000Z",
+        "size": 900
+      },
+      {
+        "path": "stations/hill.PST",
+        "category": "models",
+        "modifiedAt": "2026-11-17T11:00:00.000Z",
+        "size": 4096
+      },
+      {
+        "path": "models/spec.pss",
+        "category": "models",
+        "modifiedAt": "2026-11-16T07:45:00.750Z",
+        "size": 64
+      },
+      {
+        "path": "notes/a-tie.md",
+        "category": "notes",
+        "modifiedAt": "2026-11-15T10:00:00.500Z",
+        "size": 10
+      },
+      {
+        "path": "notes/b-tie.md",
+        "category": "notes",
+        "modifiedAt": "2026-11-15T10:00:00.500Z",
+        "size": 20
+      },
+      {
+        "path": "proj/runs/trial-b/out.csv",
+        "category": "runs",
+        "modifiedAt": "2026-11-14T14:00:01.000Z",
+        "size": 70
+      },
+      {
+        "path": "lab/Runs/trial-a/log.md",
+        "category": "runs",
+        "modifiedAt": "2026-11-14T14:00:00.000Z",
+        "size": 60
+      },
+      {
+        "path": "media/swing.mp4",
+        "category": "media",
+        "modifiedAt": "2026-11-13T13:00:00.000Z",
+        "size": 90000
+      },
+      {
+        "path": "runs/m.mo",
+        "category": "runs",
+        "modifiedAt": "2026-11-13T08:00:00.000Z",
+        "size": 33
+      },
+      {
+        "path": "media/setup.PNG",
+        "category": "media",
+        "modifiedAt": "2026-11-12T13:00:00.000Z",
+        "size": 2500
+      },
+      {
+        "path": "media/block.diagram.svg",
+        "category": "media",
+        "modifiedAt": "2026-11-11T13:00:00.000Z",
+        "size": 800
+      },
+      {
+        "path": "Readme.MD",
+        "category": "notes",
+        "modifiedAt": "2026-11-10T12:00:00.000Z",
+        "size": 80
+      }
+    ]
+  }
+}

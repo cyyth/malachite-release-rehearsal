@@ -1,4 +1,4 @@
-// .malachite/reader.toml: how Malachite reader shows a hub. Its defaults, each key, values that read as their
+// .paperboat/reader.toml: how Malachite reader shows a hub. Its defaults, each key, values that read as their
 // default and say why, the rest of the file kept as written, its routes, and that it belongs to the hub (versioned,
 // kept by an example's copy, shown in All files).
 import assert from "node:assert/strict";
@@ -62,7 +62,7 @@ test("each key, as written: the hub's title and icon, another start, other pages
     "index.md": "# Guide\n",
     "guide/start.md": "# Start\n",
     "assets/mark.png": png(64, 64),
-    ".malachite/reader.toml":
+    ".paperboat/reader.toml":
       '# mine\ntitle = "Simplicial user guide"  # the bar\nicon = \'assets/mark.png\'\nstart = "guide/start.md"\nother_pages = "hidden"\nmargin = "zen"\n',
   });
   const c = readerConf(hub, notesOf(hub));
@@ -81,7 +81,7 @@ test("wrong values read as their defaults, and say why", () => {
     "b/c.md": "# C\n",
     "wide.png": png(200, 100),
     "notes.txt": "not a picture",
-    ".malachite/reader.toml": 'title = 42\nicon = "wide.png"\nstart = "gone.md"\nother_pages = "folded"\n',
+    ".paperboat/reader.toml": 'title = 42\nicon = "wide.png"\nstart = "gone.md"\nother_pages = "folded"\n',
   });
   const c = readerConf(hub, notesOf(hub));
   assert.equal(c.title, "Malachite reader", "a title that isn't text is the default");
@@ -255,24 +255,24 @@ test("reader.toml belongs to the hub: versioned, kept by an example's copy, show
     h = new History(hub);
   h.save();
   setReader(hub, "title", "Guide");
-  fs.mkdirSync(path.join(hub.root, ".malachite", "out"), { recursive: true });
-  fs.writeFileSync(path.join(hub.root, ".malachite", "out", "x.json"), "{}");
+  fs.mkdirSync(path.join(hub.root, ".paperboat", "out"), { recursive: true });
+  fs.writeFileSync(path.join(hub.root, ".paperboat", "out", "x.json"), "{}");
   assert.ok(h.save(), "a version of it");
   const files = execFileSync("git", ["ls-tree", "-r", "--name-only", "HEAD"], {
     env: { ...process.env, GIT_DIR: path.join(process.env.PAPERBOAT_HOME!, "hubs", hub.id, "git") },
     encoding: "utf8",
   });
-  assert.match(files, /^\.malachite\/reader\.toml$/m);
-  assert.doesNotMatch(files, /\.malachite\/out/);
-  const dot = hub.shown().find((e) => e.path === ".malachite");
+  assert.match(files, /^\.paperboat\/reader\.toml$/m);
+  assert.doesNotMatch(files, /\.paperboat\/out/);
+  const dot = hub.shown().find((e) => e.path === ".paperboat");
   assert.deepEqual(
     dot?.children?.map((e) => e.path),
-    [".malachite/hub.toml", ".malachite/reader.toml"],
+    [".paperboat/hub.toml", ".paperboat/reader.toml"],
   );
   const copy = tmp("reader-copy-");
   fs.cpSync(hub.root, copy, { recursive: true });
   detach(copy);
-  assert.deepEqual(fs.readdirSync(path.join(copy, ".malachite")).sort(), ["hub.toml", "reader.toml"]);
+  assert.deepEqual(fs.readdirSync(path.join(copy, ".paperboat")).sort(), ["hub.toml", "reader.toml"]);
 });
 
 test("routes: GET /api/reader/conf, POST /api/hub/reader and its refusals", async () => {

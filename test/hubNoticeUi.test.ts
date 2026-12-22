@@ -39,9 +39,9 @@ test("a hub's NeedsNotice: its needs as it opens, an install from it, and gone o
 }, async () => {
   const tmp = tempDir("malachite-needs-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(hub, "packages", "mytools"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_needs"\nname = "Pump study"\nschema = 3\n');
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_needs"\nname = "Pump study"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "sizing.md"), "# Sizing the pumps\n");
 
   const { browser, url, close } = await startApp(hub, { tmp, bin: cli(tmp, hub) });
@@ -79,10 +79,10 @@ test("a hub you don't trust: the notice's Install all installs the index's and a
   const hub = path.join(tmp, "hub"),
     kit = path.join(hub, "packages", "pumpkit"),
     log = path.join(tmp, "said");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(kit, { recursive: true });
   fs.writeFileSync(
-    path.join(hub, ".malachite", "hub.toml"),
+    path.join(hub, ".paperboat", "hub.toml"),
     'id = "h_theirs"\nname = "Pump study"\nauthor = "Mara Lind"\nschema = 3\n',
   );
   fs.writeFileSync(path.join(hub, "sizing.md"), "# Sizing the pumps\n");

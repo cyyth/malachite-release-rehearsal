@@ -56,8 +56,8 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title: "{path} is a link, not a folder: Malachite didn't open the hub and wrote nothing",
-    params: { path: "the hub's .malachite" },
-    meaning: "Malachite keeps a hub's settings, history and trash in its .malachite folder, and here a link stands.",
+    params: { path: "the hub's .paperboat" },
+    meaning: "Malachite keeps a hub's settings, history and trash in its .paperboat folder, and here a link stands.",
     fix: "Put a real folder there: move what the link points to into its place. Then open the hub again.",
   },
   {
@@ -127,11 +127,11 @@ export const MESSAGES = msg([
     level: "error",
     from: "page",
     title: "{hub}'s packages can't be read",
-    detail: "{error} · fix [packages] in .malachite/hub.toml; the hub opens without them",
+    detail: "{error} · fix [packages] in .paperboat/hub.toml; the hub opens without them",
     params: { hub: "the hub", error: "what paperboat package check couldn't read" },
     meaning:
       "The hub's [packages] list holds something the CLI can't read (a version range it doesn't take), so none of its needs can be checked.",
-    fix: "Fix [packages] in .malachite/hub.toml (paperboat hub config, or Settings › Hub › Packages), then open the hub again.",
+    fix: "Fix [packages] in .paperboat/hub.toml (paperboat hub config, or Settings › Hub › Packages), then open the hub again.",
   },
   {
     id: "malachite.msg.hub-packages-old-cli",
@@ -180,8 +180,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "{error}",
     params: { error: "what hub.toml's [packages] holds that Malachite can't read or write" },
-    meaning: "The hub's [packages] list in .malachite/hub.toml can't be read or changed as asked.",
-    fix: "Fix the line in .malachite/hub.toml (paperboat hub config), then try again.",
+    meaning: "The hub's [packages] list in .paperboat/hub.toml can't be read or changed as asked.",
+    fix: "Fix the line in .paperboat/hub.toml (paperboat hub config), then try again.",
   },
   {
     id: "malachite.msg.hub-no-id",
@@ -235,7 +235,7 @@ export const MESSAGES = msg([
     title: "{name} is in {hub} already",
     params: { name: "the package", hub: "the hub" },
     meaning: "The hub lists that package already.",
-    fix: "Nothing to do; change its version in .malachite/hub.toml if you need another.",
+    fix: "Nothing to do; change its version in .paperboat/hub.toml if you need another.",
   },
   {
     id: "malachite.msg.package-not-in-hub",
@@ -360,7 +360,7 @@ export const MESSAGES = msg([
     from: "server",
     title: "{name} isn't a hub",
     params: { name: "the folder" },
-    meaning: "Malachite works in hubs only; the folder has no .malachite/ yet. Malachite asks to make it one.",
+    meaning: "Malachite works in hubs only; the folder has no .paperboat/ yet. Malachite asks to make it one.",
     fix: "Make it a hub, or open a hub instead.",
   },
   {
@@ -533,7 +533,7 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title:
-      "{path} is the hub's own (.malachite/: its id and settings), read-only here: change the settings in Settings › Hub",
+      "{path} is the hub's own (.paperboat/: its id and settings), read-only here: change the settings in Settings › Hub",
     params: { path: "the file or folder" },
     meaning: "The hub's own folder holds its id, settings and history; Malachite never changes it as a file.",
     fix: "Change the hub's settings in Settings › Hub (or paperboat hub config).",
@@ -543,7 +543,7 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title: "A folder's icon is an emoji",
-    meaning: "Set icon… keeps an emoji for a folder (.malachite/icons.toml); this value isn't one.",
+    meaning: "Set icon… keeps an emoji for a folder (.paperboat/icons.toml); this value isn't one.",
     fix: "Pick an emoji in the folder's Set icon….",
   },
   {
@@ -810,7 +810,7 @@ export const MESSAGES = msg([
     detail: "{path}: {error}",
     params: { path: "the view's file", error: "what its TOML holds that Malachite can't read" },
     meaning:
-      "A view's .toml file in .malachite/views/ (or in views/, where one is left) is broken, so Views leaves it out.",
+      "A view's .toml file in .paperboat/views/ (or in views/, where one is left) is broken, so Views leaves it out.",
     fix: "Fix the file (or remove it); Views reads it again as it changes.",
   },
 
@@ -819,10 +819,10 @@ export const MESSAGES = msg([
     level: "done",
     from: "server",
     title: "Added {line} to {file}, so Git keeps your views",
-    detail: "the hub's own .gitignore hid .malachite/views/",
+    detail: "the hub's own .gitignore hid .paperboat/views/",
     params: { line: "the line added", file: "the hub's .gitignore" },
     meaning:
-      "The hub's .gitignore hid everything in .malachite/ but its settings, so a commit would have dropped every view. Malachite added one line after the rest of the file (nothing else in it was changed, and nothing in the repository was staged or committed), and the views are in .malachite/views/.",
+      "The hub's .gitignore hid everything in .paperboat/ but its settings, so a commit would have dropped every view. Malachite added one line after the rest of the file (nothing else in it was changed, and nothing in the repository was staged or committed), and the views are in .paperboat/views/.",
     fix: "Nothing to do; commit the views with the rest.",
   },
   {
@@ -1408,7 +1408,7 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title:
-      "paperboat hub {verb}: not a command (list, show, new, add, rename, config, move, history, restore, trust, untrust, remove)",
+      "paperboat hub {verb}: not a command (list, show, new, add, rename, config, move, history, restore, site, trust, untrust, remove)",
     params: { verb: "what was typed" },
     meaning: "paperboat hub takes one of the commands listed.",
     fix: "Use one of them.",
@@ -1435,7 +1435,7 @@ export const MESSAGES = msg([
     from: "server",
     title: "{path} is a hub already · paperboat hub add {path}",
     params: { path: "the folder" },
-    meaning: "The folder has a .malachite/ already: it is a hub.",
+    meaning: "The folder has a .paperboat/ already: it is a hub.",
     fix: "Add it to your list with the command shown.",
   },
   {
@@ -1456,7 +1456,7 @@ export const MESSAGES = msg([
     meaning: "paperboat hub config reads and sets a hub's settings, and these are all there are.",
     fix: "Use one of them.",
   },
-  // ── the reader's settings (.malachite/reader.toml, Settings › Hub › Reader) ──
+  // ── the reader's settings (.paperboat/reader.toml, Settings › Hub › Reader) ──
   {
     id: "malachite.msg.not-a-reader-setting",
     level: "error",
@@ -1769,7 +1769,7 @@ export const MESSAGES = msg([
     title: "{path} isn't open to other computers",
     params: { path: "a hidden file or folder" },
     meaning:
-      "Names that start with a dot (.git, .env, .malachite) are the computer's own matters, not the hub's notes.",
+      "Names that start with a dot (.git, .env, .paperboat) are the computer's own matters, not the hub's notes.",
     fix: "Use a name that doesn't start with a dot, or change it on the computer that shares the hub.",
   },
   {
@@ -1888,7 +1888,7 @@ export const MESSAGES = msg([
     title: "Nothing was restored: this version holds a path that can't safely be written: {path}",
     params: { path: "the path in the version" },
     meaning:
-      "A version can come from another machine's history in the hub. This one names a file that would be written outside the hub or into a .git folder, or a link inside .malachite/; on Windows also a name Windows reads as another one (a backslash, a drive letter, a name ending in a dot or a space). Nothing was changed.",
+      "A version can come from another machine's history in the hub. This one names a file that would be written outside the hub or into a .git folder, or a link inside .paperboat/; on Windows also a name Windows reads as another one (a backslash, a drive letter, a name ending in a dot or a space). Nothing was changed.",
     fix: "If the hub came from someone else, don't trust that version. A name of your own that only Windows can't take is restored on Linux or a Mac.",
   },
   {

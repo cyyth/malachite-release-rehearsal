@@ -162,8 +162,8 @@ test("the server's refusal names its message", async () => {
   const { Control } = await import("../server/control.ts");
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "malachite-docs-")));
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_docstest"\nname = "docs"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_docstest"\nname = "docs"\nschema = 3\n');
   const env = { PAPERBOAT_HOME: process.env.PAPERBOAT_HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
   process.env.PAPERBOAT_HOME = path.join(tmp, "home");
   process.env.XDG_CONFIG_HOME = path.join(tmp, "config");

@@ -128,7 +128,7 @@ export function SettingsDialog({
         {
           id: "hub",
           label: "Hub",
-          icon: "folder",
+          icon: "hub",
           body:
             hub && locked ? (
               <>
@@ -208,6 +208,8 @@ export const kitHub = (h: {
   shown: string;
   place: Place;
   missing?: boolean;
+  notHub?: boolean;
+  problem?: string;
   conflicts?: string[];
   notes?: number;
 }): KitHub => ({
@@ -216,6 +218,8 @@ export const kitHub = (h: {
   place: h.place,
   path: h.shown,
   missing: h.missing,
+  notHub: h.notHub,
+  problem: h.problem,
   conflicts: h.conflicts?.length,
   holds: h.notes === undefined ? undefined : `${h.notes} note${h.notes === 1 ? "" : "s"}`,
 });

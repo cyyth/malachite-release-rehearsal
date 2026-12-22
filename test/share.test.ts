@@ -495,12 +495,12 @@ test("a path out of the hub, a hidden one, or one in the hub's own packages is r
     fs.mkdirSync(at("packages/mine"), { recursive: true });
     fs.writeFileSync(at("packages/mine/package.toml"), 'name = "mine"\n');
     fs.mkdirSync(at("tools/own"), { recursive: true });
-    fs.appendFileSync(at(".malachite/hub.toml"), '\n[packages]\nown = { path = "tools/own" }\n');
+    fs.appendFileSync(at(".paperboat/hub.toml"), '\n[packages]\nown = { path = "tools/own" }\n');
     fs.symlinkSync(tmp, at("out"));
     fs.symlinkSync(at(".git"), at("git"));
     const ask = await t.inside();
     const outside = ["../outside.md", path.join(tmp, "outside.md"), "out/outside.md", "x/../../outside.md"],
-      hidden = [".git/config", ".env", "git/config", "./.git/config", "notes/../.env", ".malachite/log.jsonl"];
+      hidden = [".git/config", ".env", "git/config", "./.git/config", "notes/../.env", ".paperboat/log.jsonl"];
     for (const p of [...outside, ...hidden]) {
       for (const [route, f] of Object.entries(OPEN))
         for (const k of [...(f.read ?? []), ...(f.write ?? []), ...(f.move ?? [])]) {

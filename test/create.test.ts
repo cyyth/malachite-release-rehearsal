@@ -92,7 +92,7 @@ test("where a link makes its file; a note's links that could be created", () => 
     "notes/d/loop.diagram.svg",
   ]);
   assert.deepEqual(
-    missingIn("[[.malachite/x.py]] [[~/x.md]] [o](../.malachite/y.csv)", "notes/a.md", resolve),
+    missingIn("[[.paperboat/x.py]] [[~/x.md]] [o](../.paperboat/y.csv)", "notes/a.md", resolve),
     [],
     "the hub's own and a home path are never offered",
   );
@@ -124,7 +124,7 @@ test("the hub creates a linked file at its path, folders and all; refuses one th
   assert.equal(note.body, "\n# pump check\n\n");
   assert.throws(() => hub.createFile("models/deep/plant.jl"), /exists/);
   assert.throws(() => hub.createFile("a.xlsx"), /isn't a file Malachite starts/);
-  assert.throws(() => hub.createFile(".malachite/x.md"), /the hub's own/);
+  assert.throws(() => hub.createFile(".paperboat/x.md"), /the hub's own/);
   assert.deepEqual(
     hub.events(3).map((e) => (e as { action?: string }).action),
     ["note.created", "file.created", "hub.created"],
@@ -167,12 +167,12 @@ test("in the page: a missing link or embed creates in one click, Undo trashes it
   const dir = tmp(),
     hub = path.join(dir, "hub"),
     shots = process.env.PB_SHOTS;
-  write(hub, { ".malachite/hub.toml": 'id = "h_createtest"\nname = "create"\nschema = 3\n', "a.md": NOTE });
+  write(hub, { ".paperboat/hub.toml": 'id = "h_createtest"\nname = "create"\nschema = 3\n', "a.md": NOTE });
   const ex = path.join(dir, "examples", "malachite", "lab"),
     bin = path.join(dir, "paperboat");
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Lab"\n',
-    ".malachite/hub.toml": 'id = "h_createexample"\nname = "lab"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_createexample"\nname = "lab"\nschema = 3\n',
     "a.md": NOTE,
   });
   fs.writeFileSync(
@@ -325,7 +325,7 @@ test("in the page: New file lets you pick a type, Malachite's or an installed ap
   const dir = tmp(),
     hub = path.join(dir, "hub"),
     bin = path.join(dir, "paperboat");
-  write(hub, { ".malachite/hub.toml": 'id = "h_newfiletest"\nname = "new"\nschema = 3\n', "a.md": "# A\n" });
+  write(hub, { ".paperboat/hub.toml": 'id = "h_newfiletest"\nname = "new"\nschema = 3\n', "a.md": "# A\n" });
   // installed: Julix and Simplicial; Articula isn't
   const apps = [
     { name: "malachite", label: "Malachite", installed: {} },
@@ -391,7 +391,7 @@ test("in the page: keys typed at once after New note's Enter go into the new not
     hub = path.join(dir, "hub");
   const bin = path.join(dir, "paperboat");
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_fasttest"\nname = "fast"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_fasttest"\nname = "fast"\nschema = 3\n',
     "motor.md": "# Motor notes\n\nThe rack.\n",
   });
   fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });

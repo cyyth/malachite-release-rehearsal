@@ -54,7 +54,7 @@ test("Files in contents order: the order, a dashed row's fixes with Undo, the ca
         .locator(".file-row .nm")
         .evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label") ?? (n as HTMLElement).innerText));
     await tree.locator(".file-row.ghost").first().waitFor({ timeout: 8000 });
-    // Important files, the default: the hub's own files (.malachite) stay out of the walk
+    // Important files, the default: the hub's own files (.paperboat) stay out of the walk
     // folders start closed but the open note's: open the others
     for (let shut = tree.locator('.file-row[aria-expanded="false"]'); await shut.count(); ) {
       await shut.first().click();

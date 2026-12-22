@@ -20,17 +20,17 @@ test("Vim chosen in Settings: every window has it, i inserts, :w saves, Ctrl Ent
   const tmp = tempDir("malachite-keys-");
   const hub = path.join(tmp, "hub"),
     conf = path.join(tmp, "config");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_keystest"\nname = "keys"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_keystest"\nname = "keys"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "a.md"), NOTE);
   // an example where paperboat says examples are (a stand-in CLI: `example list --json`'s root): read-only
   const ex = path.join(tmp, "examples", "malachite", "lab");
-  fs.mkdirSync(path.join(ex, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(ex, ".paperboat"), { recursive: true });
   const cli = standInCli(tmp, [
     { app: "malachite", id: "malachite/lab", name: "Lab", path: ex, root: path.join(tmp, "examples") },
   ]);
   fs.writeFileSync(path.join(ex, "example.toml"), 'app = "malachite"\nname = "Lab"\n');
-  fs.writeFileSync(path.join(ex, ".malachite", "hub.toml"), 'id = "h_keysexample"\nname = "lab"\nschema = 3\n');
+  fs.writeFileSync(path.join(ex, ".paperboat", "hub.toml"), 'id = "h_keysexample"\nname = "lab"\nschema = 3\n');
   fs.writeFileSync(path.join(ex, "a.md"), NOTE);
 
   const { browser, url, close } = await startApp(hub, { tmp, config: conf, bin: cli });

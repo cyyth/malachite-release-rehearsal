@@ -21,8 +21,8 @@ async function rig() {
   fs.writeFileSync(at("a.md"), "---\nid: n_1\nstatus: open\n---\n# One\n\nwords\n");
   fs.writeFileSync(at("rig.png"), png(8, 8, [204, 51, 51]));
   fs.mkdirSync(at("data"));
-  fs.mkdirSync(at(".malachite/views"), { recursive: true });
-  fs.writeFileSync(at(".malachite/views/open.toml"), VIEW);
+  fs.mkdirSync(at(".paperboat/views"), { recursive: true });
+  fs.writeFileSync(at(".paperboat/views/open.toml"), VIEW);
   const home = process.env.PAPERBOAT_HOME;
   process.env.PAPERBOAT_HOME = path.join(tmp, "home");
   const { server } = serve(hub, 0, new Control(path.join(tmp, "none.sock"), false));
@@ -42,7 +42,7 @@ async function rig() {
     fs
       .readdirSync(hub, { recursive: true })
       .map(String)
-      .filter((f) => !/^(\.git|\.malachite\/(log|history))/.test(f))
+      .filter((f) => !/^(\.git|\.paperboat\/(log|history))/.test(f))
       .sort();
   return {
     hub,
@@ -68,19 +68,19 @@ test("a read-only file is refused by every save, and stays as it was", { skip },
       ["a note", "a.md", "PUT", "/api/note?path=a.md", { text: "# Other\n" }],
       ["a property", "a.md", "POST", "/api/prop", { path: "a.md", key: "status", value: "done" }],
       ["Seal", "a.md", "POST", "/api/seal", { path: "a.md" }],
-      ["a view", ".malachite/views/open.toml", "PUT", "/api/view?path=.malachite/views/open.toml", { text: "x = 1\n" }],
+      ["a view", ".paperboat/views/open.toml", "PUT", "/api/view?path=.paperboat/views/open.toml", { text: "x = 1\n" }],
       [
         "a view's rename",
-        ".malachite/views/open.toml",
+        ".paperboat/views/open.toml",
         "POST",
         "/api/view/rename",
-        { from: ".malachite/views/open.toml", to: ".malachite/views/shut.toml", name: "Shut" },
+        { from: ".paperboat/views/open.toml", to: ".paperboat/views/shut.toml", name: "Shut" },
       ],
-      ["hub.toml", ".malachite/hub.toml", "POST", "/api/hub/config", { key: "name", value: "Other" }],
-      ["reader.toml", ".malachite/reader.toml", "POST", "/api/hub/reader", { key: "title", value: "Other" }],
-      ["reader.toml emptied", ".malachite/reader.toml", "POST", "/api/hub/reader", { key: "title", value: "" }],
-      ["icons.toml", ".malachite/icons.toml", "POST", "/api/icon", { path: "data", icon: "🌊" }],
-      ["icons.toml emptied", ".malachite/icons.toml", "POST", "/api/icon", { path: "data" }],
+      ["hub.toml", ".paperboat/hub.toml", "POST", "/api/hub/config", { key: "name", value: "Other" }],
+      ["reader.toml", ".paperboat/reader.toml", "POST", "/api/hub/reader", { key: "title", value: "Other" }],
+      ["reader.toml emptied", ".paperboat/reader.toml", "POST", "/api/hub/reader", { key: "title", value: "" }],
+      ["icons.toml", ".paperboat/icons.toml", "POST", "/api/icon", { path: "data", icon: "🌊" }],
+      ["icons.toml emptied", ".paperboat/icons.toml", "POST", "/api/icon", { path: "data" }],
       ["a picture or a screenshot", "rig.png", "POST", "/api/upload?path=rig.png&replace=1", png(9, 9, [1, 2, 3])],
     ] as const) {
       fs.chmodSync(at(rel), 0o444);
@@ -137,8 +137,8 @@ test("a note or a view that is a link stays one, and its file is saved", { skip 
     fs.mkdirSync(at("shared"));
     fs.writeFileSync(at("shared/real.md"), "---\nid: n_2\nstatus: open\n---\n# Real\n", { mode: 0o600 });
     fs.symlinkSync("../shared/real.md", at("data/note.md"));
-    fs.writeFileSync(at(".malachite/views/real.toml"), VIEW);
-    fs.symlinkSync("real.toml", at(".malachite/views/link.toml"));
+    fs.writeFileSync(at(".paperboat/views/real.toml"), VIEW);
+    fs.symlinkSync("real.toml", at(".paperboat/views/link.toml"));
     const kept = (rel: string) => assert.ok(fs.lstatSync(at(rel)).isSymbolicLink(), `${rel} is still a link`);
     const real = () => fs.readFileSync(at("shared/real.md"), "utf8");
 
@@ -153,10 +153,10 @@ test("a note or a view that is a link stays one, and its file is saved", { skip 
     assert.equal((await send("POST", "/api/seal", { path: "data/note.md" })).status, 200);
     kept("data/note.md");
     assert.match(real(), /^status: sealed$/m);
-    const view = await send("PUT", "/api/view?path=.malachite/views/link.toml", { text: "x = 1\n" });
+    const view = await send("PUT", "/api/view?path=.paperboat/views/link.toml", { text: "x = 1\n" });
     assert.equal(view.status, 200);
-    kept(".malachite/views/link.toml");
-    assert.equal(fs.readFileSync(at(".malachite/views/real.toml"), "utf8"), "x = 1\n");
+    kept(".paperboat/views/link.toml");
+    assert.equal(fs.readFileSync(at(".paperboat/views/real.toml"), "utf8"), "x = 1\n");
 
     // a link to no file is refused, and nothing is made where it points
     fs.symlinkSync("gone.md", at("data/dangling.md"));
@@ -175,13 +175,13 @@ test("the trash: an empty id is refused, not the whole trash; an entry without a
   try {
     for (const name of ["x.md", "y.md"]) fs.writeFileSync(at(name), `# ${name}\n`);
     for (const name of ["x.md", "y.md"]) assert.equal((await send("POST", "/api/trash", { path: name })).status, 200);
-    const entries = () => fs.readdirSync(at(".malachite/trash")).sort();
+    const entries = () => fs.readdirSync(at(".paperboat/trash")).sort();
     const before = entries();
     assert.equal(before.length, 2);
     assert.notEqual((await send("POST", "/api/trash/delete", { id: "" })).status, 200);
     assert.deepEqual(entries(), before);
 
-    const meta = at(`.malachite/trash/${before[0]}/trashed.json`);
+    const meta = at(`.paperboat/trash/${before[0]}/trashed.json`);
     const { time, ...rest } = JSON.parse(fs.readFileSync(meta, "utf8")) as Record<string, unknown>;
     assert.ok(time);
     fs.writeFileSync(meta, JSON.stringify(rest));

@@ -52,7 +52,7 @@ export type Section = { id: string; note: string };
 /** Where the hub keeps its screenshots (as Shots writes them): each one shown by a page. */
 export const SHOTS = "shots/";
 /** The hub's reader settings, where a warning of `hidden` points. */
-const READER_FILE = ".malachite/reader.toml";
+const READER_FILE = ".paperboat/reader.toml";
 
 /** Where the hub lists the app's help ids: the app's docs/export/help-ids.json, the hub being its docs/. */
 export const HELP_IDS = "export/help-ids.json";

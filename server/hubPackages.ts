@@ -1,5 +1,5 @@
 // A hub's packages when it opens. `paperboat package check <hub>` reads
-// `.malachite/hub.toml [packages]` and answers a row each: an index package (`optimization = "^0.2"`), or one of the
+// `.paperboat/hub.toml [packages]` and answers a row each: an index package (`optimization = "^0.2"`), or one of the
 // hub's own (`mytools = { path = "packages/mytools" }`, its row's `install.path`, the folder made absolute). The hub's own install for you,
 // recorded "from hub <name>" (`package install --from <hub>/packages/<name> --hub <hub>`): silently in a hub you
 // trust (trust.ts), else after one question per new version, with what each adds and a toolkit unticked (native code).

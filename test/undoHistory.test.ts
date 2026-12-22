@@ -32,7 +32,7 @@ test("back to a note or a file, Ctrl Z still takes back the typing; a change on 
     hub = path.join(dir, "hub"),
     shots = process.env.PB_SHOTS;
   write(hub, {
-    ".malachite/hub.toml": 'id = "h_undotest"\nname = "undo"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_undotest"\nname = "undo"\nschema = 3\n',
     "a.md": "# Alpha\n\nfirst line\n",
     "b.md": "# Beta\n\nother\n",
     "fit.jl": "x = 1\n",
@@ -145,11 +145,11 @@ test("another hub in the window keeps nothing of the last one's: Ctrl Z in a not
     one = path.join(dir, "one"),
     two = path.join(dir, "two");
   write(one, {
-    ".malachite/hub.toml": 'id = "h_undoone"\nname = "one"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_undoone"\nname = "one"\nschema = 3\n',
     "a.md": "# Alpha\n\nfrom hub one\n",
   });
   write(two, {
-    ".malachite/hub.toml": 'id = "h_undotwo"\nname = "two"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_undotwo"\nname = "two"\nschema = 3\n',
     "a.md": "# Alpha\n\nfrom hub two\n",
   });
   const { browser, url, close } = await startApp(one, { tmp: dir });

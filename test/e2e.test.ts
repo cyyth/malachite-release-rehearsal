@@ -50,16 +50,16 @@ test("a Python cell runs in a session lease, in its note's folder", {
 });
 
 // The owner, 2026-12-08 ("Yes, like Julix"): a cell writes into the hub the user opened, beside its note, the user's own
-// files; never into the hub's own .malachite, which paperboatd mounts read-only over the hub in a container.
+// files; never into the hub's own .paperboat, which paperboatd mounts read-only over the hub in a container.
 // On main before this, the save failed with "Read-only file system" and nothing said why (papoatlab QA, qa-am-050).
-test("a cell writes into the hub the user opened, beside its note, as the user; not into .malachite", {
+test("a cell writes into the hub the user opened, beside its note, as the user; not into .paperboat", {
   skip: !daemon && "no paperboatd",
   timeout: 300_000,
 }, async (t) => {
   const hub = new Hub(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "malachite-e2e-writes-"))));
   fs.mkdirSync(path.join(hub.root, "notes"));
   const p = hub.create("notes", "Plot");
-  const toml = fs.readFileSync(path.join(hub.root, ".malachite", "hub.toml"), "utf8");
+  const toml = fs.readFileSync(path.join(hub.root, ".paperboat", "hub.toml"), "utf8");
   hub.write(
     p,
     `${hub.read(p)}\`\`\`python
@@ -69,11 +69,11 @@ os.makedirs("out", exist_ok=True)
 open(os.path.join("out", "data.csv"), "w").write("a,b\\n1,2\\n")
 refused = []
 def swap():
-    os.rename("../.malachite", "../old")
-    os.symlink("old", "../.malachite")
-for what, f in [("overwrite", lambda: open("../.malachite/hub.toml", "w").write("x")), ("new file", lambda: open("../.malachite/mine.txt", "w").write("x")),
-                ("remove", lambda: os.remove("../.malachite/hub.toml")), ("rename", lambda: os.rename("../.malachite", "../moved")),
-                ("rmtree", lambda: shutil.rmtree("../.malachite")), ("swap for a link", swap)]:
+    os.rename("../.paperboat", "../old")
+    os.symlink("old", "../.paperboat")
+for what, f in [("overwrite", lambda: open("../.paperboat/hub.toml", "w").write("x")), ("new file", lambda: open("../.paperboat/mine.txt", "w").write("x")),
+                ("remove", lambda: os.remove("../.paperboat/hub.toml")), ("rename", lambda: os.rename("../.paperboat", "../moved")),
+                ("rmtree", lambda: shutil.rmtree("../.paperboat")), ("swap for a link", swap)]:
     try:
         f()
     except OSError:
@@ -107,16 +107,16 @@ print("refused", ",".join(refused))
     assert.equal(fs.readFileSync(path.join(hub.root, "notes", "out", "data.csv"), "utf8"), "a,b\n1,2\n");
     assert.deepEqual(lease.weakened, ["writable project"]);
     if (lease.backend === "native")
-      return t.diagnostic(`natively nothing keeps .malachite (the runtime is the user's own process): ${out.trim()}`);
-    assert.deepEqual(lease.readonly_paths, [".malachite"]);
+      return t.diagnostic(`natively nothing keeps .paperboat (the runtime is the user's own process): ${out.trim()}`);
+    assert.deepEqual(lease.readonly_paths, [".paperboat"]);
     assert.match(out, /^refused overwrite,new file,remove,rename,rmtree,swap for a link$/m, out);
     assert.equal(
-      fs.readFileSync(path.join(hub.root, ".malachite", "hub.toml"), "utf8"),
+      fs.readFileSync(path.join(hub.root, ".paperboat", "hub.toml"), "utf8"),
       toml,
       "the hub's settings as they were",
     );
-    assert.ok(fs.lstatSync(path.join(hub.root, ".malachite")).isDirectory(), ".malachite is still the folder");
-    for (const f of [path.join(".malachite", "mine.txt"), "moved", "old"])
+    assert.ok(fs.lstatSync(path.join(hub.root, ".paperboat")).isDirectory(), ".paperboat is still the folder");
+    for (const f of [path.join(".paperboat", "mine.txt"), "moved", "old"])
       assert.ok(!fs.existsSync(path.join(hub.root, f)), f);
   } finally {
     s.close();
@@ -129,9 +129,9 @@ test("a cell in an example where it is runs, and writes nothing in its folder", 
 }, async () => {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "malachite-e2e-examples-"))),
     dir = path.join(top, "malachite", "lab");
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
   fs.writeFileSync(path.join(dir, "example.toml"), 'app = "malachite"\nname = "Lab"\n');
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_e2eexample"\nname = "lab"\nschema = 3\n');
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_e2eexample"\nname = "lab"\nschema = 3\n');
   fs.writeFileSync(
     path.join(dir, "cell.md"),
     "# Cell\n\n```python\ntry:\n    open('written.txt', 'w').write('x'); print('wrote')\nexcept OSError as e:\n    print('refused', type(e).__name__)\n6 * 7\n```\n",
@@ -212,10 +212,10 @@ test("native: a cell can't write into an example by its absolute path; the folde
   // an examples checkout, everything committed; opened as `paperboat example open malachite/lab` does
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mlc-examples-"))),
     dir = path.join(top, "malachite", "lab");
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(dir, "data"));
   fs.writeFileSync(path.join(dir, "example.toml"), 'app = "malachite"\nname = "Lab"\n');
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_e2ereadonly"\nname = "lab"\nschema = 3\n');
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_e2ereadonly"\nname = "lab"\nschema = 3\n');
   fs.writeFileSync(path.join(dir, "data", "in.txt"), "42\n");
   const abs = JSON.stringify(dir);
   fs.writeFileSync(

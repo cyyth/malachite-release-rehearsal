@@ -31,8 +31,8 @@ process.env.HOME = tmp("hubpk-home-");
 
 test("opening a hub you trust installs its own packages; the notice's install takes the hub's or an index's", async () => {
   const dir = tmp("hubpk-hub-");
-  fs.mkdirSync(path.join(dir, ".malachite"));
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_route"\nname = "Pump study"\nschema = 3\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"));
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_route"\nname = "Pump study"\nschema = 3\n');
   trust("h_route", dir);
   const { server } = serve(dir, 0, new Control(path.join(dir, "none.sock"), false));
   await new Promise((r) => server.once("listening", r));
@@ -132,10 +132,10 @@ test("opening a hub you trust installs its own packages; the notice's install ta
 
 test("in a hub you don't trust, the notice's install of its own package asks the question again instead", async () => {
   const dir = tmp("hubpk-hub-");
-  fs.mkdirSync(path.join(dir, ".malachite"));
+  fs.mkdirSync(path.join(dir, ".paperboat"));
   fs.mkdirSync(path.join(dir, "packages", "mytools"), { recursive: true });
   fs.writeFileSync(
-    path.join(dir, ".malachite", "hub.toml"),
+    path.join(dir, ".paperboat", "hub.toml"),
     'id = "h_other"\nname = "Pump study"\nauthor = "Mara Lind"\nschema = 3\n',
   );
   const { server } = serve(dir, 0, new Control(path.join(dir, "none.sock"), false));

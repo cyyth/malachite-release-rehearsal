@@ -256,8 +256,8 @@ test("a .pst read: its package, objects, toolkits and starter flow; what isn't o
 
 test("GET /api/station: what the package holds and the hub's flows on it; 404 and 422 with a reason", async () => {
   const hub = fs.mkdtempSync(path.join(os.tmpdir(), "mlc-pst-hub-"));
-  fs.mkdirSync(path.join(hub, ".malachite"));
-  fs.writeFileSync(path.join(hub, ".malachite/hub.toml"), 'id = "h_psttest"\nname = "pst"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"));
+  fs.writeFileSync(path.join(hub, ".paperboat/hub.toml"), 'id = "h_psttest"\nname = "pst"\nschema = 3\n');
   fs.mkdirSync(path.join(hub, "flows"));
   fs.mkdirSync(path.join(hub, "stations"));
   fs.writeFileSync(

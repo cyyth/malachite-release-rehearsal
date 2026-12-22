@@ -36,10 +36,10 @@ test("a hub's .jl: Open in Julix only, the hub opened there, no file made; an ex
     bin = path.join(tmp, "paperboat"),
     copies = path.join(os.homedir(), "Documents", "paperboat", "julix");
   const script = { "script.jl": "# script.jl\n\nmodule Script\n\nend\n" };
-  write(hub, { ".malachite/hub.toml": 'id = "h_openin"\nname = "morph_test"\nschema = 3\n', ...script });
+  write(hub, { ".paperboat/hub.toml": 'id = "h_openin"\nname = "morph_test"\nschema = 3\n', ...script });
   write(ex, {
     "example.toml": 'app = "malachite"\nname = "Bar"\n',
-    ".malachite/hub.toml": 'id = "h_openinexample"\nname = "bar"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_openinexample"\nname = "bar"\nschema = 3\n',
     ...script,
   });
   const examples = JSON.stringify([

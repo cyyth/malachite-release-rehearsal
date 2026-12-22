@@ -32,7 +32,7 @@ export type ReaderHub = {
   file?: (path: string) => { size: number; text?: string } | undefined;
   /** What a station package (.pst) holds (server/station.ts). */
   station?: (path: string) => StationInfo | undefined;
-  /** The note's cells and run cards (server/note.ts) and their saved outputs (`.malachite/out/`), by hash. */
+  /** The note's cells and run cards (server/note.ts) and their saved outputs (`.paperboat/out/`), by hash. */
   cells?: readonly Cell[];
   outputs?: Readonly<Record<string, Run>>;
   /** Where a file's bytes are, for a picture, a video or a sound: the server's /api/raw unless given. */

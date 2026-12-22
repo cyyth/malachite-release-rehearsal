@@ -4,19 +4,19 @@ help: ["malachite.dialog.rename-hub#the-hub-s-settings", "malachite.panel.hub-ne
 
 # Hubs
 
-A hub is a folder that has `.malachite/hub.toml`. Everything Paperboat writes for the hub itself is under `.malachite/`, hidden from every file tree, so your files stay plain files in any layout you choose. A cell writes into the hub you opened, beside its note, but never into `.malachite/`; an example stays read-only, to cells too ([Cells](cells.md), Where a cell's files go).
+A hub is a folder that has `.paperboat/hub.toml`. Everything Paperboat writes for the hub itself is under `.paperboat/`, hidden from every file tree, so your files stay plain files in any layout you choose. A cell writes into the hub you opened, beside its note, but never into `.paperboat/`; an example stays read-only, to cells too ([Cells](cells.md), Where a cell's files go).
 
 ## The hub's settings
 
-`.malachite/hub.toml` holds the settings that travel with the hub: `id` (how it is found again after a rename or a move), `name`, `schema`, `author`, `created`, `keep` and `ignore` (what is never versioned, nor shown in the file tree, the index, search or the graph: Git's patterns, such as `stations/*/build/` for a build folder). Change them in {menu}`Settings > Hub` or with `paperboat hub config`; don't edit the file by hand. A `hub.toml` at the hub's root (schema 1) moves into `.malachite/` when the hub opens. Renaming the hub in {menu}`Settings > Hub` (or `paperboat hub rename`) changes the name every app shows; the folder keeps its name.
+`.paperboat/hub.toml` holds the settings that travel with the hub: `id` (how it is found again after a rename or a move), `name`, `schema`, `author`, `created`, `keep` and `ignore` (what is never versioned, nor shown in the file tree, the index, search or the graph: Git's patterns, such as `stations/*/build/` for a build folder). Change them in {menu}`Settings > Hub` or with `paperboat hub config`; don't edit the file by hand. A `hub.toml` at the hub's root (schema 1) moves into `.paperboat/` when the hub opens. Renaming the hub in {menu}`Settings > Hub` (or `paperboat hub rename`) changes the name every app shows; the folder keeps its name.
 
-**out/ is not versioned.** A new hub's `ignore` is `.malachite/out/ out/ *.tmp`: an `out/` folder anywhere in the hub (where Articula and Julix export an FMU, a linear model, a gain) holds generated files, made again from the hub, so its files stay on disk but out of the history and the file tree. To version them, take `out/` out of `ignore` ({menu}`Settings > Hub`, or `paperboat hub config <hub> ignore ".malachite/out/ *.tmp"`). To keep one result in the history, put it beside `out/` instead of in it. A hub made before keeps the `ignore` it has.
+**out/ is not versioned.** A new hub's `ignore` is `.paperboat/out/ out/ *.tmp`: an `out/` folder anywhere in the hub (where Articula and Julix export an FMU, a linear model, a gain) holds generated files, made again from the hub, so its files stay on disk but out of the history and the file tree. To version them, take `out/` out of `ignore` ({menu}`Settings > Hub`, or `paperboat hub config <hub> ignore ".paperboat/out/ *.tmp"`). To keep one result in the history, put it beside `out/` instead of in it. A hub made before keeps the `ignore` it has.
 
-`.malachite/` holds `hub.toml`, `reader.toml`, `icons.toml` and `history/`; the rest of it (`out/`, `trash/`) can be deleted while no Malachite has the hub open (`serving.pid` tells `hub move` that one does).
+`.paperboat/` holds `hub.toml`, `reader.toml`, `icons.toml` and `history/`; the rest of it (`out/`, `trash/`) can be deleted while no Malachite has the hub open (`serving.pid` tells `hub move` that one does).
 
 ## Folder icons
 
-From 0.6.3, `.malachite/icons.toml` holds the emoji a folder shows in Files in place of its folder icon, set from the folder's **Set icon…** ([Notes](notes.md)). One line a folder: its path from the hub's root, then its emoji:
+From 0.6.3, `.paperboat/icons.toml` holds the emoji a folder shows in Files in place of its folder icon, set from the folder's **Set icon…** ([Notes](notes.md)). One line a folder: its path from the hub's root, then its emoji:
 
 ```
 # This hub's folder icons: a folder's path from the hub's root, then its emoji. Set from Files › Set icon….
@@ -28,7 +28,7 @@ It belongs to the hub: it travels with it, syncs and is versioned. Malachite dra
 
 ## How Malachite reader shows the hub
 
-From 0.4.0, `.malachite/reader.toml` says how Malachite reader shows the hub, as a book: in the reader's window (press {kbd}`Ctrl K`, then choose "Open in reader"), in a site exported from it and in an embed of that site ([Malachite reader](malachite-reader.md)). It belongs to the hub as `hub.toml` does: it travels with the hub, is versioned, is kept when you copy an example, and All files shows it. Every key is optional, and a hub without the file reads with the defaults:
+From 0.4.0, `.paperboat/reader.toml` says how Malachite reader shows the hub, as a book: in the reader's window (press {kbd}`Ctrl K`, then choose "Open in reader"), in a site exported from it and in an embed of that site ([Malachite reader](malachite-reader.md)). It belongs to the hub as `hub.toml` does: it travels with the hub, is versioned, is kept when you copy an example, and All files shows it. Every key is optional, and a hub without the file reads with the defaults:
 
 | Key | Takes | Default |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ When two machines change the same file, the sync app leaves a conflict copy. Mal
 
 ## A hub's packages
 
-`.malachite/hub.toml [packages]` lists the packages a hub relies on:
+`.paperboat/hub.toml [packages]` lists the packages a hub relies on:
 
 ```toml
 [packages]
@@ -110,7 +110,7 @@ In a hub that isn't yours, the notice offers the hub's own packages you opened w
 
 Both change `hub.toml` as text, so the rest of it stays as written (its settings, comments, other tables). They edit the plain form only: a `[packages]` table of one-line `name = value` entries. One written another way (inline, with dotted keys, a sub-table, a value over several lines) is refused with *hub.toml's \[packages\] is written in a way Malachite doesn't change: edit it by hand*, and nothing is written. Changing the hub's own settings (its name, its author) keeps `[packages]` and any other table as they are.
 
-**Make a package…** (in {menu}`Settings > Hub > Packages`, and {menu}`Note > Make a package…`, also in {kbd}`Ctrl K`) opens the Make dialog with the hub's files that something takes, under their folders, to pick. **Make a package from these…** (a file's or folder's menu in Files, and a tab's menu) opens it with that file, or the folder's files that something takes, already chosen; **Add files…** lists the rest of the hub's. Which files something takes comes from each app and runtime (`paperboat addon kinds`): notes become Malachite templates ({menu}`New note > From a template`), `.pss` files Simplicial subsystems, `.jl` files a Julia package, and so on. A file nothing takes is listed greyed (*nothing takes .csv*) and can't be ticked. The hub's `packages/` and `.malachite/` are never listed. The files are copied, never moved.
+**Make a package…** (in {menu}`Settings > Hub > Packages`, and {menu}`Note > Make a package…`, also in {kbd}`Ctrl K`) opens the Make dialog with the hub's files that something takes, under their folders, to pick. **Make a package from these…** (a file's or folder's menu in Files, and a tab's menu) opens it with that file, or the folder's files that something takes, already chosen; **Add files…** lists the rest of the hub's. Which files something takes comes from each app and runtime (`paperboat addon kinds`): notes become Malachite templates ({menu}`New note > From a template`), `.pss` files Simplicial subsystems, `.jl` files a Julia package, and so on. A file nothing takes is listed greyed (*nothing takes .csv*) and can't be ticked. The hub's `packages/` and `.paperboat/` are never listed. The files are copied, never moved.
 
 The name is a-z, 0-9 and `-`, up to 64; any other says why, and the version starts at 0.1.0. **It becomes** shows what the chosen files become (`paperboat package make --dry-run`): where each goes, its name and from which files. It is asked again a moment after you stop typing the name or change the files, and only the latest answer shows. When a package of that name is installed already, the dialog warns, and does not refuse: *A package named labnotes is installed · from paperboat-index · yours would be a second labnotes from another source: pick another name, or Make it anyway and choose which to keep when it installs*. **Make package** is off until a file is chosen and the name is one (and, for a folder, the folder is chosen).
 

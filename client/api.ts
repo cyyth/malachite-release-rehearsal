@@ -76,7 +76,7 @@ export type Session = RuntimeSession & {
   lang: Lang;
   running: { note: string; title?: string; path?: string; since?: string }[];
 };
-/** The open hub's settings (.malachite/hub.toml) and where it is. */
+/** The open hub's settings (.paperboat/hub.toml) and where it is. */
 export type HubConf = {
   id: string;
   name: string;
@@ -99,6 +99,10 @@ export type KnownHub = {
   place: Place;
   name: string;
   missing?: boolean;
+  /** With `missing`: the folder is there and is no hub. */
+  notHub?: boolean;
+  /** With `missing`: the folder is there and its hub.toml can't be read: why. */
+  problem?: string;
   conflicts?: string[];
   notes?: number;
 };
@@ -161,7 +165,7 @@ export const api = {
   hubs: () => call<KnownHub[]>("GET", "/api/hubs"),
   hubSet: (key: "name" | "author" | "keep" | "ignore", value: string) =>
     call<HubConf>("POST", "/api/hub/config", { key, value }),
-  /** How Malachite reader shows the hub (.malachite/reader.toml): Settings › Hub › Reader. */
+  /** How Malachite reader shows the hub (.paperboat/reader.toml): Settings › Hub › Reader. */
   readerConf: () => call<ReaderConf>("GET", "/api/reader/conf"),
   /** One of its keys set; "" (or its default) takes it out of the file. */
   readerSet: (key: ReaderKey, value: string) => call<ReaderConf>("POST", "/api/hub/reader", { key, value }),
@@ -257,9 +261,9 @@ export const api = {
   },
   /** A .pst a note embeds: what it holds (server/station.ts) and the hub's flows on it. */
   station: (p: string) => call<Station>("GET", `/api/station?path=${q(p)}`),
-  /** The Views page's files with their text: `.malachite/views/*.toml` and any still in `views/` (server/hub.ts). */
+  /** The Views page's files with their text: `.paperboat/views/*.toml` and any still in `views/` (server/hub.ts). */
   views: () => call<{ home: string; files: ViewFile[] }>("GET", "/api/views"),
-  /** Writes a view file: the views' own write, the only one that may write in `.malachite/views/`. */
+  /** Writes a view file: the views' own write, the only one that may write in `.paperboat/views/`. */
   saveView: (p: string, text: string) => call<Record<string, never>>("PUT", `/api/view?path=${q(p)}`, { text }),
   /** A view's delete: to the hub's trash (Restore in Trash, or the toast's Undo, brings it back). */
   trashView: (path: string) => call<{ id: string; path: string }>("POST", "/api/view/trash", { path }),
@@ -284,7 +288,7 @@ export const api = {
   folder: (p: string) => call<{ path: string; expect?: Stamp }>("POST", "/api/folder", { path: p }),
   /** `expect` and `undone`: undo in Files (fileOps). What the move carried (a note's diagrams) and the links it
    *  rewrote (`links`: what named the file now names it where it is) come back. */
-  /** A folder's icon (an emoji; undefined: Reset icon), its line of .malachite/icons.toml. */
+  /** A folder's icon (an emoji; undefined: Reset icon), its line of .paperboat/icons.toml. */
   setIcon: (path: string, icon?: string) =>
     call<{ icons: Record<string, string> }>("POST", "/api/icon", { path, icon }),
   move: (from: string, to: string, expect?: Stamp, undone = false) =>

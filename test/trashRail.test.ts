@@ -21,7 +21,7 @@ test("the rail's Notes key leaves the trash, after a Restore too", { skip, timeo
     hub = path.join(dir, "hub"),
     shots = process.env.PB_SHOTS;
   for (const [f, text] of Object.entries({
-    ".malachite/hub.toml": 'id = "h_trashrail"\nname = "trashrail"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_trashrail"\nname = "trashrail"\nschema = 3\n',
     "a.md": "# Alpha\n",
     "b.md": "# Beta\n",
   })) {

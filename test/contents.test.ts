@@ -15,7 +15,7 @@ import { tempDir } from "./browser.ts";
 
 /** The mockup's hub: Simplicial's user guide. */
 const GUIDE: Record<string, string> = {
-  ".malachite/hub.toml": 'id = "h_guide"\nname = "guide"\nschema = 3\n',
+  ".paperboat/hub.toml": 'id = "h_guide"\nname = "guide"\nschema = 3\n',
   "index.md":
     "# Simplicial user guide\nThe user guide of Simplicial.\n\n```toctree\n[[getting-started/index]]\n[[stations/index]]\n[[toolkits/index]]\n```\n",
   "getting-started/index.md": "# Getting started\n\n```toctree\n[[install]]\n[[first-flow]]\n```\n",
@@ -89,7 +89,7 @@ test("the heading above a toctree block is the caption of the group it starts (m
     "snake_case_name, x and a_b_",
   );
   const h = hubOf({
-    ".malachite/hub.toml": 'id = "h_groups"\nname = "groups"\nschema = 3\n',
+    ".paperboat/hub.toml": 'id = "h_groups"\nname = "groups"\nschema = 3\n',
     "index.md":
       "# Guide\n\n## Start here\n\n```toctree\n[[one]]\n[[two]]\n```\n\n## Reference\n\n```toctree\n[[three]]\n```\n",
     "one.md": "# One\n",

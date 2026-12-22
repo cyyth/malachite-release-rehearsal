@@ -88,7 +88,7 @@ test("another machine's past joins with a note that can't be read, and the file 
         h.save();
         h.pack();
       });
-    fs.cpSync(path.join(b, ".malachite", "history"), path.join(a, ".malachite", "history"), { recursive: true });
+    fs.cpSync(path.join(b, ".paperboat", "history"), path.join(a, ".paperboat", "history"), { recursive: true });
     fs.writeFileSync(path.join(a, "closed.md"), "# Closed\n");
     fs.chmodSync(path.join(a, "closed.md"), 0o000);
     on("desk", () => {

@@ -8,7 +8,7 @@ While Malachite runs, a version of the hub is made once its files have been stil
 
 The hub's `keep` setting (`90d`, `1y` or `always`) applies to the trash ([Notes](notes.md), The trash); for versions it is not applied yet: today every version is kept.
 
-Underneath it is Git, kept outside the hub (`$PAPERBOAT_HOME/hubs/<id>/git/`), and the history travels with the hub as one file per machine (`.malachite/history/<machine>.bundle`). There is no Git folder inside a hub.
+Underneath it is Git, kept outside the hub (`$PAPERBOAT_HOME/hubs/<id>/git/`), and the history travels with the hub as one file per machine (`.paperboat/history/<machine>.bundle`). There is no Git folder inside a hub.
 
 The hub's activity log is the Log page ([Notes](notes.md), The activity log); a sealed note is in [Notes](notes.md), Properties and sealing.
 

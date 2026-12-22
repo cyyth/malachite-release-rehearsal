@@ -37,11 +37,11 @@ test("two servers start one hub at the same instant, many times: no crash, one v
         top = path.join(dir, "repo"),
         root = path.join(top, "hub");
       fs.mkdirSync(home, { recursive: true });
-      fs.mkdirSync(path.join(root, ".malachite"), { recursive: true });
+      fs.mkdirSync(path.join(root, ".paperboat"), { recursive: true });
       execFileSync("git", ["init", "-q"], { cwd: top });
-      fs.writeFileSync(path.join(root, ".gitignore"), "**/.malachite/*\n"); // the hub's own, as the examples ship
+      fs.writeFileSync(path.join(root, ".gitignore"), "**/.paperboat/*\n"); // the hub's own, as the examples ship
       fs.writeFileSync(path.join(root, "a.md"), "# a\n");
-      fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), `id = "h_two${i}"\nname = "Two"\nschema = 3\n`);
+      fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), `id = "h_two${i}"\nname = "Two"\nschema = 3\n`);
       const at = Date.now() + 700;
       const start = () =>
         new Promise<{ ok: boolean; why?: string; notices?: number }>((resolve) => {

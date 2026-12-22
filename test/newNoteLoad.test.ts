@@ -30,7 +30,7 @@ for (const slow of ["create", "note"] as const)
       hub = path.join(dir, "hub"),
       bin = path.join(dir, "paperboat");
     write(hub, {
-      ".malachite/hub.toml": 'id = "h_nnload"\nname = "nnload"\nschema = 3\n',
+      ".paperboat/hub.toml": 'id = "h_nnload"\nname = "nnload"\nschema = 3\n',
       "motor.md": "# Motor notes\n\nThe rack.\n",
     });
     fs.writeFileSync(bin, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });

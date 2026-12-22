@@ -10,8 +10,8 @@ import { standInCli } from "./standIn.ts";
 
 function hub(tmp: string) {
   const dir = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(dir, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_space"\nname = "space"\nschema = 3\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_space"\nname = "space"\nschema = 3\n');
   fs.writeFileSync(path.join(dir, "alpha.md"), "# Alpha\n\nThe alpha note.\n");
   fs.writeFileSync(path.join(dir, "beta.md"), "# Beta\n\nThe beta note.\n");
   return dir;

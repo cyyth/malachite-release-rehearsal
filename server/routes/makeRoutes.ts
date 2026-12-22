@@ -42,7 +42,7 @@ export const makeRoutes: Routes<HubCtx> = {
       hub.writable();
       // what the CLI writes in the hub: the package's folder in packages/, and its line in hub.toml
       checkWithin(hub.root, path.join(hub.root, "packages", name));
-      checkWithin(hub.root, path.join(hub.root, ".malachite", "hub.toml"));
+      checkWithin(hub.root, path.join(hub.root, ".paperboat", "hub.toml"));
     } else if (!path.isAbsolute(folder) || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory())
       throw new HubError(say("malachite.msg.which-folder"), 400);
     const made = await make(run, {

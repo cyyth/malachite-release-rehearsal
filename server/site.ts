@@ -5,7 +5,7 @@
 // search, folding, the narrow fit and moving between pages without a reload; reader/contents.json, reader/search.json
 // and reader/help.json; help/<id>.html for each help id, a page that goes on to the page and heading that documents it
 // (the address released apps open for F1 and Learn more); reader/icon.<type>, the hub's icon. Links are relative, so
-// any path serves it. Nothing else of the hub goes out: no `.malachite/`, no note the reader doesn't show, no file no
+// any path serves it. Nothing else of the hub goes out: no `.paperboat/`, no note the reader doesn't show, no file no
 // page shows. `.malachite-site` says the folder is an export and lists what it wrote, so the next export may replace
 // it; a folder in the hub, or one holding files no export made, is refused. A docs build says what it is (`BookBuild`:
 // `--version`, `--unreleased`, `--site`, `--search`) in contents.json, and a next build's pages show the Unreleased

@@ -56,8 +56,8 @@ process.env.XDG_CONFIG_HOME = tmp("make-cfg-");
 
 test("Make a package: the files something takes, what they become, made in the hub and installed; refusals in the CLI's words", async () => {
   const dir = tmp("make-hub-");
-  fs.mkdirSync(path.join(dir, ".malachite"));
-  fs.writeFileSync(path.join(dir, ".malachite", "hub.toml"), 'id = "h_make"\nname = "Pump study"\nschema = 3\n');
+  fs.mkdirSync(path.join(dir, ".paperboat"));
+  fs.writeFileSync(path.join(dir, ".paperboat", "hub.toml"), 'id = "h_make"\nname = "Pump study"\nschema = 3\n');
   for (const [f, text] of [
     ["notes/run.md", "# Run log\n"],
     ["src/fit.jl", "fit() = 1\n"],

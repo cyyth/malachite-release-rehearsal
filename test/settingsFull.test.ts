@@ -158,7 +158,7 @@ test("Keep mine's version: refused, and why, while the file as it is can't be in
   try {
     fs.mkdirSync(path.join(r.hub, "build"));
     fs.writeFileSync(path.join(r.hub, "build/out.md"), "made\n");
-    fs.appendFileSync(path.join(r.hub, ".malachite/hub.toml"), 'ignore = "build/"\n');
+    fs.appendFileSync(path.join(r.hub, ".paperboat/hub.toml"), 'ignore = "build/"\n');
     const { call, ask } = await r.open(),
       keep = (p: string) => ask("POST", "/api/versions/keep", { path: p });
     assert.equal((await keep("a.md")).status, 200);
@@ -184,7 +184,7 @@ test("Restore over a file the versions leave out now, or a folder that holds one
   const r = await rig();
   try {
     const at = (p: string) => path.join(r.hub, p),
-      conf = at(".malachite/hub.toml");
+      conf = at(".paperboat/hub.toml");
     fs.mkdirSync(at("build"));
     fs.writeFileSync(at("build/out.md"), "first\n");
     fs.writeFileSync(at("plan"), "a file\n");

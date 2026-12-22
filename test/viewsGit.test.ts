@@ -1,8 +1,8 @@
 // A hub's own .gitignore must not hide its views (malachite#484), with real Git: the history (Malachite's own, apart
-// from the user's) versions `.malachite/hub.toml`, `reader.toml`, `icons.toml` and the view files whatever the hub's
+// from the user's) versions `.paperboat/hub.toml`, `reader.toml`, `icons.toml` and the view files whatever the hub's
 // .gitignore says; the user's own repository is never staged, committed or changed, but for the one line Malachite
 // adds to the hub's .gitignore when that keeps the views in Git (and says so); where no added line can help (the whole
-// `.malachite/` ignored, or the rule in another file) the views stay in `views/` and work from there.
+// `.paperboat/` ignored, or the rule in another file) the views stay in `views/` and work from there.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -17,15 +17,15 @@ process.env.PAPERBOAT_HOME = tmp();
 
 /** The examples' own .gitignore, byte for byte (paperboat-examples hubs/my-hub/.gitignore). */
 const EXAMPLES = [
-  "# Malachite keeps only hub.toml in Git; the rest of .malachite/ is per machine",
-  "**/.malachite/*",
-  "!**/.malachite/hub.toml",
+  "# Malachite keeps only hub.toml in Git; the rest of .paperboat/ is per machine",
+  "**/.paperboat/*",
+  "!**/.paperboat/hub.toml",
   "*.tmp",
   "out/",
   "golden/build/",
   "",
 ].join("\n");
-const LINE = "!**/.malachite/views/";
+const LINE = "!**/.paperboat/views/";
 const VIEW = (name: string) => `name = "${name}"\nshow = "board"\n`;
 
 /** The user's Git, as the user runs it: its own environment, never Malachite's. */
@@ -42,7 +42,7 @@ let n = 0;
 const write = (root: string, files: Record<string, string>) => {
   // each hub its own id: its history is kept by id
   for (const [f, t0] of Object.entries(files)) {
-    const t = f === ".malachite/hub.toml" ? t0.replace("h_gi", `h_gi${process.pid}_${++n}`) : t0;
+    const t = f === ".paperboat/hub.toml" ? t0.replace("h_gi", `h_gi${process.pid}_${++n}`) : t0;
     fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     fs.writeFileSync(path.join(root, f), t);
   }
@@ -51,9 +51,9 @@ const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf
 const has = (dir: string, f: string) => fs.existsSync(path.join(dir, f));
 
 const HUB_FILES = {
-  ".malachite/hub.toml": 'id = "h_gi"\nname = "gi"\nschema = 3\n',
-  ".malachite/reader.toml": 'title = "Reader"\n',
-  ".malachite/icons.toml": '"Notes" = "📚"\n',
+  ".paperboat/hub.toml": 'id = "h_gi"\nname = "gi"\nschema = 3\n',
+  ".paperboat/reader.toml": 'title = "Reader"\n',
+  ".paperboat/icons.toml": '"Notes" = "📚"\n',
   "a.md": "# A\n",
   "views/board.toml": VIEW("Board"),
   "views/list.toml": VIEW("List"),
@@ -94,7 +94,7 @@ test("the examples' .gitignore: the line is added after it, the views move, the 
   // the one line, after the rest, which is as it was
   assert.equal(read(root, ".gitignore"), `${EXAMPLES}${LINE}\n`);
   assert.ok(!has(root, "views"), "the views moved");
-  assert.equal(read(root, ".malachite/views/board.toml"), VIEW("Board"));
+  assert.equal(read(root, ".paperboat/views/board.toml"), VIEW("Board"));
   // the user's Git: nothing staged, committed or stashed; it shows the line, the views gone from views/ and the new place
   assert.deepEqual(repoState(top), before);
   assert.deepEqual(
@@ -103,12 +103,12 @@ test("the examples' .gitignore: the line is added after it, the views move, the 
       " M .gitignore",
       " D views/board.toml",
       " D views/list.toml",
-      "?? .malachite/views/board.toml",
-      "?? .malachite/views/list.toml",
+      "?? .paperboat/views/board.toml",
+      "?? .paperboat/views/list.toml",
     ]),
   );
   assert.throws(
-    () => ugit(top, "check-ignore", "-q", "--no-index", ".malachite/views/board.toml"),
+    () => ugit(top, "check-ignore", "-q", "--no-index", ".paperboat/views/board.toml"),
     { status: 1 },
     "not ignored",
   );
@@ -123,41 +123,41 @@ test("the examples' .gitignore: the line is added after it, the views move, the 
   const id = h.save("a version");
   assert.ok(id);
   const got = await versioned(h, id, [
-    ".malachite/hub.toml",
-    ".malachite/reader.toml",
-    ".malachite/icons.toml",
-    ".malachite/views/board.toml",
-    ".malachite/views/list.toml",
+    ".paperboat/hub.toml",
+    ".paperboat/reader.toml",
+    ".paperboat/icons.toml",
+    ".paperboat/views/board.toml",
+    ".paperboat/views/list.toml",
   ]);
-  assert.equal(got[".malachite/views/board.toml"], VIEW("Board"));
-  assert.equal(got[".malachite/views/list.toml"], VIEW("List"));
-  assert.match(got[".malachite/hub.toml"] ?? "", /h_gi\d+_\d+/);
-  assert.match(got[".malachite/reader.toml"] ?? "", /Reader/);
-  assert.match(got[".malachite/icons.toml"] ?? "", /Notes/);
+  assert.equal(got[".paperboat/views/board.toml"], VIEW("Board"));
+  assert.equal(got[".paperboat/views/list.toml"], VIEW("List"));
+  assert.match(got[".paperboat/hub.toml"] ?? "", /h_gi\d+_\d+/);
+  assert.match(got[".paperboat/reader.toml"] ?? "", /Reader/);
+  assert.match(got[".paperboat/icons.toml"] ?? "", /Notes/);
   // …and what is not versioned stays out: the log, the history, the trash
-  assert.equal(await h.show(id, ".malachite/log"), null);
+  assert.equal(await h.show(id, ".paperboat/log"), null);
   // a changed view is a version, and Restore brings the view back
-  hub.writeView(".malachite/views/board.toml", VIEW("Board 2"));
+  hub.writeView(".paperboat/views/board.toml", VIEW("Board 2"));
   const second = h.save("a view changed");
   assert.ok(second);
-  assert.equal(await h.show(second, ".malachite/views/board.toml"), VIEW("Board 2"));
-  fs.rmSync(path.join(root, ".malachite/views/board.toml"));
+  assert.equal(await h.show(second, ".paperboat/views/board.toml"), VIEW("Board 2"));
+  fs.rmSync(path.join(root, ".paperboat/views/board.toml"));
   h.save("a view deleted");
   const gone = h.versions().find((v) => v.id === id)!;
   h.restore(gone.id);
-  assert.equal(read(root, ".malachite/views/board.toml"), VIEW("Board"), "Restore brought it back");
+  assert.equal(read(root, ".paperboat/views/board.toml"), VIEW("Board"), "Restore brought it back");
   // and still nothing of the user's repository was touched by any of it
   assert.deepEqual(repoState(top), before);
 });
 
-test("the whole .malachite/ ignored: no line can help, the views stay in views/ and work from there; the history has them", async () => {
-  const ignore = "node_modules/\n.malachite/\n";
+test("the whole .paperboat/ ignored: no line can help, the views stay in views/ and work from there; the history has them", async () => {
+  const ignore = "node_modules/\n.paperboat/\n";
   const { top, root } = userHub({ ignore });
   const before = repoState(top);
   const hub = new Hub(root);
   assert.equal(read(root, ".gitignore"), ignore, "the file is as it was");
   assert.ok(has(root, "views/board.toml") && has(root, "views/list.toml"), "nothing moved");
-  assert.ok(!has(root, ".malachite/views"));
+  assert.ok(!has(root, ".paperboat/views"));
   assert.deepEqual(repoState(top), before);
   assert.deepEqual(status(top), [], "the user's Git sees no change at all");
   assert.deepEqual(hub.takeNotices(), []);
@@ -171,7 +171,7 @@ test("the whole .malachite/ ignored: no line can help, the views stay in views/ 
   hub.renameView("views/new.toml", "views/newer.toml", "Newer");
   assert.ok(has(root, "views/newer.toml") && !has(root, "views/new.toml"));
   assert.throws(
-    () => hub.renameView("views/newer.toml", ".malachite/views/newer.toml", "Newer"),
+    () => hub.renameView("views/newer.toml", ".paperboat/views/newer.toml", "Newer"),
     /./,
     "never into the ignored place",
   );
@@ -181,14 +181,14 @@ test("the whole .malachite/ ignored: no line can help, the views stay in views/ 
   const got = await versioned(h, id, [
     "views/board.toml",
     "views/newer.toml",
-    ".malachite/hub.toml",
-    ".malachite/reader.toml",
-    ".malachite/icons.toml",
+    ".paperboat/hub.toml",
+    ".paperboat/reader.toml",
+    ".paperboat/icons.toml",
   ]);
   assert.equal(got["views/board.toml"], VIEW("Board"));
   assert.equal(got["views/newer.toml"], VIEW("Newer"));
   assert.ok(
-    got[".malachite/hub.toml"] && got[".malachite/reader.toml"] && got[".malachite/icons.toml"],
+    got[".paperboat/hub.toml"] && got[".paperboat/reader.toml"] && got[".paperboat/icons.toml"],
     "the settings are versioned anyway",
   );
   assert.ok(hub.events().some((e) => "action" in e && e.action === "views.kept"));
@@ -196,7 +196,7 @@ test("the whole .malachite/ ignored: no line can help, the views stay in views/ 
 
 test("a .gitignore above the hub (another file's rule): the views stay in views/, nothing is written outside the hub", async () => {
   const { top, root } = userHub({
-    above: "**/.malachite/*\n!**/.malachite/hub.toml\n",
+    above: "**/.paperboat/*\n!**/.paperboat/hub.toml\n",
     sub: "work/hub",
     files: Object.fromEntries(Object.entries(HUB_FILES).map(([f, t]) => [f, t])),
   });
@@ -207,16 +207,16 @@ test("a .gitignore above the hub (another file's rule): the views stay in views/
   assert.ok(!has(root, ".gitignore"));
   assert.equal(read(top, ".gitignore"), rootIgnore);
   assert.ok(has(root, "views/board.toml"), "stayed");
-  assert.ok(!has(root, ".malachite/views"));
+  assert.ok(!has(root, ".paperboat/views"));
   assert.deepEqual(repoState(top), before);
   assert.deepEqual(status(top), []);
   const h = new History(hub);
   const id = h.save("a version");
   assert.ok(id);
   assert.equal(await h.show(id, "views/board.toml"), VIEW("Board"));
-  assert.ok(await h.show(id, ".malachite/reader.toml"), "reader.toml is versioned although the rule hides it");
+  assert.ok(await h.show(id, ".paperboat/reader.toml"), "reader.toml is versioned although the rule hides it");
   // a rule above the hub with a .gitignore of the hub's own that cannot change it either
-  const two = userHub({ above: "**/.malachite/*\n", ignore: "*.tmp\n", sub: "hub2" });
+  const two = userHub({ above: "**/.paperboat/*\n", ignore: "*.tmp\n", sub: "hub2" });
   const hub2 = new Hub(two.root);
   assert.equal(read(two.root, ".gitignore"), "*.tmp\n", "not touched: it is not the rule that hides the folder");
   assert.ok(has(two.root, "views/board.toml"));
@@ -228,32 +228,32 @@ test("no .gitignore, or no Git repository: the views move, and the history versi
   const a = userHub({ ignore: null });
   const hubA = new Hub(a.root);
   assert.ok(!has(a.root, ".gitignore"), "none is made");
-  assert.ok(!has(a.root, "views") && has(a.root, ".malachite/views/board.toml"));
+  assert.ok(!has(a.root, "views") && has(a.root, ".paperboat/views/board.toml"));
   assert.deepEqual(hubA.takeNotices(), []);
   const hA = new History(hubA);
   const idA = hA.save("a version");
   assert.ok(idA);
-  assert.equal(await hA.show(idA, ".malachite/views/board.toml"), VIEW("Board"));
+  assert.equal(await hA.show(idA, ".paperboat/views/board.toml"), VIEW("Board"));
   // not a repository at all
   const dir = tmp();
   write(dir, HUB_FILES);
   const hubB = new Hub(dir);
   assert.ok(!has(dir, ".gitignore") && !has(dir, ".git"));
-  assert.ok(!has(dir, "views") && has(dir, ".malachite/views/list.toml"));
+  assert.ok(!has(dir, "views") && has(dir, ".paperboat/views/list.toml"));
   const hB = new History(hubB);
   const idB = hB.save("a version");
   assert.ok(idB);
-  assert.equal(await hB.show(idB, ".malachite/views/list.toml"), VIEW("List"));
-  assert.ok(await hB.show(idB, ".malachite/icons.toml"));
+  assert.equal(await hB.show(idB, ".paperboat/views/list.toml"), VIEW("List"));
+  assert.ok(await hB.show(idB, ".paperboat/icons.toml"));
 });
 
-test("a hub already moved by main (the views in .malachite/views, hidden by its .gitignore) gets the line, and is versioned", async () => {
+test("a hub already moved by main (the views in .paperboat/views, hidden by its .gitignore) gets the line, and is versioned", async () => {
   const files = Object.fromEntries(
     Object.entries(HUB_FILES)
       .filter(([f]) => !f.startsWith("views/"))
       .concat([
-        [".malachite/views/board.toml", VIEW("Board")],
-        [".malachite/views/list.toml", VIEW("List")],
+        [".paperboat/views/board.toml", VIEW("Board")],
+        [".paperboat/views/list.toml", VIEW("List")],
       ]),
   );
   const { top, root } = userHub({ ignore: EXAMPLES, files });
@@ -261,16 +261,16 @@ test("a hub already moved by main (the views in .malachite/views, hidden by its 
   const before = repoState(top);
   const hub = new Hub(root);
   assert.equal(read(root, ".gitignore"), `${EXAMPLES}${LINE}\n`);
-  assert.ok(has(root, ".malachite/views/board.toml"));
+  assert.ok(has(root, ".paperboat/views/board.toml"));
   assert.deepEqual(repoState(top), before);
   assert.deepEqual(
     status(top),
-    [" M .gitignore", "?? .malachite/views/board.toml", "?? .malachite/views/list.toml"].sort(),
+    [" M .gitignore", "?? .paperboat/views/board.toml", "?? .paperboat/views/list.toml"].sort(),
   );
   const h = new History(hub);
   const id = h.save("a version");
   assert.ok(id);
-  assert.equal(await h.show(id, ".malachite/views/board.toml"), VIEW("Board"));
+  assert.equal(await h.show(id, ".paperboat/views/board.toml"), VIEW("Board"));
   // opened again: the line is there, once, and nothing more is said
   assert.equal(hub.takeNotices().length, 1);
   const again = new Hub(root);
@@ -285,19 +285,19 @@ test("the line keeps the file as it was: CRLF endings, no final newline, a file 
   new Hub(a.root);
   assert.equal(read(a.root, ".gitignore"), `${crlf}${LINE}\r\n`);
   // no newline at the end of the last line
-  const bare = "**/.malachite/*\n!**/.malachite/hub.toml";
+  const bare = "**/.paperboat/*\n!**/.paperboat/hub.toml";
   const b = userHub({ ignore: bare });
   new Hub(b.root);
   assert.equal(read(b.root, ".gitignore"), `${bare}\n${LINE}\n`);
   // CRLF and no final newline
-  const both = "**/.malachite/*\r\n!**/.malachite/hub.toml";
+  const both = "**/.paperboat/*\r\n!**/.paperboat/hub.toml";
   const c = userHub({ ignore: both });
   new Hub(c.root);
   assert.equal(read(c.root, ".gitignore"), `${both}\r\n${LINE}\r\n`);
   // the bytes before are the same bytes
   assert.ok(fs.readFileSync(path.join(c.root, ".gitignore")).subarray(0, both.length).equals(Buffer.from(both)));
   // a file that has the line already, and a later line that hides the folder again: not added twice, not touched
-  const twice = `${EXAMPLES}${LINE}\n.malachite/views/\n`;
+  const twice = `${EXAMPLES}${LINE}\n.paperboat/views/\n`;
   const d = userHub({ ignore: twice });
   const hubD = new Hub(d.root);
   assert.equal(read(d.root, ".gitignore"), twice);
@@ -305,23 +305,23 @@ test("the line keeps the file as it was: CRLF endings, no final newline, a file 
   assert.equal(hubD.viewsHome, "views");
 });
 
-test("views already in .malachite/views under a rule no line can change: they stay, new ones go to views/, the history has all", async () => {
-  const files = { ...HUB_FILES, ".malachite/views/old.toml": VIEW("Old") } as Record<string, string>;
+test("views already in .paperboat/views under a rule no line can change: they stay, new ones go to views/, the history has all", async () => {
+  const files = { ...HUB_FILES, ".paperboat/views/old.toml": VIEW("Old") } as Record<string, string>;
   delete files["views/board.toml"];
   delete files["views/list.toml"];
-  const { top, root } = userHub({ ignore: ".malachite/\n", files });
+  const { top, root } = userHub({ ignore: ".paperboat/\n", files });
   const hub = new Hub(root);
-  assert.equal(read(root, ".gitignore"), ".malachite/\n");
+  assert.equal(read(root, ".gitignore"), ".paperboat/\n");
   assert.equal(hub.viewsHome, "views");
   assert.deepEqual(
     hub.views().map((v) => v.path),
-    [".malachite/views/old.toml"],
+    [".paperboat/views/old.toml"],
   );
   hub.writeView("views/fresh.toml", VIEW("Fresh"));
   const h = new History(hub);
   const id = h.save("a version");
   assert.ok(id);
-  assert.equal(await h.show(id, ".malachite/views/old.toml"), VIEW("Old"));
+  assert.equal(await h.show(id, ".paperboat/views/old.toml"), VIEW("Old"));
   assert.equal(await h.show(id, "views/fresh.toml"), VIEW("Fresh"));
   assert.deepEqual(status(top), ["?? views/fresh.toml"], "Git sees the new view, in the place it does not ignore");
 });
@@ -347,7 +347,7 @@ function withGit(body: string | null, run: () => void) {
 function stayed(root: string, hub: Hub) {
   assert.equal(read(root, ".gitignore"), GITIGNORE_AS_IT_WAS, "the .gitignore is as it was");
   assert.ok(has(root, "views/board.toml") && has(root, "views/list.toml"), "the views are where they were");
-  assert.ok(!has(root, ".malachite/views"), "none moved");
+  assert.ok(!has(root, ".paperboat/views"), "none moved");
   assert.ok(hub.events().some((e) => "action" in e && e.action === "views.kept"));
   assert.deepEqual(hub.takeNotices(), []);
 }
@@ -382,14 +382,14 @@ test("a worktree or submodule (.git is a file) is a repository: Git answers, the
   assert.ok(fs.statSync(path.join(wt, ".git")).isFile());
   new Hub(wt);
   assert.equal(read(wt, ".gitignore"), `${EXAMPLES}${LINE}\n`);
-  assert.ok(has(wt, ".malachite/views/board.toml") && !has(wt, "views"));
+  assert.ok(has(wt, ".paperboat/views/board.toml") && !has(wt, "views"));
   // and a .git file above the hub, which Git can't follow, is a repository too: no answer, the views stay
   const { top: t2 } = userHub({ ignore: EXAMPLES, sub: "deep/hub" });
   const root2 = path.join(t2, "deep/hub");
   fs.rmSync(path.join(t2, ".git"), { recursive: true });
   fs.writeFileSync(path.join(t2, ".git"), "gitdir: /nowhere\n");
   const hub2 = new Hub(root2);
-  assert.ok(has(root2, "views/board.toml") && !has(root2, ".malachite/views"), "a .git file above: unclear, kept");
+  assert.ok(has(root2, "views/board.toml") && !has(root2, ".paperboat/views"), "a .git file above: unclear, kept");
   assert.ok(hub2.events().some((e) => "action" in e && e.action === "views.kept"));
 });
 
@@ -411,8 +411,8 @@ test("a .gitignore that can't be read (Git says the hub's own file ignores the v
     'case "$*" in',
     '  *"rev-parse --is-inside-work-tree"*) echo true; exit 0;;',
     '  *"rev-parse --show-toplevel"*) pwd; exit 0;;',
-    '  *"check-ignore -v"*) printf ".gitignore:2:**/.malachite/*\\t.malachite/views/view.toml\\n"; exit 0;;',
-    '  *"check-ignore -q"*"-- .malachite") exit 1;;',
+    '  *"check-ignore -v"*) printf ".gitignore:2:**/.paperboat/*\\t.paperboat/views/view.toml\\n"; exit 0;;',
+    '  *"check-ignore -q"*"-- .paperboat") exit 1;;',
     '  *"check-ignore -q"*) exit 0;;',
     "esac",
     "exit 1",
@@ -423,7 +423,7 @@ test("a .gitignore that can't be read (Git says the hub's own file ignores the v
       hub = new Hub(root);
     });
   });
-  assert.ok(has(root, "views/board.toml") && !has(root, ".malachite/views"));
+  assert.ok(has(root, "views/board.toml") && !has(root, ".paperboat/views"));
   assert.ok(hub?.events().some((e) => "action" in e && e.action === "views.kept"));
   assert.deepEqual(hub?.takeNotices(), []);
 });
@@ -441,8 +441,8 @@ test("the line is taken back by cutting the file to its old length: the user's b
       'case "$*" in',
       '  *"rev-parse --is-inside-work-tree"*) echo true; exit 0;;',
       '  *"rev-parse --show-toplevel"*) pwd; exit 0;;',
-      '  *"check-ignore -v"*) printf ".gitignore:2:**/.malachite/*\\t.malachite/views/view.toml\\n"; exit 0;;',
-      '  *"check-ignore -q"*"-- .malachite") exit 1;;',
+      '  *"check-ignore -v"*) printf ".gitignore:2:**/.paperboat/*\\t.paperboat/views/view.toml\\n"; exit 0;;',
+      '  *"check-ignore -q"*"-- .paperboat") exit 1;;',
       '  *"check-ignore -q"*) exit 0;;',
       "esac",
       "exit 1",
@@ -477,7 +477,7 @@ test("the line is taken back by cutting the file to its old length: the user's b
       cut.mock.calls.some((c) => String(c.arguments[0]) === own && c.arguments[1] === Buffer.byteLength(text)),
       `${name}: cut to its old length`,
     );
-    assert.ok(has(root, "views/board.toml") && !has(root, ".malachite/views"));
+    assert.ok(has(root, "views/board.toml") && !has(root, ".paperboat/views"));
     assert.ok(hub?.events().some((e) => "action" in e && e.action === "views.kept"));
   }
 });

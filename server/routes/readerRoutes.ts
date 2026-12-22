@@ -1,5 +1,5 @@
 // Malachite reader's routes: only GETs, so the reader page (client/reader/) can't change the hub. The reader's settings
-// (`.malachite/reader.toml`, readerConf.ts); the hub's contents from its toctree blocks (reader.ts), as the reader
+// (`.paperboat/reader.toml`, readerConf.ts); the hub's contents from its toctree blocks (reader.ts), as the reader
 // builds them and the editor's Contents card and Files check them, from the settings' `start`, with the history's
 // renames as hints; a page, rendered, its headings
 // given ids; and every page's words for search (search.json's).

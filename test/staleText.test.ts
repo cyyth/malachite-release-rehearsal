@@ -32,8 +32,8 @@ test("a text file shown after another shows its own text, and an edit saves its 
 }, async () => {
   const tmp = tempDir("malachite-stale-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_stale"\nname = "stale"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_stale"\nname = "stale"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "index.md"), "# Index\n\nThe words.\n");
   const put = () => {
     for (const [n, t] of Object.entries(FILES)) fs.writeFileSync(path.join(hub, n), t);

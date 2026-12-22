@@ -48,8 +48,8 @@ test("Make a package from these… on a note, and Make a package… in Settings 
 }, async () => {
   const tmp = tempDir("malachite-make-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
-  fs.writeFileSync(path.join(hub, ".malachite", "hub.toml"), 'id = "h_make"\nname = "Pump study"\nschema = 3\n');
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
+  fs.writeFileSync(path.join(hub, ".paperboat", "hub.toml"), 'id = "h_make"\nname = "Pump study"\nschema = 3\n');
   fs.writeFileSync(path.join(hub, "run.md"), "# Run log\n\nSetpoint:\n");
   fs.writeFileSync(path.join(hub, "steps.md"), "# Steps\n");
   const { bin, said } = cli(tmp);

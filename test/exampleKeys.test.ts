@@ -13,9 +13,9 @@ test("in an example's note, a click and Ctrl Shift Enter run all its cells; typi
 }, async () => {
   const tmp = tempDir("malachite-exkeys-");
   const ex = path.join(tmp, "examples", "malachite", "lab");
-  fs.mkdirSync(path.join(ex, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(ex, ".paperboat"), { recursive: true });
   fs.writeFileSync(path.join(ex, "example.toml"), 'app = "malachite"\nname = "Lab"\n');
-  fs.writeFileSync(path.join(ex, ".malachite", "hub.toml"), 'id = "h_exkeys"\nname = "lab"\nschema = 3\n');
+  fs.writeFileSync(path.join(ex, ".paperboat", "hub.toml"), 'id = "h_exkeys"\nname = "lab"\nschema = 3\n');
   const text = "# Lab\n\nSome words.\n\n```python\n6 * 7\n```\n";
   fs.writeFileSync(path.join(ex, "a.md"), text);
   const bin = standInCli(tmp, [

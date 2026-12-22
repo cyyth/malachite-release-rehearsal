@@ -10,6 +10,17 @@ import { shoot } from "./shots.ts";
 import { isTrusted } from "../server/trust.ts";
 import { skip, startApp, tempDir } from "./browser.ts";
 
+/** An icon's drawing, as the kit's registry (iconSet.ts) has it. */
+function iconBody(name: string): string {
+  const src = fs.readFileSync(
+    path.join(import.meta.dirname, "../node_modules/@paperboatlab/ui/src/icons/iconSet.ts"),
+    "utf8",
+  );
+  const m = new RegExp(`"${name}": \\["[^"]*", ("(?:[^"\\\\]|\\\\.)*")`).exec(src);
+  assert.ok(m, `${name} is not in the kit's icon set`);
+  return JSON.parse(m[1]);
+}
+
 /** A stand-in CLI: the hub wants optimization (an index's, missing until installed) and mytools (its own, installed). */
 function cli(tmp: string, hub: string): string {
   const bin = path.join(tmp, "paperboat-standin"),
@@ -47,9 +58,9 @@ test("Settings › Hub › Packages: the table, Install, Trust this hub; removin
 }, async () => {
   const tmp = tempDir("malachite-hubset-");
   const hub = path.join(tmp, "hub");
-  fs.mkdirSync(path.join(hub, ".malachite"), { recursive: true });
+  fs.mkdirSync(path.join(hub, ".paperboat"), { recursive: true });
   fs.mkdirSync(path.join(hub, "packages", "mytools"), { recursive: true });
-  const toml = path.join(hub, ".malachite", "hub.toml");
+  const toml = path.join(hub, ".paperboat", "hub.toml");
   fs.writeFileSync(
     toml,
     'id = "h_hubset"\nname = "Pump study"\nschema = 3\n\n[packages]\noptimization = "^0.2"\nmytools = { path = "packages/mytools" }\n',
@@ -61,6 +72,21 @@ test("Settings › Hub › Packages: the table, Install, Trust this hub; removin
     await page.goto(url);
     await page.getByRole("note", { name: /needs 2 packages/ }).waitFor({ timeout: 10_000 }); // the hub is open
     await page.keyboard.press("ControlOrMeta+,");
+    // the Hub page has the hub glyph, as in the other apps; the Malachite page keeps the app's mark
+    // (the page's drawing and the registry's, each through the same svg parser)
+    const tabIs = (name: string, icon: string) =>
+      page.evaluate(
+        ([label, body]) => {
+          const mine = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          mine.innerHTML = body;
+          const tab = [...document.querySelectorAll(".settings-nav button")].find((b) => b.textContent === label);
+          return tab?.querySelector("svg")?.innerHTML === mine.innerHTML;
+        },
+        [name, iconBody(icon)],
+      );
+    assert.equal(await tabIs("Hub", "hub"), true, "Settings › Hub: the hub glyph");
+    assert.equal(await tabIs("Malachite", "mark-malachite"), true, "Settings › Malachite: the app's mark");
+    assert.equal(await tabIs("Hub", "folder"), false, "and no longer the folder");
     // Settings › Malachite says the mode a note opens in, by its name today
     await page
       .getByRole("button", { name: "Malachite", exact: true })

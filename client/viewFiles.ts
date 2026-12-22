@@ -1,5 +1,5 @@
 // Views: a saved way of looking at the hub's notes by their front matter. A view
-// is a file, .malachite/views/<name>.toml (before malachite#477 views/<name>.toml), flat keys and a [filter] table (the kit's TOML subset has no arrays, so a
+// is a file, .paperboat/views/<name>.toml (before malachite#477 views/<name>.toml), flat keys and a [filter] table (the kit's TOML subset has no arrays, so a
 // list is a comma-separated string). Plain functions, so the page and the tests share them.
 import type { Item } from "./api.ts";
 
@@ -15,10 +15,10 @@ export type View = {
   filter: Record<string, string>;
 };
 
-/** Whether a path is a view file: .malachite/views/<name>.toml, or views/<name>.toml where one still is. */
-export const isViewFile = (p: string) => /^(\.malachite\/)?views\/[^/]+\.toml$/.test(p);
-/** Where a view is saved (the server's VIEWS): its own folder in the hub's `.malachite/`. */
-export const VIEWS = ".malachite/views";
+/** Whether a path is a view file: .paperboat/views/<name>.toml, or views/<name>.toml where one still is. */
+export const isViewFile = (p: string) => /^(\.paperboat\/)?views\/[^/]+\.toml$/.test(p);
+/** Where a view is saved (the server's VIEWS): its own folder in the hub's `.paperboat/`. */
+export const VIEWS = ".paperboat/views";
 
 export const NONE = "none";
 export const DEFAULT: View = {
@@ -85,7 +85,7 @@ function short(s: string): string {
   return out.replace(/-+$/, "");
 }
 
-/** A view file's path for a name: <home>/<slug>.toml (`.malachite/views`, or `views` where the user's Git ignores it,
+/** A view file's path for a name: <home>/<slug>.toml (`.paperboat/views`, or `views` where the user's Git ignores it,
  *  malachite#484), numbered if taken (in either place). */
 export function viewPath(name: string, taken: (p: string) => boolean, home: string = VIEWS): string {
   let slug = // (the name itself is kept whole in the file; only the file's name is short)

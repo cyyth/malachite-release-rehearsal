@@ -37,7 +37,7 @@ function rig(schema = 3) {
     out = path.join(dir, "out");
   fs.mkdirSync(out);
   if (schema !== 3)
-    fs.writeFileSync(path.join(root, ".malachite", "hub.toml"), `id = "h_in${n}"\nname = "Lab"\nschema = ${schema}\n`);
+    fs.writeFileSync(path.join(root, ".paperboat", "hub.toml"), `id = "h_in${n}"\nname = "Lab"\nschema = ${schema}\n`);
   const away = (rel: string) => {
     const at = path.join(root, rel),
       to = path.join(out, path.basename(rel));
@@ -57,7 +57,7 @@ const refused = /is outside the folder/;
 test("the hub's settings are saved in the hub", { skip }, () => {
   const r = rig(),
     hub = new Hub(r.root);
-  r.away(".malachite");
+  r.away(".paperboat");
   const before = r.beside();
   assert.throws(() => hub.set("name", "Other"), refused);
   assert.equal(hub.name, "Lab", "not saved: as it was");
@@ -68,7 +68,7 @@ test("the hub's settings are saved in the hub", { skip }, () => {
 test("the activity log is written in the hub", { skip }, () => {
   const r = rig(),
     hub = new Hub(r.root);
-  r.away(".malachite/log");
+  r.away(".paperboat/log");
   const before = r.beside();
   hub.mkdir("notes");
   assert.ok(fs.statSync(path.join(r.root, "notes")).isDirectory(), "the step itself is done");
@@ -77,7 +77,7 @@ test("the activity log is written in the hub", { skip }, () => {
   const two = rig(),
     other = new Hub(two.root);
   other.mkdir("a");
-  const log = path.join(two.root, ".malachite", "log"),
+  const log = path.join(two.root, ".paperboat", "log"),
     machine = path.join(log, fs.readdirSync(log)[0]),
     month = path.join(machine, fs.readdirSync(machine)[0]),
     kept = path.join(two.out, "kept.txt");
@@ -93,7 +93,7 @@ test("folder icons are saved and removed in the hub", { skip }, () => {
     hub = new Hub(r.root);
   fs.mkdirSync(path.join(r.root, "notes"));
   setIcon(hub, "notes", "📌");
-  r.away(".malachite");
+  r.away(".paperboat");
   const before = r.beside();
   assert.throws(() => setIcon(hub, "notes", "🔬"), refused);
   assert.throws(() => setIcon(hub, "notes", ""), refused);
@@ -107,7 +107,7 @@ test("the reader's settings are saved and removed in the hub", { skip }, () => {
   const r = rig(),
     hub = new Hub(r.root);
   setReader(hub, "title", "Book");
-  r.away(".malachite");
+  r.away(".paperboat");
   const before = r.beside();
   assert.throws(() => setReader(hub, "title", ""), refused);
   assert.throws(() => setReader(hub, "title", "Other"), refused);
@@ -120,14 +120,14 @@ test("this machine's history bundle is written in the hub", { skip }, () => {
   fs.writeFileSync(path.join(r.root, "a.md"), "# A\n");
   const history = new History(hub);
   history.save();
-  r.away(".malachite/history");
+  r.away(".paperboat/history");
   const before = r.beside();
   assert.throws(() => history.pack(), refused);
   assert.deepEqual(r.beside(), before);
 });
 
 test("an older hub's log moves within the hub", { skip }, () => {
-  for (const rel of ["log", ".malachite/log"]) {
+  for (const rel of ["log", ".paperboat/log"]) {
     const r = rig(2);
     fs.mkdirSync(path.join(r.root, "log"));
     fs.writeFileSync(path.join(r.root, "log", "2024-01.jsonl"), "{}\n");
@@ -140,8 +140,8 @@ test("an older hub's log moves within the hub", { skip }, () => {
 
 test("a copy made its own hub removes only what is in it", { skip }, () => {
   const r = rig();
-  fs.writeFileSync(path.join(r.root, ".malachite", "serving.pid"), "1");
-  r.away(".malachite");
+  fs.writeFileSync(path.join(r.root, ".paperboat", "serving.pid"), "1");
+  r.away(".paperboat");
   const before = r.beside();
   assert.throws(() => detach(r.root), refused);
   assert.deepEqual(r.beside(), before);
@@ -172,18 +172,18 @@ test("the serving note is written in the hub", { skip }, async () => {
   const r = rig(),
     kept = path.join(r.out, "kept.txt");
   fs.writeFileSync(kept, "mine\n");
-  fs.symlinkSync(kept, path.join(r.root, ".malachite", "serving.pid"));
+  fs.symlinkSync(kept, path.join(r.root, ".paperboat", "serving.pid"));
   const app = await served(r.root);
   try {
     assert.equal(fs.readFileSync(kept, "utf8"), "mine\n");
-    assert.equal(fs.readFileSync(path.join(r.root, ".malachite", "serving.pid"), "utf8"), String(process.pid));
+    assert.equal(fs.readFileSync(path.join(r.root, ".paperboat", "serving.pid"), "utf8"), String(process.pid));
   } finally {
     app.close();
   }
 });
 
 test("Make a package in the hub asks for nothing to be written outside it", { skip }, async () => {
-  for (const rel of ["packages", ".malachite"]) {
+  for (const rel of ["packages", ".paperboat"]) {
     const r = rig();
     fs.writeFileSync(path.join(r.root, "a.md"), "# A\n");
     const app = await served(r.root);

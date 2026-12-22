@@ -31,8 +31,8 @@ process.env.XDG_CONFIG_HOME = tmp("hubadd-cfg-");
 
 test("Add to this hub writes ^ the version you have; × takes it off and uninstalls nothing", async () => {
   const dir = tmp("hubadd-hub-"),
-    file = path.join(dir, ".malachite", "hub.toml");
-  fs.mkdirSync(path.join(dir, ".malachite"));
+    file = path.join(dir, ".paperboat", "hub.toml");
+  fs.mkdirSync(path.join(dir, ".paperboat"));
   fs.writeFileSync(
     file,
     'id = "h_add"\nname = "Pump study"\nschema = 3\n\n[packages]\nmytools = { path = "packages/mytools" }\n',

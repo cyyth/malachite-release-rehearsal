@@ -26,7 +26,7 @@ export type Lease = {
   /** A read-only project (an example's), and the folder the runtime works in and may write. */
   readonly?: boolean;
   work?: string;
-  /** In a writable project, the paths kept read-only (`.malachite`): a container's; none natively (paperboat 0.6.0). */
+  /** In a writable project, the paths kept read-only (`.paperboat`): a container's; none natively (paperboat 0.6.0). */
   readonly_paths?: string[];
 };
 /** paperboatd's refusal, or no paperboatd: in the catalogue's words (shared/messages.ts), with its id. */

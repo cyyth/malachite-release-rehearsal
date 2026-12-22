@@ -1,6 +1,6 @@
 #!/bin/sh
-# Paperboat Malachite: `malachite <hub folder> [--port N]` (the app server; the page is dist/), and
-# `malachite hub …` (the hub commands; `paperboat hub …` through Malachite's commands.toml), and
+# Paperboat Malachite: `malachite <hub folder> [--port N]` (the app server; the page is dist/),
+# `malachite hub …` (what `paperboat hub site|trust|untrust` runs, from commands.toml; the other hub commands ship with paperboat), and
 # `malachite template …` (the add-on kind `template`: addons.toml).
 here=$(dirname "$(readlink -f "$0")")
 case "$1" in
