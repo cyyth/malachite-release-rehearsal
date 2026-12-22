@@ -2,7 +2,7 @@
 // `GET /api/hub/overview` (answered from the note index) and `hub show --json` (one walk of the hub).
 //
 // test/data/hub-overview.json comes from paperboatlab/paperboat, tests/data/hub-overview.json on the branch of its pull
-// request 745 (feat/hub-scoped-launcher-ui); last changed there by commit ad977289, copied at the branch's head 0af928df.
+// request 745 (feat/hub-scoped-launcher-ui); last changed there by commit 61460fad, copied at the branch's head 1935fa19.
 // The file is written once and copied unchanged between the repositories (paperboat's `hub show`, its client's fallback
 // and this overview all keep it): the copies must stay identical, byte for byte, so change one and change the other. Its
 // sha256 is written beside it, in test/data/hub-overview.json.sha256 (`sha256sum -c` format), and the first test fails

@@ -1,5 +1,5 @@
 {
-  "about": "One small hub, Furuta Lab, and what its overview must say: the contract of `paperboat hub show --json` (src/cli/hub.cpp), of @paperboat/client's readHubOverviewFallback and of Malachite's overview (server/overview.ts), which all three keep. A test builds the tree under a new folder (a file is `size` bytes of x, or its `text`; `bulk` is `count` files `<dir>/f<000>.<ext>`, each `stepSeconds` after the one before; a date is `mtime`, to a quarter of a second so every language sets it exactly; `mtimeFromNowSeconds` is that far from the clock at the start, whole seconds; `mtimeSeconds` is a time in seconds to try first, and `fallbackMtime` the date to use when the file system will not keep it; a `links` entry is a symbolic link to `to`, a folder of `unreadable` is made unreadable once the files are in it, and left out of the tree when the user reads it anyway, as root does). It asks for the overview with each `limits` entry's `ask` (none for null) and compares `files`, `bytes`, `holds`, `fileTypes` and `recent` with `expected` (a `modifiedAt` of {fromNowSeconds} is the clock's start plus that). No two paths differ by case alone, so the tree builds on a case-insensitive file system (macOS). Written once, copied unchanged between the repositories.",
+  "about": "One small hub, Furuta Lab, and what its overview must say: the contract of `paperboat hub show --json` (src/cli/hub.cpp), of @paperboat/client's readHubOverviewFallback and of Malachite's overview (server/overview.ts), which all three keep. A test builds the tree under a new folder (a file is `size` bytes of x, or its `text`; `bulk` is `count` files `<dir>/f<000>.<ext>`, each `stepSeconds` after the one before; a date is `mtime`, to a quarter of a second so every language sets it exactly; `mtimeFromNowSeconds` is that far from the clock at the start, whole seconds; `mtimeSeconds` is a time in seconds to try first, and `fallbackMtime` the date to use when the file system will not keep it; a `links` entry is a symbolic link to `to`, a folder of `unreadable` is made unreadable once the files are in it, and left out of the tree when the user reads it anyway, as root does). It asks for the overview with each `limits` entry's `ask` (none for null) and compares `files`, `bytes`, `holds`, `fileTypes` and `recent` with `expected` (a `modifiedAt` of {fromNowSeconds} is the clock's start plus that). No two paths differ by case alone, so the tree builds on a case-insensitive file system (macOS); the one name that isn't ASCII is in NFC and holds no letter that has another spelling. Written once, copied unchanged between the repositories.",
   "rules": [
     "Only a person's own files count, once each: regular files; a link to a file or a folder is neither followed nor counted.",
     "Left out of files, bytes, fileTypes, holds and recent: names starting with a dot (.paperboat/ with the history and the trash, .git, .DS_Store); node_modules and deps folders at any depth (a file called deps is a file); names ending .tmp as typed (Draft.TMP is a file); what the hub's ignore names; what the hub treats as minor (Malachite's NOT_IMPORTANT list: Julia's Project.toml, Manifest.toml, JuliaProject.toml and JuliaManifest.toml, station.toml, descriptor.toml, example.toml and its goldens, package-lock.json, *.lock, build/ and out/ and __pycache__/ at any depth, *.pyc, and views/*.toml from before views moved).",
@@ -22,6 +22,11 @@
       "path": "notes/pendulum.md",
       "size": 340,
       "mtime": "2026-11-28T08:15:30.250Z"
+    },
+    {
+      "path": "notes/Étude – 日本語.md",
+      "size": 41,
+      "mtime": "2026-08-31T12:00:00.250Z"
     },
     {
       "path": "Readme.MD",
@@ -388,17 +393,17 @@
     }
   ],
   "expected": {
-    "files": 172,
-    "bytes": 103586,
+    "files": 173,
+    "bytes": 103627,
     "holds": {
-      "notes": 11,
+      "notes": 12,
       "runs": 4,
       "models": 3,
-      "files": 172,
-      "bytes": 103586
+      "files": 173,
+      "bytes": 103627
     },
     "fileTypes": {
-      "notes": 10,
+      "notes": 11,
       "models": 4,
       "runs": 38,
       "media": 3,

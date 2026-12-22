@@ -99,6 +99,10 @@ export type KnownHub = {
   place: Place;
   name: string;
   missing?: boolean;
+  /** With `missing`: the folder is there and is no hub. */
+  notHub?: boolean;
+  /** With `missing`: the folder is there and its hub.toml can't be read: why. */
+  problem?: string;
   conflicts?: string[];
   notes?: number;
 };

@@ -35,7 +35,12 @@ export type Known = { id: string; path: string; place: Place };
 export type HubInfo = Known & {
   name: string;
   shown: string;
+  /** The folder can't be used as a hub: gone when this is all there is; with `notHub` or `problem` it is there. */
   missing?: boolean;
+  /** With `missing`: the folder is there and has no `.paperboat/hub.toml`. */
+  notHub?: boolean;
+  /** With `missing`: the folder is there and its `hub.toml` can't be read: why, in words (no path in them). */
+  problem?: string;
   conflicts?: string[];
   notes?: number;
   trusted?: boolean;
@@ -107,16 +112,29 @@ export function forget(id: string) {
   save(known().filter((k) => k.id !== id));
 }
 
-/** The known hubs with their names; a folder that is gone says so (its last name is unknown). */
+/** Why a hub.toml that is there can't be read, in words that name no path (the list is shown to people). */
+function unreadable(e: unknown): string {
+  const code = (e as NodeJS.ErrnoException)?.code;
+  if (code === "EACCES" || code === "EPERM") return ".paperboat/hub.toml can't be read: no permission";
+  if (code === "EISDIR") return ".paperboat/hub.toml is a folder";
+  return ".paperboat/hub.toml can't be read";
+}
+
+/** The known hubs with their names; a folder that can't be used says so (its last name is unknown): gone (`missing`
+ *  alone), there with no hub.toml (`notHub`), or there with a hub.toml that can't be read (`problem`). */
 export function infos(): HubInfo[] {
   return known().map((k) => {
     let c: ReturnType<typeof peek> = null;
-    try {
-      c = fs.existsSync(k.path) ? peek(k.path) : null;
-    } catch {
-      c = null;
-    }
-    if (!c) return { ...k, place: placeOf(k.path), name: path.basename(k.path), shown: tilde(k.path), missing: true };
+    let why: Pick<HubInfo, "notHub" | "problem"> = {};
+    if (fs.existsSync(k.path))
+      try {
+        c = peek(k.path);
+        if (!c) why = { notHub: true };
+      } catch (e) {
+        why = { problem: unreadable(e) };
+      }
+    if (!c)
+      return { ...k, place: placeOf(k.path), name: path.basename(k.path), shown: tilde(k.path), missing: true, ...why };
     const all = [...filesIn(k.path), ...viewFilesIn(k.path)],
       conflicts = all.filter((f) => isConflictCopy(path.posix.basename(f)));
     return {
